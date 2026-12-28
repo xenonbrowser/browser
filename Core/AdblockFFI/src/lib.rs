@@ -19,14 +19,22 @@ pub struct XenonText {
     length: usize,
 }
 
+/// # Safety
+/// For a representable size, a non-null pointer must name a readable, aligned array for 'a.
+unsafe fn checked_slice<'a, T>(data: *const T, count: usize) -> Option<&'a [T]> {
+    // The bound is on bytes, including when the caller supplies a count of XenonText.
+    std::alloc::Layout::array::<T>(count).ok()?;
+    if data.is_null() {
+        return Some(&[]);
+    }
+    Some(unsafe { slice::from_raw_parts(data, count) })
+}
+
 impl XenonText {
     /// # Safety
     /// Bytes that are not null must stay readable for `length` bytes while the result is in use.
     unsafe fn read(&self) -> Option<&str> {
-        if self.bytes.is_null() {
-            return Some("");
-        }
-        str::from_utf8(unsafe { slice::from_raw_parts(self.bytes, self.length) }).ok()
+        str::from_utf8(unsafe { checked_slice(self.bytes, self.length)? }).ok()
     }
 }
 
@@ -39,6 +47,7 @@ pub struct XenonRuleLists {
     exception_sources: *const usize,
     exception_source_count: usize,
     skipped: usize,
+    failed: bool,
 }
 
 // WebKit now distinguishes fetch, ping and websocket loads, and can scope a
@@ -650,23 +659,39 @@ fn convert(filters: &[&str], exceptions: &Exceptions, limit: usize) -> Converted
 /// Filters by the sources that declare them, each filter once and in the order of its first source.
 #[derive(Default)]
 struct Shared<'a> {
-    groups: BTreeMap<Vec<usize>, Vec<&'a str>>,
+    // Block and hide filters, and the number of exceptions over budget.
+    groups: BTreeMap<Vec<usize>, (Vec<&'a str>, usize)>,
     /// The sources of each filter.
     owners: HashMap<&'a str, Vec<usize>>,
     exceptions: Vec<&'a str>,
 }
 
+// The characters that end a line in Swift.
+const LINE_ENDS: [char; 7] = [
+    '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
 impl<'a> Shared<'a> {
     fn new(sources: &[&'a str]) -> Self {
-        // The characters that end a line in Swift.
-        const LINE_ENDS: [char; 7] = [
-            '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-        ];
+        #[cfg(test)]
+        assert_ne!(sources.first(), Some(&"! force setup panic"), "setup panic");
+        const MAX_EXCEPTIONS: usize = 200_000;
         let mut shared = Self::default();
         let mut filters = Vec::new();
         for (index, source) in sources.iter().enumerate() {
+            let mut skipped = 0;
             for filter in source.split(LINE_ENDS).map(str::trim) {
                 if filter.is_empty() || filter.starts_with(['!', '[']) {
+                    continue;
+                }
+                let exception = filter.starts_with("@@") || filter.contains("#@#");
+                // Don't retain rejected lines in the ownership index either. A duplicate
+                // of an admitted exception still contributes its source.
+                if exception
+                    && shared.exceptions.len() == MAX_EXCEPTIONS
+                    && !shared.owners.contains_key(filter)
+                {
+                    skipped += 1;
                     continue;
                 }
                 let owners = shared.owners.entry(filter).or_default();
@@ -674,7 +699,7 @@ impl<'a> Shared<'a> {
                     continue;
                 }
                 if owners.is_empty() {
-                    if filter.starts_with("@@") || filter.contains("#@#") {
+                    if exception {
                         shared.exceptions.push(filter);
                     } else {
                         filters.push(filter);
@@ -682,12 +707,15 @@ impl<'a> Shared<'a> {
                 }
                 owners.push(index);
             }
+            if skipped > 0 {
+                shared.groups.insert(vec![index], (Vec::new(), skipped));
+            }
         }
         for filter in filters {
             let owners = &shared.owners[filter];
             match shared.groups.get_mut(owners) {
-                Some(group) => group.push(filter),
-                None => drop(shared.groups.insert(owners.clone(), vec![filter])),
+                Some((group, _)) => group.push(filter),
+                None => drop(shared.groups.insert(owners.clone(), (vec![filter], 0))),
             }
         }
         shared
@@ -708,37 +736,73 @@ pub unsafe extern "C" fn xenon_convert_filters(
     if sources.is_null() {
         return;
     }
-    let sources = unsafe { slice::from_raw_parts(sources, count) };
-    let sources: Option<Vec<_>> = sources.iter().map(|text| unsafe { text.read() }).collect();
-    let Some(sources) = sources else { return };
-    let shared = Shared::new(&sources);
-    let exceptions = Exceptions::new(&shared.exceptions, &shared.owners);
-    for (owners, filters) in &shared.groups {
-        // A malformed downloaded list must never unwind through Swift.
-        let made = AssertUnwindSafe(|| convert(filters, &exceptions, limit));
-        let made = panic::catch_unwind(made).unwrap_or_else(|_| Converted {
-            lists: Vec::new(),
-            exception_sources: Vec::new(),
-            skipped: filters.len(),
-        });
-        let lists: Vec<_> = made
-            .lists
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    // Keep streaming one group at a time, but invalidate the whole result if even setup panics.
+    let result = panic::catch_unwind(|| {
+        let sources = unsafe { checked_slice(sources, count)? };
+        let total = sources
             .iter()
-            .map(|list| XenonText {
-                bytes: list.as_ptr(),
-                length: list.len(),
-            })
-            .collect();
+            .filter(|text| !text.bytes.is_null())
+            .fold(0usize, |sum, text| sum.saturating_add(text.length));
+        if total > MAX_BYTES {
+            return Some(false);
+        }
+        let texts: Option<Vec<_>> = sources.iter().map(|text| unsafe { text.read() }).collect();
+        let texts = texts?;
+        let shared = Shared::new(&texts);
+        let exceptions = Exceptions::new(&shared.exceptions, &shared.owners);
+        for (owners, (filters, skipped)) in &shared.groups {
+            let made = convert(filters, &exceptions, limit);
+            let lists: Vec<_> = made
+                .lists
+                .iter()
+                .map(|list| XenonText {
+                    bytes: list.as_ptr(),
+                    length: list.len(),
+                })
+                .collect();
+            receive(
+                context,
+                XenonRuleLists {
+                    owners: owners.as_ptr(),
+                    owner_count: owners.len(),
+                    lists: lists.as_ptr(),
+                    list_count: lists.len(),
+                    exception_sources: made.exception_sources.as_ptr(),
+                    exception_source_count: made.exception_sources.len(),
+                    skipped: made.skipped + skipped,
+                    failed: false,
+                },
+            );
+        }
+        Some(true)
+    });
+    // Invalid slices and non-UTF-8 input retain the existing no-callback contract.
+    if matches!(result, Ok(Some(false)) | Err(_)) {
+        let Some(inputs) = (unsafe { checked_slice(sources, count) }) else {
+            return;
+        };
+        let owners: Vec<_> = (0..count).collect();
+        let mut skipped = 0usize;
+        for input in inputs {
+            let Some(text) = (unsafe { input.read() }) else {
+                return;
+            };
+            // Count CRLF as one line ending, as Swift does.
+            let lines = text.split_terminator(LINE_ENDS).count() - text.matches("\r\n").count();
+            skipped = skipped.saturating_add(lines);
+        }
         receive(
             context,
             XenonRuleLists {
                 owners: owners.as_ptr(),
                 owner_count: owners.len(),
-                lists: lists.as_ptr(),
-                list_count: lists.len(),
-                exception_sources: made.exception_sources.as_ptr(),
-                exception_source_count: made.exception_sources.len(),
-                skipped: made.skipped,
+                lists: [].as_ptr(),
+                list_count: 0,
+                exception_sources: [].as_ptr(),
+                exception_source_count: 0,
+                skipped,
+                failed: true,
             },
         );
     }
@@ -855,7 +919,7 @@ pub unsafe extern "C" fn xenon_link_rules(text: *const u8, length: usize) -> *mu
         return ptr::null_mut();
     }
     panic::catch_unwind(|| {
-        let bytes = unsafe { slice::from_raw_parts(text, length) };
+        let bytes = unsafe { checked_slice(text, length)? };
         link_rules(str::from_utf8(bytes).ok()?)
     })
     .ok()
@@ -877,7 +941,7 @@ pub unsafe extern "C" fn xenon_link_parameters(
     }
     panic::catch_unwind(AssertUnwindSafe(|| {
         let rules = unsafe { &*rules };
-        let url = str::from_utf8(unsafe { slice::from_raw_parts(url, length) }).ok()?;
+        let url = str::from_utf8(unsafe { checked_slice(url, length)? }).ok()?;
         CString::new(parameters(rules, url, exempt)?).ok()
     }))
     .ok()
@@ -959,13 +1023,81 @@ mod tests {
     }
 
     fn converted(list: &[u8]) -> Vec<Converted> {
-        let source = XenonText {
-            bytes: list.as_ptr(),
-            length: list.len(),
-        };
+        convert_sources(&[list])
+    }
+
+    fn convert_sources(inputs: &[&[u8]]) -> Vec<Converted> {
+        let sources: Vec<_> = inputs
+            .iter()
+            .map(|list| XenonText {
+                bytes: list.as_ptr(),
+                length: list.len(),
+            })
+            .collect();
         let mut groups = Vec::<Converted>::new();
-        unsafe { xenon_convert_filters(&source, 1, 50_000, (&raw mut groups).cast(), receive) };
+        unsafe {
+            xenon_convert_filters(
+                sources.as_ptr(),
+                sources.len(),
+                50_000,
+                (&raw mut groups).cast(),
+                receive,
+            )
+        };
         groups
+    }
+
+    #[test]
+    fn setup_panic_reports_every_source_without_rules() {
+        let groups = convert_sources(&[b"! force setup panic", b"||ads.example^\r\n##.ad\n"]);
+        assert_eq!(groups, [(vec![0, 1], vec![], 3)]);
+    }
+
+    #[test]
+    fn oversized_slices_are_refused_before_reading() {
+        let length = isize::MAX as usize + 1;
+        let mut source = XenonText {
+            bytes: ptr::null(),
+            length,
+        };
+        assert_eq!(unsafe { source.read() }, None);
+        source.bytes = b"x".as_ptr();
+        assert_eq!(unsafe { source.read() }, None);
+        let mut groups = Vec::<Converted>::new();
+        let count = length / size_of::<XenonText>();
+        unsafe { xenon_convert_filters(&source, count, 1, (&raw mut groups).cast(), receive) };
+        assert!(groups.is_empty());
+        assert!(unsafe { xenon_link_rules(source.bytes, length) }.is_null());
+        with_link_rules("$removeparam=clid", |rules| {
+            assert!(unsafe { xenon_link_parameters(rules, source.bytes, length, false) }.is_null());
+        });
+    }
+
+    #[test]
+    fn conversion_limits_exceptions_across_sources() {
+        let mut list = String::new();
+        for n in 0..200_000 {
+            list += &format!("news.example#@#.ad{n}\n");
+        }
+        let mut blocks = "@@/after-limit.png$image\n".to_owned();
+        for n in 0..100 {
+            blocks += &format!("/ad{n}.png$image\n");
+        }
+        let groups = convert_sources(&[list.as_bytes(), blocks.as_bytes()]);
+        assert_eq!(groups.len(), 1);
+        let (owners, lists, skipped) = &groups[0];
+        assert_eq!((owners.as_slice(), *skipped), (&[1][..], 1));
+        assert_eq!(lists[0].matches("\"block\"").count(), 100);
+        assert!(!lists[0].contains("after-limit"));
+    }
+
+    #[test]
+    fn conversion_limits_total_bytes_across_sources() {
+        let mut comment = vec![b'x'; 8 * 1024 * 1024];
+        comment[0] = b'!';
+        let mut sources = vec![comment.as_slice(); 8];
+        sources.push(b"||ads.example^");
+        assert_eq!(convert_sources(&sources), [((0..9).collect(), vec![], 9)]);
     }
 
     /// The type and address pattern of each rule in `list`, and the number of skipped lines.

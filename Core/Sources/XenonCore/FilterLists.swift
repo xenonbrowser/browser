@@ -10,7 +10,7 @@ public enum FilterListConverter {
         /// The sources whose exceptions the lists apply. Any source can undo a block of any other.
         public var exceptionSources: [Int] = []
         /// Filters left out, because WebKit has no rule for them (scriptlets, redirects, procedural selectors and the
-        /// like) or because their exceptions leave nothing. Exceptions are not counted.
+        /// like) or because their exceptions leave nothing. Exceptions count only over the limit or on failure.
         public var skipped: Int
     }
 
@@ -34,9 +34,10 @@ public enum FilterListConverter {
                     let owners = Array(UnsafeBufferPointer(start: group.owners, count: group.owner_count))
                     let exceptionSources = Array(UnsafeBufferPointer(start: group.exception_sources,
                                                                      count: group.exception_source_count))
-                    made!.assumingMemoryBound(to: [RuleLists].self).pointee
-                        .append(RuleLists(owners: owners, lists: lists, exceptionSources: exceptionSources,
-                                          skipped: group.skipped))
+                    let result = made!.assumingMemoryBound(to: [RuleLists].self)
+                    if group.failed { result.pointee.removeAll() }
+                    result.pointee.append(RuleLists(owners: owners, lists: lists, exceptionSources: exceptionSources,
+                                                    skipped: group.skipped))
                 }
             }
         }
