@@ -840,6 +840,41 @@ final class SessionViewportTests: BrowserSessionTestCase {
         return positions
     }
 
+    func testBandUsesWholePointsWhenTheDisplayScaleIsUnknown() {
+        let position = BrowserWebView.Coordinator.Edges.position(from: 0, to: 21, progress: 0.5, scale: 0)
+        XCTAssertEqual(position, 11)
+    }
+
+    func testBandReleasesTheBackdropWhileWebKitIsStillSettling() async throws {
+        let clock = CoverClock(expected: .milliseconds(250))
+        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent()).hosted()
+        let view = tab.displayWebView()
+        let host = BrowserWebView.PageHost(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        host.addSubview(view)
+        let controller = UIViewController()
+        controller.view = host
+        let window = try hosting(controller)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let coordinator = BrowserWebView.Coordinator(tab: tab)
+        defer { coordinator.stopBandAnimation() }
+        try await view.evaluateJavaScript("""
+            globalThis.__xenonSettledBackground = () => new Promise(resolve => {
+                globalThis.releaseBand = resolve;
+                document.title = 'waiting for paint';
+            }); void 0
+            """, contentWorld: .defaultClient)
+        defer { view.evaluateJavaScript("globalThis.releaseBand?.()", in: nil, in: .defaultClient, completionHandler: nil) }
+        coordinator.slideEdges(of: host, from: .init(band: 0, inset: 0, bottom: 0),
+                               to: .init(band: 24, inset: 24, bottom: 0), lift: -24)
+        try await rendered("WebKit is holding the final background sample") { view.title == "waiting for paint" }
+        XCTAssertTrue(host.sliding)
+        XCTAssertEqual(clock.deadlines, [.milliseconds(250)], "Missing native backdrop deadline")
+        guard !clock.deadlines.isEmpty else { return }
+        clock.advance()
+        try await rendered("Native deadline released the band") { coordinator.slidingTo == nil }
+        XCTAssertFalse(host.sliding)
+    }
+
     func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
         try await pullingAPinnedPageDown { tab, view in
             let scroll = view.scrollView
