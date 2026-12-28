@@ -78,6 +78,8 @@ final class BrowserPrivacyTests: XCTestCase {
     // WebKit creates the navigation action. Stop the request before it reaches the network.
     private final class NavigationCapture: NSObject, WKNavigationDelegate {
         var action: WKNavigationAction?
+        weak var policyTab: BrowserTab?
+        var policy: WKNavigationActionPolicy?
         var response: WKNavigationResponse?
         var captureResponse = false
         let captured = XCTestExpectation(description: "WebKit requested a navigation decision")
@@ -85,6 +87,10 @@ final class BrowserPrivacyTests: XCTestCase {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             action = navigationAction
             if captureResponse { return .allow }
+            // Consult the tab before cancelling changes WebKit's selected history entry.
+            if let policyTab {
+                policy = await policyTab.webView(webView, decidePolicyFor: navigationAction, preferences: WKWebpagePreferences()).0
+            }
             captured.fulfill()
             return .cancel
         }
@@ -94,6 +100,63 @@ final class BrowserPrivacyTests: XCTestCase {
             captured.fulfill()
             return .cancel
         }
+    }
+
+    func testOnlyXenonCanEnterTheBundledChangelog() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let updates = UpdateNotices(defaults: fixture.defaults, reports: nil, preview: true)
+        let browser = fixture.launch(updates: updates)
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab()
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try LocalPageFixture { _ in
+            ("text/html", Data("<a href='xenon-bundled://xenonbrowser.com/changelog'>Notes</a>".utf8))
+        }
+        let url = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let readable = try await underHostCeiling("Changelog fetch settled") {
+            let result = try await view.callAsyncJavaScript("""
+                try { return (await (await fetch(document.links[0].href)).text()).length > 0; }
+                catch { return false; }
+                """, arguments: [:], contentWorld: .page)
+            return try XCTUnwrap(result as? Bool)
+        }
+        XCTAssertEqual(readable, false, "A website read the offline changelog")
+        func decision(for trigger: () async throws -> Void) async throws -> WKNavigationActionPolicy {
+            let capture = NavigationCapture()
+            capture.policyTab = tab
+            view.navigationDelegate = capture
+            defer { view.navigationDelegate = tab }
+            try await trigger()
+            await fulfillment(of: [capture.captured], timeout: 15)
+            let action = try XCTUnwrap(capture.action)
+            XCTAssertEqual(action.request.url?.absoluteString, "xenon-bundled://xenonbrowser.com/changelog")
+            return try XCTUnwrap(capture.policy)
+        }
+        let policy = try await decision { _ = try await view.evaluateJavaScript("document.links[0].click()") }
+        XCTAssertEqual(policy, .cancel, "A website could open the internal scheme")
+
+        let notes = ReleaseNotes.page(BrowserStore.version)
+        guard await completedNavigation(of: tab, action: { tab.load(notes, prefersBundled: true) }) else { return }
+        XCTAssertEqual(tab.url, notes)
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("location.href = '/changelog'", completionHandler: nil)
+        }) else { return }
+        XCTAssertEqual(view.url?.absoluteString, "xenon-bundled://xenonbrowser.com/changelog")
+        XCTAssertEqual(tab.url?.absoluteString, "https://xenonbrowser.com/changelog")
+        let body = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertTrue(try XCTUnwrap(body as? String).contains(BrowserStore.version))
+
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let scripted = try await decision { _ = try await view.evaluateJavaScript("history.back()") }
+        XCTAssertEqual(scripted, .cancel, "A website could return to bundled notes through history")
+        // Like a swipe, WebKit's own history navigation bypasses BrowserTab.goBack().
+        let back = try await decision { _ = view.goBack() }
+        XCTAssertEqual(back, .allow, "WebKit Back could not return to the bundled history entry")
     }
 
     func testOnlyMissingPasscodeAllowsTheUnavailableFallback() async {

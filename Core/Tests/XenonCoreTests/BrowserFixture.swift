@@ -153,14 +153,19 @@ extension BrowserStore.Profile {
 }
 
 extension BrowserSessionTestCase {
+    /// Exercise the native recovery policy after the isolated observer has resolved the address.
+    @MainActor func reportBlockedPopUp(_ address: String? = nil, in view: WKWebView) async throws {
+        _ = try await view.callAsyncJavaScript("""
+            webkit.messageHandlers.xenonBlockedPopUp.postMessage(address || new URL('/receipt', location.href).href)
+            """, arguments: ["address": address ?? ""], contentWorld: .defaultClient)
+    }
+
     @MainActor func assertPageTools(_ tab: BrowserTab, for page: URL,
                                     file: StaticString = #filePath, line: UInt = #line) async throws {
         XCTAssertTrue(tab.canCaptureScreenshot, "Full Page Screenshot", file: file, line: line)
         XCTAssertEqual(tab.continuationURL, page, "Share Web Page and Handoff", file: file, line: line)
         let view = try XCTUnwrap(tab.loadedWebView)
-        _ = try await view.evaluateJavaScript(
-            "void window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(new URL('/receipt', location.href).href)"
-        )
+        try await reportBlockedPopUp(in: view)
         XCTAssertEqual(tab.popUps.blockedPopUps.recent.first?.url, page.appending(path: "receipt"),
                        "Blocked pop-up recovery", file: file, line: line)
     }

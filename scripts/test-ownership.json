@@ -297,6 +297,7 @@
     "privacyHelp": "XenonTests/SettingsHostedTests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonTests/SettingsHostedTests/testCloseHelpStaysVisibleWhenReadingLargeText",
     "blockedPopUps": [
+      "XenonTests/BrowserSessionTests/testOnlyTheMainPageCanOfferABlockedPopUp",
       "XenonTests/BrowserSessionTests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
       "XenonTests/AddressHostedTests/testALeavingPopUpNoticeLeavesTheLockItsTaps"
     ],
@@ -812,6 +813,7 @@
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "Browser/BundledChangelogSchemeHandler": [
+      "XenonTests/BrowserPrivacyTests/testOnlyXenonCanEnterTheBundledChangelog",
       "@reportFix",
       "@replayHighlights",
       "@sampleNotes"
