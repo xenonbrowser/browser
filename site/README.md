@@ -89,8 +89,9 @@ release with the same notes, distribution, selected build and publication date. 
 for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
 request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
-Set `XENON_PUBLIC_FEED` to the [public Pipeline changelog](../Docs/releasing.md#switching-distribution-consumers)
-to use confirmed public releases and disable this site’s Apple receiver. The public GitHub archive
+Set `XENON_PUBLIC_FEED` to `https://relay.maudeco.de/changelog/v1/xenon` in Vercel production
+and the protected `testflight` environment. The [public Pipeline changelog](../Docs/releasing.md#switching-distribution-consumers)
+supplies confirmed releases and disables this site’s Apple receiver. The public GitHub archive
 preserves earlier release pages, sections and links. If the configured feed fails, the build stops
 and the last deployment stays available. Keep credentials off the site.
 
@@ -135,14 +136,23 @@ or activation. It needs no Apple credentials. Discard a failed read and refresh 
 
 ## Distribution rollout
 
-These steps cover the original observer. For Pipeline, follow the
-[consumer cutover and removal checklist](../Docs/releasing.md#switching-distribution-consumers).
+Apple sends distribution changes to Relay. Pipeline verifies availability with Apple and
+refreshes the public feed before starting **Reconcile distribution** on `main`. The daily
+schedule catches missed changes. A repeated delivery with the same public content should
+leave the site alone. The former site endpoint `/api/apple` returns 410 in this mode.
+Keep the separate TestFlight feedback subscription unchanged.
+
+When changing the feed, follow the [consumer cutover checklist](../Docs/releasing.md#switching-distribution-consumers).
+Verify the production build uses the new feed and compare `/changelog/index.json` and historical
+version links with the last good deployment. An ignored build leaves the previous deployment active.
+
+### Historical backfill and recovery
 
 Run this checklist only with rollout approval. Leave TestFlight Public and App Store submission manual.
 The two archive paths use the same numbered build receipt. Signing requires an up-to-date store history.
 The hidden `xenon-builds:v1` comment stores compressed immutable notes per build and the observed milestones.
 The trailing `testflight-build` comment tracks the latest processed rebuild. Preserve both comments.
-The web receiver has no Apple or release-writing credentials.
+Backfill applies only to the original observer. A configured Pipeline feed supplies the selected builds.
 
 1. Check the protected `testflight` environment has the existing `APP_STORE_CONNECT_KEY_ID`,
    `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` and `VERCEL_DEPLOY_HOOK_URL` references.
@@ -156,18 +166,14 @@ The web receiver has no Apple or release-writing credentials.
    never the date of beta review or upload. A historical store date requires Apple's matching replaced build.
    Resolve every uncertainty before applying the same inputs with dry run disabled. Repeat the preview to
    verify no changes. A blank backfill input leaves unmapped legacy releases untouched.
-3. Set Vercel production secrets `APPLE_WEBHOOK_SECRET` and `CHANGELOG_DISPATCH_TOKEN` using the secret
-   manager. Restrict dispatch to this repository with Actions write and no contents write. Configure
-   [signed Apple notifications](https://developer.apple.com/documentation/appstoreconnectapi/configuring-webhook-notifications)
-   for Xenon at `https://xenonbrowser.com/api/apple` for `BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED`
-   and `APP_STORE_VERSION_APP_VERSION_STATE_UPDATED`. Verify a signed delivery triggers the workflow on main.
-   Check invalid signatures and unrelated notifications trigger no run.
+3. Keep the distribution webhook on Relay during recovery. Check its delivery and replay status
+   in Pipeline before retrying reconciliation. Never return distribution events to the retired site URL.
 4. In Pipeline schedule `distribution.yml` on main daily with `dry_run=false` and no backfill.
    Confirm a repeat run writes nothing and skips the hook. A stale served manifest retries deployment even
    when the GitHub update already succeeded. Verify the served JSON, the archive, individual pages and
    Latest against Apple. Check the Public link only appears for an available beta.
-5. To pause observation, disable webhook delivery and the schedule. Retain version tags, build records and
-   signed binaries. Correct disputed mappings from verified evidence before resuming.
+5. To pause website refreshes, pause the reconciliation schedule in Pipeline. Retain version tags,
+   build records and signed binaries. Correct disputed mappings from verified evidence before resuming.
 
 Update the privacy policy, and its date, in the same change as any app change to what leaves the device.
 
