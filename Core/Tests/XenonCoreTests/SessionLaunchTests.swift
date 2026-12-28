@@ -378,6 +378,7 @@ extension BrowserSessionTests {
             await browser.profile.snapshots.finish()
             let session = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
             XCTAssertEqual(session.map(\.url), target.isPrivate ? [saved] : [saved, nil], url.absoluteString)
+            if target.isPrivate { XCTAssertEqual(session.first?.selected, true) }
         }
     }
 

@@ -1363,13 +1363,17 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabManager.tabs.map(\.group), pages.map(\.group))
         XCTAssertEqual(browser.tabManager.selectedTab?.url, pages.last?.url)
 
-        let privateTab = browser.tabManager.newTab(isPrivate: true, select: false, url: URL(string: "about:blank#private"))
-        XCTAssertTrue(privateTab.isPrivate)
+        let regular = browser.tabManager.tabs[1]
+        browser.tabManager.select(regular)
+        await browser.profile.snapshots.finish()
+        let before = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+        let privateTab = browser.tabManager.newTab(isPrivate: true, url: URL(string: "about:blank#private"))
+        XCTAssertTrue(privateTab.isPrivate && browser.tabManager.selectedTab === privateTab)
         await browser.tabManager.noteLeaving().value
         let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
-        XCTAssertEqual(saved, pages)
+        XCTAssertEqual(saved, before)
         let restoredTitle = await fixture.browser().tabManager.selectedTab?.title
-        XCTAssertEqual(restoredTitle, pages.last?.title)
+        XCTAssertEqual(restoredTitle, regular.title)
     }
 
     func testTurningExclusionOffDuringRestoreStillPurgesEarlierVisits() async throws {

@@ -73,6 +73,7 @@ final class TabManager {
             // Choosing an empty group is a new selection even when both IDs are nil.
             closedSelectionDuringRestore = nil
             if selectedTabID == nil { splitTabID = nil }
+            if let tab = selectedTab, !tab.isPrivate { lastRegularTabID = tab.id }
             if let oldValue, oldValue != selectedTabID {
                 let left = tabs.first { $0.id == oldValue }
                 left?.discardUnusedWebView()
@@ -132,6 +133,7 @@ final class TabManager {
     private var clearedDuringRestore = false
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
     @ObservationIgnored private var closedSelectionDuringRestore: UUID?
+    @ObservationIgnored private var lastRegularTabID: UUID?
     @ObservationIgnored private var lastSavedTabs: [SavedTab]?
     @ObservationIgnored private var launchPictureRequest = UUID()
 
@@ -180,6 +182,8 @@ final class TabManager {
         } else if !untouched {
             // An incoming action can select a new tab before the saved session arrives.
             let live = placeholder && selectedTabID != start.id ? tabs.filter { $0 !== start } : tabs
+            // A private link can replace the placeholder before we know which regular tab was in front.
+            if !live.contains(where: { $0.id == lastRegularTabID }) { lastRegularTabID = front?.id }
             tabs = orderedByPin(restored + live)
             if closedSelectionDuringRestore == start.id, let front {
                 selectedTabID = front.id
@@ -735,10 +739,11 @@ final class TabManager {
 
     func persistSession() {
         guard restoreSession == nil else { return }
+        let front = selectedTab?.isPrivate == true ? lastRegularTabID : selectedTabID
         let saved = tabs.compactMap { tab -> SavedTab? in
             guard !tab.isPrivate, tab.canKeepPage else { return nil }
             return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
-                            selected: tab.id == selectedTabID ? true : nil)
+                            selected: tab.id == front ? true : nil)
         }
         // A parked window can still close itself. Retry its rejected snapshot on the next active save.
         guard saved != lastSavedTabs, browser.persist(saved, key: browser.session.tabs) else { return }
