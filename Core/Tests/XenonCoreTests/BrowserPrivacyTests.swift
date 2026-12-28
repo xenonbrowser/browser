@@ -374,6 +374,26 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testLaterWindowReusesTheProfilesBuiltInRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var compiled: [String] = []
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                store: fixture.ruleStore, lookup: { _, _ in nil }, compiler: { store, id, json in
+            compiled.append(id)
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let first = await fixture.browser(filterLists: lists)
+        await first.privacy.prepareContentRules()
+        XCTAssertEqual(compiled.count, 1)
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.tabManager.finishRestoration()
+        await second.privacy.prepareContentRules()
+        XCTAssertTrue(second.privacy.rulesReady)
+        XCTAssertNil(second.privacy.privacyError)
+        XCTAssertEqual(compiled.count, 1, "A second window must reuse the live list even if WebKit evicts its disk entry")
+    }
+
     func testOnlyTheLatestWindowCommitsBuiltInRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -949,7 +969,7 @@ final class BrowserPrivacyTests: XCTestCase {
         fixture.defaults.removeObject(forKey: "xenon.filters.checked")
         var downloads = 0
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                bundled: ["easylist": bundled], store: fixture.ruleStore, fetch: { url in
+                                bundled: ["easylist": bundled], store: fixture.ruleStore, fetch: filterReply { url in
             guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
             downloads += 1
             return update
@@ -989,7 +1009,7 @@ final class BrowserPrivacyTests: XCTestCase {
         // AdGuard comments out the header of this list.
         var remote = Data("!".utf8) + edition("2", rule: "$removeparam=second")
         let lists = FilterLists(defaults: fixture.defaults, directory: fetched, bundled: ["adguard-links": bundled],
-                                store: fixture.ruleStore, now: { instant }, fetch: { url in
+                                store: fixture.ruleStore, now: { instant }, fetch: filterReply { url in
             if url.lastPathComponent == "easylist.txt" { return ads }
             guard url.lastPathComponent == "17.txt" else { throw URLError(.notConnectedToInternet) }
             return remote
@@ -1743,7 +1763,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let optional = edition("1", rule: "/optional.png$image")
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                 bundled: ["easyprivacy": trackers, "easylist": ads], store: fixture.ruleStore,
-                                fetch: { _ in optional }, lookup: { store, id in
+                                fetch: filterReply { _ in optional }, lookup: { store, id in
             let list = try await store.contentRuleList(forIdentifier: id)
             if list != nil, id.contains(".filters.") {
                 started.fulfill()
@@ -1781,7 +1801,7 @@ final class BrowserPrivacyTests: XCTestCase {
 
         var compiled: [String] = []
         let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": ads],
-                                store: fixture.ruleStore, fetch: { _ in data }, compiler: { store, id, json in
+                                store: fixture.ruleStore, fetch: filterReply { _ in data }, compiler: { store, id, json in
             compiled.append(id)
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
@@ -1805,7 +1825,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let cleanup = AsyncStream<Void>.makeStream()
         defer { cleanup.continuation.finish() }
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                bundled: ["easylist": ads], store: fixture.ruleStore, fetch: { url in
+                                bundled: ["easylist": ads], store: fixture.ruleStore, fetch: filterReply { url in
             guard url.lastPathComponent == "2.txt" else { throw URLError(.notConnectedToInternet) }
             return optional
         }, removeList: { store, id in
@@ -1855,7 +1875,7 @@ final class BrowserPrivacyTests: XCTestCase {
         var rejectedTracker = false
         var first = true
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                bundled: ["easyprivacy": trackers], store: fixture.ruleStore, fetch: { url in
+                                bundled: ["easyprivacy": trackers], store: fixture.ruleStore, fetch: filterReply { url in
             guard url.lastPathComponent == "2.txt" else { throw URLError(.notConnectedToInternet) }
             if first {
                 first = false
@@ -1947,7 +1967,7 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { response.continuation.finish() }
         let directory = fixture.directory.appending(path: "Fetched")
         let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easyprivacy": trackers],
-                                store: fixture.ruleStore, fetch: { url in
+                                store: fixture.ruleStore, fetch: filterReply { url in
             XCTAssertEqual(url.lastPathComponent, "2.txt")
             started.fulfill()
             var iterator = response.stream.makeAsyncIterator()
@@ -2038,7 +2058,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let next = edition("2", rule: update)
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                 bundled: ["easylist": first, "ubo-filters": second], store: fixture.ruleStore,
-                                fetch: { _ in next }, compiler: { store, id, json in
+                                fetch: filterReply { _ in next }, compiler: { store, id, json in
             if json.contains("rejected") { throw CocoaError(.fileWriteUnknown) }
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
@@ -2068,7 +2088,7 @@ final class BrowserPrivacyTests: XCTestCase {
         // Its exception ends up in the parts of the bad list too.
         let good = edition("3", rule: "/shared.png$image\n/new.png$image\n@@/needed.png$image")
         let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:],
-                                store: fixture.ruleStore, now: { instant }, fetch: { url in
+                                store: fixture.ruleStore, now: { instant }, fetch: filterReply { url in
             switch url.lastPathComponent {
             case "easylist.txt": return bad
             case "easyprivacy.txt": return good
@@ -2129,6 +2149,112 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertFalse(lists.failed.contains("easyprivacy"))
     }
 
+    func testEnabledListsDownloadTogether() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let both = expectation(description: "Both requests in flight")
+        let held = AsyncStream<Void>.makeStream()
+        defer { held.continuation.finish() }
+        var active = Set<String>()
+        let data = edition("1", rule: "/ad.png$image")
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                store: fixture.ruleStore, fetch: filterReply { url in
+            active.insert(url.lastPathComponent)
+            defer { active.remove(url.lastPathComponent) }
+            if active.count == 2 { both.fulfill() }
+            for await _ in held.stream {}
+            return data
+        })
+        await lists.load(compiling: false)
+        let task = lists.rebuild(.init(), downloading: ["easylist", "easyprivacy"])
+        _ = await XCTWaiter().fulfillment(of: [both], timeout: 5)
+        XCTAssertEqual(active, ["easylist.txt", "easyprivacy.txt"])
+        held.continuation.finish()
+        _ = await task.value
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "easyprivacy": "1"])
+    }
+
+    func testRefreshRevalidatesSavedEditionWithoutRewritingIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let file = fixture.directory.appending(path: "easylist.txt")
+        let data = edition("1", rule: "/ad.png$image")
+        let tag = #""v1""#
+        let modified = "Mon, 14 Dec 2026 12:00:00 GMT"
+        let first = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                store: fixture.ruleStore, fetch: { request in
+            let headers = ["ETag": tag, "Last-Modified": modified]
+            return (data, try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                                                       httpVersion: nil, headerFields: headers)))
+        })
+        await first.load(compiling: false)
+        _ = await first.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(try Data(contentsOf: file), data)
+        var requests: [URLRequest] = []
+        let reopened = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                   store: fixture.ruleStore, fetch: { request in
+            requests.append(request)
+            return (Data(), try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 304,
+                                                         httpVersion: nil, headerFields: nil)))
+        }, saveDownloads: { _, _ in XCTFail("Rewrote unchanged list") },
+           compiler: { _, _, _ in XCTFail("Recompiled unchanged rules"); return nil })
+        await reopened.load(compiling: false)
+        _ = await reopened.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), tag)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-Modified-Since"), modified)
+        XCTAssertFalse(reopened.failed.contains("easylist"))
+        XCTAssertEqual(reopened.compiledVersions(), ["easylist": "1"])
+    }
+
+    func testRevalidationRestoresMissingExceptionTextWithoutRecompiling() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let blocks = fixture.directory.appending(path: "blocks.txt")
+        try edition("1", rule: "/ad.png$image\n/needed.png$image").write(to: blocks)
+        let exceptions = edition("2", rule: "@@/needed.png$image")
+        let file = fixture.directory.appending(path: "ubo-filters.txt")
+        let tag = #""v2""#
+        var requests: [String?] = []
+        var compiles = 0
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory,
+                                bundled: ["easylist": blocks], store: fixture.ruleStore, fetch: { request in
+            let validator = request.value(forHTTPHeaderField: "If-None-Match")
+            requests.append(validator)
+            let unchanged = validator == tag
+            let http = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: unchanged ? 304 : 200,
+                                                     httpVersion: nil, headerFields: ["ETag": tag]))
+            return (unchanged ? Data() : exceptions, http)
+        }, compiler: { store, id, json in
+            compiles += 1
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        await lists.load(compiling: false)
+        let initial = await lists.rebuild(.init(), downloading: ["ubo-filters"]).value
+        XCTAssertEqual(initial?.map(\.sources), [["easylist"]])
+        XCTAssertEqual(compiles, 1)
+        try FileManager.default.removeItem(at: file)
+        _ = await lists.rebuild(.init(), downloading: ["ubo-filters"]).value
+        XCTAssertEqual(requests, [nil, tag, nil])
+        XCTAssertEqual(try Data(contentsOf: file), exceptions)
+        XCTAssertEqual(compiles, 1, "An exception-only source has no WebKit part of its own")
+    }
+
+    func testFilterDownloadRejectsAnOversizedStream() async throws {
+        let configuration = URLSessionConfiguration.xenonEphemeral()
+        configuration.protocolClasses = [BoundedFetchTests.Site.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let url = try XCTUnwrap(URL(string: "https://site.example/list?parts=20971520,1"))
+        do {
+            _ = try await FilterLists.download(URLRequest(url: url), using: session)
+            XCTFail("Accepted more than 20 MiB without a Content-Length")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .dataLengthExceedsMaximum)
+        }
+    }
+
     func testSupersededRefreshRetriesOnTheNextActivation() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -2136,7 +2262,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let update = edition("1", rule: "/ad.png$image")
         var supersede: (() -> Void)?
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                bundled: [:], store: fixture.ruleStore, fetch: { url in
+                                bundled: [:], store: fixture.ruleStore, fetch: filterReply { url in
             guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
             supersede?()
             return update
@@ -2169,7 +2295,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let filters = FilterLists(
             defaults: fixture.defaults, directory: fetched, bundled: ["easylist": bundled], store: fixture.ruleStore,
             now: { instant },
-            fetch: { url in
+            fetch: filterReply { url in
                 XCTAssertEqual(url.scheme, "https")
                 guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
                 requests += 1
@@ -2255,6 +2381,14 @@ final class BrowserPrivacyTests: XCTestCase {
         try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
         catch { return false; }
         """
+    }
+
+    private func filterReply(_ body: @escaping @MainActor (URL) async throws -> Data) -> FilterLists.Fetch {
+        { request in
+            let url = try XCTUnwrap(request.url)
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (try await body(url), response)
+        }
     }
 
     private func edition(_ version: String, rule: String) -> Data {

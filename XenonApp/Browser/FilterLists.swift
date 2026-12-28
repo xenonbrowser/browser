@@ -31,13 +31,16 @@ final class FilterLists: ObservableObject {
         let defaultOn: Bool
     }
 
-    struct Edition: Codable, Sendable {
+    struct Edition: Codable, Sendable, Equatable {
         let version: String
         let updated: Date
         let digest: String
+        var address: URL?
+        var etag: String?
+        var lastModified: String?
     }
 
-    private struct Snapshot: Codable, Sendable {
+    private struct Snapshot: Codable, Sendable, Equatable {
         var editions: [String: Edition] = [:]
         var selection: [String] = []
         var missing = Set<String>()
@@ -50,6 +53,8 @@ final class FilterLists: ObservableObject {
     }
 
     typealias Part = (sources: [String], list: WKContentRuleList)
+    typealias Response = (data: Data, http: HTTPURLResponse)
+    typealias Fetch = @MainActor (URLRequest) async throws -> Response
     typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
@@ -63,7 +68,7 @@ final class FilterLists: ObservableObject {
     private let bundled: [String: URL]?
     private let store: WKContentRuleListStore?
     private let now: () -> Date
-    private let fetch: (URL) async throws -> Data
+    private let fetch: Fetch
     private let saveDownloads: @MainActor ([String: Data], URL) async throws -> Void
     private let lookup: @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList?
     private let removeList: @MainActor (WKContentRuleListStore, String) async throws -> Void
@@ -95,7 +100,7 @@ final class FilterLists: ObservableObject {
         bundled: [String: URL]? = nil,
         store: WKContentRuleListStore? = .default(),
         now: @escaping () -> Date = { .now },
-        fetch: @escaping (URL) async throws -> Data = FilterLists.download,
+        fetch: @escaping Fetch = { try await FilterLists.download($0, using: .shared) },
         saveDownloads: @escaping @MainActor ([String: Data], URL) async throws -> Void = {
             try await FilterLists.save($0, in: $1)
         },
@@ -232,8 +237,8 @@ final class FilterLists: ObservableObject {
         else { return }
         defer { refreshing.remove(Self.linkRulesCheckedKey) }
         await linkRulesTask?.value
-        guard !disposed, !Task.isCancelled, let data = try? await fetch(source.address),
-              let rules = await Self.linkRules(from: data), !disposed, !Task.isCancelled else { return }
+        guard !disposed, !Task.isCancelled, let (data, response) = try? await fetch(URLRequest(url: source.address)),
+              response.statusCode == 200, let rules = await Self.linkRules(from: data), !disposed, !Task.isCancelled else { return }
         linkRules = rules
         guard (try? await saveDownloads([source.id: data], directory)) != nil, !disposed, !Task.isCancelled else { return }
         defaults.set(now().timeIntervalSince1970, forKey: Self.linkRulesCheckedKey)
@@ -291,14 +296,22 @@ final class FilterLists: ObservableObject {
 
     private func update(_ selection: [Source], downloading: Set<String>) async -> [Part]? {
         guard !Task.isCancelled, let store else { return nil }
-        var downloads: [String: Data] = [:]
-        for source in selection where downloading.contains(source.id) {
-            guard !Task.isCancelled else { return nil }
-            downloads[source.id] = try? await fetch(source.address)
+        let old = snapshot
+        let downloads = await withTaskGroup(of: (String, Response?).self) { group in
+            for source in selection where downloading.contains(source.id) {
+                group.addTask { [fetch, directory] in
+                    let response = try? await Self.retrieve(source, edition: old.editions[source.id],
+                                                            directory: directory, fetch: fetch)
+                    return (source.id, response)
+                }
+            }
+            var results: [String: Response] = [:]
+            for await (id, response) in group { results[id] = response }
+            return results
         }
         guard !Task.isCancelled else { return nil }
-        let old = snapshot
-        let hasLiveCoverage = !liveOwners.isEmpty && liveOwners == Set(old.selection).subtracting(old.missing)
+        // Exception-only lists contribute to other sources' parts without owning a part themselves.
+        let hasLiveCoverage = !liveOwners.isEmpty && liveOwners == Set(old.owners.joined())
         let date = now()
         var rejected: [String: Set<String>] = [:]
         while !Task.isCancelled {
@@ -314,14 +327,9 @@ final class FilterLists: ObservableObject {
                 failed = next.failures
                 return nil
             }
-            if prepared.unchanged {
-                // The working rules are unchanged, but a failed update or recovery changes Settings.
-                publish(next)
-                return nil
-            }
             var invalid = prepared.unsupported
             var lists: [Part] = []
-            if invalid.isEmpty {
+            if invalid.isEmpty, !prepared.unchanged {
                 lists = await Self.compile(prepared, store: store, compiler: compiler)
                 if lists.count < next.count {
                     if old.identifier != next.identifier { await remove(next, from: store) }
@@ -354,6 +362,7 @@ final class FilterLists: ObservableObject {
                 return nil
             }
             publish(next)
+            if prepared.unchanged { return nil }
             activate(lists)
             if old.identifier != next.identifier { await remove(old, from: store) }
             return lists
@@ -369,6 +378,7 @@ final class FilterLists: ObservableObject {
 
     private func publish(_ next: Snapshot) {
         failed = next.failures
+        guard snapshot != next else { return }
         snapshot = next
         defaults.set(try? JSONEncoder().encode(next), forKey: Self.snapshotKey)
     }
@@ -398,7 +408,7 @@ final class FilterLists: ObservableObject {
     }
 
     @concurrent private static func prepare(
-        _ selection: [Source], downloaded: [String: Data], bundled: [String: URL]?,
+        _ selection: [Source], downloaded: [String: Response], bundled: [String: URL]?,
         directory: URL, previous: Snapshot, date: Date,
         downloading: Set<String>, excluding rejected: [String: Set<String>], hasLiveCoverage: Bool
     ) async -> Prepared {
@@ -411,12 +421,13 @@ final class FilterLists: ObservableObject {
             let id = source.id
             let local = directory.appending(path: id + ".txt")
             let fallback = Self.fallback(id, in: bundled)
-            func candidate(_ data: Data?) -> (String, String)? {
+            func candidate(_ data: Data?, verifiedDigest: String? = nil) -> (String, String)? {
                 guard let data, let text = validText(data) else { return nil }
-                let hash = SHA256.hash(data: data).hexString
+                let hash = verifiedDigest ?? SHA256.hash(data: data).hexString
                 return rejected[id]?.contains(hash) == true ? nil : (text, hash)
             }
-            let download = candidate(downloaded[id])
+            let unchanged = downloaded[id]?.http.statusCode == 304
+            let download = candidate(downloaded[id]?.data, verifiedDigest: unchanged ? previous.editions[id]?.digest : nil)
             if downloading.contains(id), download == nil { failures.insert(id) }
             guard let (text, hash) = download ?? candidate(try? Data(contentsOf: local))
                 ?? fallback.flatMap({ candidate(try? Data(contentsOf: $0)) })
@@ -424,7 +435,15 @@ final class FilterLists: ObservableObject {
             if previous.editions[id]?.digest != hash {
                 let version = FilterListConverter.version(of: text) ?? String(hash.prefix(10))
                 result.snapshot.editions[id] = Edition(version: version, updated: date, digest: hash)
-                if download != nil { result.accepted[id] = downloaded[id] }
+            }
+            if download != nil, let (data, http) = downloaded[id], var edition = result.snapshot.editions[id] {
+                edition.address = source.address
+                edition.etag = http.value(forHTTPHeaderField: "ETag") ?? (unchanged ? edition.etag : nil)
+                edition.lastModified = http.value(forHTTPHeaderField: "Last-Modified") ?? (unchanged ? edition.lastModified : nil)
+                result.snapshot.editions[id] = edition
+                if !unchanged, previous.editions[id]?.digest != hash || (try? Data(contentsOf: local)) != data {
+                    result.accepted[id] = data
+                }
             }
             identities.append(id + ":" + hash)
             texts.append(text)
@@ -454,13 +473,15 @@ final class FilterLists: ObservableObject {
 
     private nonisolated static func validText(_ data: Data) -> String? {
         guard let text = String(data: data, encoding: .utf8),
-              text.hasPrefix("[Adblock") || text.hasPrefix("![Adblock") || text.hasPrefix("! Title: ") || text.hasPrefix("! Checksum: "),
-              text.split(whereSeparator: \.isNewline).contains(where: {
-                  guard let first = $0.first(where: { !$0.isWhitespace }) else { return false }
-                  return first != "!" && first != "["
-              })
+              text.hasPrefix("[Adblock") || text.hasPrefix("![Adblock") || text.hasPrefix("! Title: ") || text.hasPrefix("! Checksum: ")
         else { return nil }
-        return text
+        var remaining = text[...]
+        while !remaining.isEmpty {
+            let end = remaining.firstIndex(where: \.isNewline) ?? remaining.endIndex
+            if let first = remaining[..<end].first(where: { !$0.isWhitespace }), first != "!", first != "[" { return text }
+            remaining = remaining[end...].dropFirst()
+        }
+        return nil
     }
 
     @concurrent private static func save(_ downloads: [String: Data], in directory: URL) async throws {
@@ -508,9 +529,38 @@ final class FilterLists: ObservableObject {
         return list
     }
 
-    private nonisolated static func download(_ url: URL) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return data
+    @concurrent private static func retrieve(
+        _ source: Source, edition: Edition?, directory: URL, fetch: Fetch
+    ) async throws -> Response {
+        try Task.checkCancellation()
+        let plain = URLRequest(url: source.address, cachePolicy: .reloadIgnoringLocalCacheData)
+        var request = plain
+        if let edition, edition.address == source.address {
+            request.setValue(edition.etag, forHTTPHeaderField: "If-None-Match")
+            request.setValue(edition.lastModified, forHTTPHeaderField: "If-Modified-Since")
+        }
+        let result = try await fetch(request)
+        if result.http.statusCode == 200 { return result }
+        guard result.http.statusCode == 304, let edition, edition.address == source.address,
+              edition.etag != nil || edition.lastModified != nil else { throw URLError(.badServerResponse) }
+        // A cancelled save can leave a different file behind the snapshot's validators.
+        let file = directory.appending(path: source.id + ".txt")
+        if let data = try? Data(contentsOf: file), SHA256.hash(data: data).hexString == edition.digest {
+            return (data, result.http)
+        }
+        try Task.checkCancellation()
+        let replacement = try await fetch(plain)
+        guard replacement.http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return replacement
+    }
+
+    nonisolated static func download(_ request: URLRequest, using session: URLSession) async throws -> Response {
+        let (data, response) = try await session.boundedData(for: request, maxBytes: 20 * 1024 * 1024,
+                                                            requireSuccess: false, accepting: { response in
+            guard let http = response as? HTTPURLResponse else { return false }
+            return http.statusCode == 200 || http.statusCode == 304
+        })
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
     }
 }
