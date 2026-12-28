@@ -25,6 +25,8 @@ public actor FeedbackRelay {
     private let transport: FeedbackClient.Transport
     private var syncing = false
     private var pending: Data?
+    // A lost reply can hide a successful registration. Reuse its capability for a retry or opt-out.
+    private var unconfirmed: Data?
     private var prefixes: [String]?
 
     public init?(origin: URL, app: String, environment: String, entitlement: String?,
@@ -70,7 +72,6 @@ public actor FeedbackRelay {
         defer { syncing = false }
         while let next = pending {
             pending = nil
-            // An ambiguous result keeps the capability for reconciliation on the next activation.
             try? await update(next)
         }
     }
@@ -91,14 +92,15 @@ public actor FeedbackRelay {
 
     private func update(_ token: Data) async throws {
         let existing = try receipts.read(account)
-        if token.isEmpty, existing == nil { return }
+        if token.isEmpty, existing == nil, unconfirmed == nil { return }
         // The relay refuses a registration without prefixes. Wait for the followed reports to load.
         if !token.isEmpty, prefixes == nil { return }
-        if existing == nil {
-            let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        let secret = existing ?? unconfirmed ?? SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        guard secret.count == 32 else { return }
+        if existing == nil, !token.isEmpty {
             try receipts.insertIfAbsent(secret, for: account)
+            guard try receipts.read(account) == secret else { return }
         }
-        guard let secret = try receipts.read(account), secret.count == 32 else { return }
         var fields = scope
         if !token.isEmpty {
             fields.token = token.hexString
@@ -119,11 +121,21 @@ public actor FeedbackRelay {
         }
         if token.isEmpty {
             let status = try await send("unsubscribe")
-            if status == 204 || status == 403 { try receipts.remove(account) }
-        } else if existing == nil {
-            _ = try await send("register")
-        } else if try await send("refresh") == 403, pending == nil {
-            _ = try await send("register")
+            if status == 204 || status == 403 {
+                if existing != nil { try receipts.remove(account) }
+                unconfirmed = nil
+            }
+            return
+        }
+        let isNew = existing == nil || existing == unconfirmed
+        if !isNew {
+            guard try await send("refresh") == 403, pending == nil else { return }
+        }
+        if let status = try? await send("register"), (200..<300).contains(status) {
+            unconfirmed = nil
+        } else if isNew {
+            unconfirmed = secret
+            if try receipts.read(account) == secret { try receipts.remove(account) }
         }
     }
 }

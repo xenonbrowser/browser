@@ -1840,6 +1840,26 @@ extension FeedbackTests {
         XCTAssertEqual(vault.accounts.count, 1)
     }
 
+    func testFailedRelayRegistrationRetriesRegisterUntilAccepted() async throws {
+        let vault = InMemoryFeedbackReceiptStore()
+        let transport = StubTransport([503, 429, 201, 204].map { (Data(), $0, [:]) }, failures: [.timedOut])
+        let relay = try XCTUnwrap(FeedbackRelay(origin: XCTUnwrap(URL(string: "https://relay.invalid")), app: "dev.example",
+                                                environment: "sandbox", entitlement: "development", receipts: vault,
+                                                transport: transport.send))
+        let token = Data(repeating: 4, count: 32)
+        for failure in ["timeout", "503", "429"] {
+            await relay.sync(token: token, buckets: ["0"])
+            XCTAssertTrue(vault.accounts.isEmpty, "Registration left a saved capability after \(failure)")
+        }
+        await relay.sync(token: token)
+        XCTAssertEqual(vault.accounts.count, 1)
+        await relay.sync(token: token)
+        XCTAssertEqual(transport.requests.map { $0.url?.path },
+                       ["/v1/register", "/v1/register", "/v1/register", "/v1/register", "/v1/refresh"])
+        // A lost reply may hide a successful registration. Only the original capability can reclaim that token.
+        XCTAssertEqual(Set(transport.requests.compactMap { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
+    }
+
     func testRelayRenewsChangedTokenRecoversExpiryAndRevokesWithoutReportData() async throws {
         let receipts = InMemoryFeedbackReceiptStore()
         let transport = StubTransport([204, 204, 403, 204, 503, 204].map { (Data(), $0, [:]) })
