@@ -1407,6 +1407,35 @@ extension BrowserSessionTests {
         XCTAssertNil(AdultSiteList.bundled.current)
     }
 
+    func testAdultSitePurgeOutlivesTheWindowThatEnabledIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let listed = try XCTUnwrap(URL(string: "https://www.pornhub.com/saved"))
+        let safe = try XCTUnwrap(URL(string: "https://example.org/"))
+        try fixture.write([listed, safe].map { HistoryEntry(title: "Saved", url: $0) }, key: BrowserStore.Keys.history)
+        let browser = await fixture.browser()
+        let manager = browser.tabManager
+        manager.close(manager.newTab(url: listed))
+        XCTAssertEqual(manager.recentlyClosed.map(\.url), [listed])
+
+        var other: BrowserStore? = fixture.launch(sceneID: "other", sharing: browser)
+        await other?.tabManager.finishRestoration()
+        defer { browser.privacy.setExcludeAdultSites(false) }
+        // Discard before the list can publish on the main actor.
+        weak var initiatingWindow = other
+        autoreleasepool {
+            other?.privacy.setExcludeAdultSites(true)
+            browser.profile.discard(sceneID: "other")
+            other = nil
+        }
+        XCTAssertNil(initiatingWindow)
+        XCTAssertNil(AdultSiteList.bundled.current)
+        XCTAssertEqual(browser.profile.history.map(\.url), [listed, safe])
+        await manager.finishRestoration()
+        XCTAssertEqual(browser.profile.history.map(\.url), [safe])
+        XCTAssertTrue(manager.recentlyClosed.isEmpty)
+    }
+
     func testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
