@@ -434,6 +434,37 @@ final class PageToolsHostedTests: HostedView {
         try await checkForm()
     }
 
+    func testTranslationDoesNotReadHiddenOrBackgroundPages() async throws {
+        let host = try await HostedBrowser(in: self)
+        try await host.load(article())
+        let tabs = host.browser.tabManager
+        let tab = try XCTUnwrap(tabs.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        // Empty content ends each attempt immediately, even in the polling implementation.
+        _ = try await web.evaluateJavaScript("""
+            globalThis.reads = 0;
+            globalThis.__xenonTranslation = { take() { reads++; return []; }, stop() {} };
+            void 0
+            """, contentWorld: .defaultClient)
+        func attempt() async throws -> Int? {
+            if tab.translator.translation.request == nil { tab.translator.toggleTranslation() }
+            let request = try XCTUnwrap(tab.translator.translation.request)
+            await tab.translator.simulateTranslation(request: request)
+            await tab.translator.translationCleanup?.value
+            return try await web.evaluateJavaScript("reads", contentWorld: .defaultClient) as? Int
+        }
+        tabs.newTab()
+        let hidden = try await attempt()
+        XCTAssertEqual(hidden, 0)
+        tabs.select(tab)
+        host.browser.noteBackgrounding()
+        let background = try await attempt()
+        XCTAssertEqual(background, 0)
+        host.browser.returnToForeground()
+        let active = try await attempt()
+        XCTAssertEqual(active, 1)
+    }
+
     func testShowOriginalRestoresATranslatedPageFromTheSideToolbar() async throws {
         simulateTranslation()
         let host = try await toolbarBrowser("tabs,handle,translate,share")
@@ -445,6 +476,21 @@ final class PageToolsHostedTests: HostedView {
         try await awaitElement("Dismiss Translation notice", in: window)
         let translated = try await web.evaluateJavaScript("document.querySelector('main').innerText")
         XCTAssertEqual(translated as? String, "Traduit : Long article")
+        let added = try await underHostCeiling("New text translated") {
+            try await web.callAsyncJavaScript("""
+                const text = document.createTextNode('New chapter');
+                const translated = new Promise(resolve => {
+                  const observer = new MutationObserver(() => {
+                    observer.disconnect();
+                    resolve(text.data);
+                  });
+                  observer.observe(text, { characterData: true });
+                });
+                document.body.append(text);
+                return await translated;
+                """, contentWorld: .page) as? String
+        }
+        XCTAssertEqual(added, "Traduit : New chapter")
         try await press("Dismiss Translation notice", in: window)
         try await awaitNoElement("Dismiss Translation notice", in: window)
         try await awaitElement("Show Original", in: window)

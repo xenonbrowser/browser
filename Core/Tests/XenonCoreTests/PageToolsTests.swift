@@ -408,10 +408,41 @@ struct PageToolsTests {
         #expect(try await run(paragraph("first-child"), in: view) as? String == "FIRST")
         #expect(try await run(paragraph("last-child"), in: view) as? String == "LAST")
 
-        try await run("document.body.insertAdjacentHTML('beforeend', '<p>added</p>')", in: view)
+        // Replacing one paragraph must not revisit the other 1,601.
+        try await run("""
+        (() => {
+          globalThis.visits = 0;
+          for (const name of ['createTreeWalker', 'createNodeIterator']) {
+            const create = document[name].bind(document);
+            document[name] = (root, ...args) => {
+              if (root === document.body) visits++;
+              return create(root, ...args);
+            };
+          }
+          const contains = document.body.contains.bind(document.body);
+          document.body.contains = node => { visits++; return contains(node); };
+          document.body.lastElementChild.outerHTML = '<p>added</p>';
+        })()
+        """, in: view)
         try await translate()
         #expect(try await run(paragraph("last-child"), in: view) as? String == "ADDED")
 
+        #expect(try await run("visits", in: view) as? Int == 0)
+
+        // While translation is paused, a live page can add text inside a panel and then remove the panel.
+        // Resuming must not visit the queued descendants of discarded panels.
+        _ = try await view.callAsyncJavaScript("""
+            const panel = document.body.appendChild(document.createElement('section'));
+            const child = panel.appendChild(document.createElement('p'));
+            child.textContent = 'temporary';
+            await Promise.resolve();
+            panel.remove();
+            await Promise.resolve();
+            globalThis.detachedReads = 0;
+            Object.defineProperty(child, 'isConnected', { get() { detachedReads++; return false; } });
+            """, contentWorld: .defaultClient)
+        try await translate()
+        #expect(try await run("detachedReads", in: view) as? Int == 0)
         let edit = "document.querySelector('p:first-child').firstChild.nodeValue"
         try await run(edit + " = 'second'", in: view)
         let delayed = try await run(PageTools.textsToTranslate, in: view) as? [[String]] ?? []

@@ -26,12 +26,17 @@ final class TabSnapshotController: TabController {
     /// The covered page's last colour report, applied when the picture lifts.
     private var heldPageColours: (top: UIColor?, bottom: [UIColor])?
     private var heldPageDeadline: Task<Void, Never>?
+    private var heldPageProbe: Task<Void, Never>?
 
     @Published private var pagePreview: UIImage?
     private var previewRequest: UUID?
     private(set) var previewGeneration = 0
 
-    deinit { coverTimeout?.cancel() }
+    deinit {
+        coverTimeout?.cancel()
+        heldPageProbe?.cancel()
+        heldPageDeadline?.cancel()
+    }
 
     // MARK: Launch cover
 
@@ -131,9 +136,12 @@ final class TabSnapshotController: TabController {
     // MARK: Held page
 
     // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
-    func holdPage(of webView: WKWebView) {
-        releaseHeldPage()
-        guard let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil else { return }
+    func holdPage(of webView: WKWebView, response: URL? = nil) {
+        if response == nil { releaseHeldPage() }
+        guard heldPage == nil, let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil,
+              let destination = response ?? tab.dialogs.mainFrameDestination ?? webView.url else { return }
+        let page = BrowserTab.publicURL(destination)
+        guard page == tab.displayedPage || tab.wantsDarkPage(page, in: webView) else { return }
         heldPage = webView.snapshotView(afterScreenUpdates: false)
         heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
         heldPageAddress = tab.displayedPage
@@ -171,9 +179,11 @@ final class TabSnapshotController: TabController {
         guard let held = heldPage, held.superview != nil, pictured || !heldPageWaitsForPictures else { return }
         guard heldPageKeepsBand else { return releaseHeldPage() }
         // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
-        Task { [weak self] in
-            await self?.tab?.readPinnedBars { [weak self] in self?.heldPage === held }
-            if let self, heldPage === held { releaseHeldPage() }
+        guard heldPageProbe == nil else { return }
+        heldPageProbe = Task { [weak self, weak held] in
+            guard !Task.isCancelled, let held else { return }
+            await self?.tab?.readPinnedBars { [weak self] in !Task.isCancelled && self?.heldPage === held }
+            if !Task.isCancelled, let self, heldPage === held { releaseHeldPage() }
         }
     }
 
@@ -196,7 +206,9 @@ final class TabSnapshotController: TabController {
             heldPageColours = nil
             tab?.notePinnedTop()
         }
+        heldPageProbe?.cancel()
         heldPageDeadline?.cancel()
+        heldPageProbe = nil
         heldPageDeadline = nil
         heldPage?.removeFromSuperview()
         heldPage = nil
