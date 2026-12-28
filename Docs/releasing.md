@@ -104,6 +104,9 @@ and publishes that build’s notes and links on GitHub. The website reads the fe
 verified older releases. An outage leaves the last good deployment in place. To roll back, unset
 the URL on the consumers together and resume the original observer. Keep old receipts unchanged.
 
+After changing distribution, [rehearse a followed fix](feedback-notifications.md#rehearse-a-followed-fix)
+before the next release. Start with a pending build and finish on an isolated iPhone.
+
 ### Frozen builds
 
 The app makes no runtime calls to Pipeline. Local Dev builds work offline.
