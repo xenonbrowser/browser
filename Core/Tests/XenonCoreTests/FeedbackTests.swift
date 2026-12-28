@@ -104,7 +104,7 @@ final class FeedbackTests: XCTestCase {
         let regular = XenonPageContext(url: regularURL, isPrivate: false)
         XCTAssertEqual(regular.defaultSharingMode, .fullURL)
         XCTAssertEqual(regular.sharedSiteValue(for: .domainOnly), "example.com")
-        XCTAssertEqual(regular.sharedSiteValue(for: .fullURL), regularURL.absoluteString)
+        XCTAssertEqual(regular.sharedSiteValue(for: .fullURL), "https://example.com/article")
         XCTAssertNil(regular.sharedSiteValue(for: .omit))
 
         let privateTab = XenonPageContext(url: regularURL, isPrivate: true)
@@ -881,8 +881,9 @@ final class FeedbackTests: XCTestCase {
 
     @MainActor
     func testReviewedPageFieldsMatchTheSubmittedReport() async throws {
-        let page = try XCTUnwrap(URL(string: "https://reader:hunter2@news.example.org/article?q=1#part"))
-        let shared = "https://news.example.org/article?q=1#part"
+        let page = try XCTUnwrap(URL(string: "https://reader:hunter2@news.example.org/article?q=a%26b&Code=1&state=2"
+            + "&token=3&id_token=4&access_token=5&oauth_token=6&error=7&%63ode=8&q=%2B&flag#part"))
+        let shared = "https://news.example.org/article?q=a%26b&q=%2B&flag"
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
         let snapshot = XenonDiagnosticsSnapshot(
             appVersion: "1", buildNumber: "42", osVersion: "iOS", deviceModel: "Fixture",

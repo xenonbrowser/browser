@@ -138,7 +138,16 @@ public struct XenonPageContext: Codable, Equatable, Sendable {
         case .domainOnly:
             return host
         case .fullURL:
-            return url.map { PageError.sanitizeURL($0).absoluteString } ?? host
+            guard let url else { return host }
+            guard var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false) else { return nil }
+            parts.fragment = nil
+            if let fields = parts.percentEncodedQueryItems {
+                let kept = fields.filter {
+                    !PrivacySettings.isAuthorizationParameter($0.name.removingPercentEncoding ?? $0.name, includingState: true)
+                }
+                if kept.count != fields.count { parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept }
+            }
+            return parts.string
         case .omit:
             return nil
         }
