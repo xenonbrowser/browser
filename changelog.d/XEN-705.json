@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Links respect which apps you’ve enabled, even when Xenon is starting up."},
+    {"category": "Fixed", "summary": "When an app sends several links back, they open in Xenon without bouncing between apps."},
+    {"category": "Fixed", "summary": "Xenon waits until it can confirm it isn’t your default browser before asking you to make it the default."}
+  ]
+}
