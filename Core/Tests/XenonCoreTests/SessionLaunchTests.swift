@@ -288,6 +288,7 @@ extension BrowserSessionTests {
         XCTAssertEqual(replaced.url, direct)
         XCTAssertFalse(browser.profile.pastSearches.contains("superseded"))
         XCTAssertNil(refused.url)
+        XCTAssertEqual(refused.refusedAddress?.settingAllows, true, "Nothing opened, so the tab has to say why")
         browser.navigate("https://" + credentials, in: refused)
         XCTAssertNil(refused.url)
         browser.search(credentials, in: refused)
@@ -300,6 +301,7 @@ extension BrowserSessionTests {
         XCTAssertNil(refused.url, "A user name alone must not hide the destination")
         browser.navigate(credentials, in: refused)
         XCTAssertEqual(refused.url?.absoluteString, "https://example.com/")
+        XCTAssertNil(refused.refusedAddress)
     }
 
     func testEarlyLinkChoicesPreserveUneditedSitesSchemesAndApps() async throws {

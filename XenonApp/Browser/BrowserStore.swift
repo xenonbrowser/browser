@@ -1032,8 +1032,16 @@ final class BrowserStore {
             tab.pendingProviderSearch = (address, query, savedLink, !searchOnly)
             return
         }
-        guard let url = destination ?? profile.preferences.searchEngine.searchURL(for: text) else { return }
+        guard let url = destination ?? searchURL(for: text, in: tab, typed: !searchOnly && !savedLink) else { return }
         submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
+    }
+
+    /// No provider receives an address with sign-in details, so its tab says why nothing opened.
+    /// Only an address `typed` to be opened can follow the setting.
+    private func searchURL(for text: String, in tab: BrowserTab, typed: Bool) -> URL? {
+        let url = profile.preferences.searchEngine.searchURL(for: text)
+        if url == nil { tab.refusedAddress = (UUID(), typed && BrowserAddressResolver.signInAddress(text) != nil) }
+        return url
     }
 
     private func resumeSearches() {
@@ -1041,7 +1049,8 @@ final class BrowserStore {
             guard let pending = tab.pendingProviderSearch else { continue }
             tab.pendingProviderSearch = nil
             guard !retired, !covered, !privacy.isLocked(tab),
-                  let url = profile.preferences.searchEngine.searchURL(for: pending.query) else { continue }
+                  let url = searchURL(for: pending.query, in: tab, typed: pending.prefersBundled && !pending.savedLink)
+            else { continue }
             submit(url, input: pending.input, query: pending.query, in: tab,
                    prefersBundled: pending.prefersBundled, savedLink: pending.savedLink)
         }

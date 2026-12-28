@@ -57,7 +57,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var faviconURL: URL?
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false {
-        didSet { if editingAddress { pendingProviderSearch = nil } }
+        didSet {
+            guard editingAddress else { return }
+            pendingProviderSearch = nil
+            if refusedAddress != nil { refusedAddress = nil }
+        }
     }
     @Published var wantsAddressFocus = false
     /// An explicit request to open a destination, before any wait for WebKit or blocking rules.
@@ -66,6 +70,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var loadCutShort: UUID?
     @Published private(set) var formReload: UUID?
     @Published var deferredSettingsNotice: UUID?
+    /// An entered address left unopened for its sign-in details, and whether the setting would have opened it.
+    /// Never holds the address itself.
+    @Published var refusedAddress: (id: UUID, settingAllows: Bool)?
     @Published var offersVoiceDownload = false
     private var readerEngine: WKUserScript?
     @Published private(set) var isDarkPage = false
@@ -2178,6 +2185,7 @@ extension BrowserTab: WKNavigationDelegate {
         pendingProviderSearch = nil
         if formReload != nil { formReload = nil }
         if deferredSettingsNotice != nil { deferredSettingsNotice = nil }
+        if refusedAddress != nil { refusedAddress = nil }
         clearPopUps()
         dialogs.cancelPanel()
     }

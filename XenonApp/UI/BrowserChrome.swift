@@ -492,7 +492,7 @@ struct BrowserChrome: View {
                 PagePromptLayout(atBottom: !above, toolbar: rail, bar: false,
                                  noticeCenter: hidden ? size.width / 2 : address.midX) {
                     if let downloads = tab.downloads {
-                        BrowserNotices(tab: tab, downloads: downloads)
+                        BrowserNotices(tab: tab, downloads: downloads, openSettings: openSettings)
                             .environment(\.noticeEdge, above ? .top : .bottom)
                     }
                 }

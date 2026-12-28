@@ -1,7 +1,7 @@
 {
   "entries": [
     {"category": "Security", "summary": "Pages can open apps automatically only when you tap a link. Prompts for app-specific links show the destination."},
-    {"category": "Security", "summary": "Xenon keeps sign-in details in web addresses out of searches and removes them when converting a web address to an app link."},
+    {"category": "Security", "summary": "Xenon keeps sign-in details in web addresses out of searches, tells you when it doesn’t open such an address, and removes the details when converting a web address to an app link."},
     {"category": "Added", "summary": "Turn on Allow Sign-In Details in Addresses in Settings → Search to fill in a site’s sign-in prompt from an address you enter."},
     {"category": "Fixed", "summary": "Certificate details now show the IP addresses a certificate covers alongside its domain names."}
   ]

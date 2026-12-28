@@ -1752,7 +1752,7 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let spoken = Spoken(browser)
-        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads)
+        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads, openSettings: { _ in })
         var window = try showingInFront(notices, of: browser, fixture)
         defer { window.isHidden = true; window.rootViewController = nil }
 
@@ -1800,7 +1800,7 @@ extension BrowserSessionTests {
         await browser.tabManager.finishRestoration()
         let spoken = Spoken(browser)
         browser.profile.announcer.waitsForAnswer = true
-        let window = try showingInFront(BrowserNotices(tab: try XCTUnwrap(browser.tabManager.selectedTab), downloads: browser.profile.downloads),
+        let window = try showingInFront(BrowserNotices(tab: try XCTUnwrap(browser.tabManager.selectedTab), downloads: browser.profile.downloads, openSettings: { _ in }),
                                         of: browser, fixture)
         defer { window.isHidden = true; window.rootViewController = nil }
         await spoken.next { browser.tabManager.close(browser.tabManager.newTab(select: false)) }

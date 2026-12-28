@@ -164,6 +164,23 @@ final class BrowserFlowHostedTests: HostedView {
         XCTAssertFalse(host.browser.profile.pastSearches.contains(input))
     }
 
+    func testARefusedSignInAddressSaysWhyAndOpensItsSetting() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let input = "reader:synthetic@example.com/"
+        host.browser.search(input, in: tab)
+        try await awaitElement("Address not opened. It includes sign-in details.", in: window)
+        XCTAssertNil(accessible("Search Settings", in: window), "The setting never allows a search")
+
+        host.browser.navigate(input, in: tab)
+        try await awaitElement("Address not opened. Allow sign-in details in Settings.", in: window)
+        try await press("Search Settings", in: window)
+        try await navigationBar("Search", in: window)
+        XCTAssertNil(tab.url)
+    }
+
     func testServerSignInAsksAgainAfterAWrongPassword() async throws {
         let (host, window, url) = try await router()
         try await signIn(url, in: window, password: "wrong")

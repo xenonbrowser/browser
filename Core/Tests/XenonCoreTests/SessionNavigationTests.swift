@@ -669,7 +669,7 @@ extension BrowserSessionTests {
         let page = try LocalPageFixture.blockedPopUps(timeout: 15)
         let url = try page.url()
         guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
-        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads)
+        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads, openSettings: { _ in })
         try await withPublishedView(notices, of: browser, fixture) { window in
             try await control("2 pop-ups blocked", in: window)
             XCTAssertEqual(elements(in: window) { $0.accessibilityLabel == "Dismiss pop-up" }.count, 1)
