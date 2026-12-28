@@ -10,8 +10,10 @@ public enum FilterListConverter {
         /// The sources whose exceptions the lists apply. Any source can undo a block of any other.
         public var exceptionSources: [Int] = []
         /// Filters left out, because WebKit has no rule for them (scriptlets, redirects, procedural selectors and the
-        /// like) or because their exceptions leave nothing. Exceptions are not counted.
+        /// like) or because their exceptions leave nothing. Includes excess exceptions. On failure, all input lines.
         public var skipped: Int
+        /// Installing this edition could block requests that a discarded exception should allow.
+        public var exceptionsTruncated = false
     }
 
     /// `text` as rule lists of at most `limit` rules, WebKit refusing a longer one.
@@ -28,19 +30,23 @@ public enum FilterListConverter {
         withTexts(sources[...]) { texts in
             withUnsafeMutablePointer(to: &made) { made in
                 xenon_convert_filters(texts, texts.count, max(limit, 0), made) { made, group in
-                    let lists = UnsafeBufferPointer(start: group.lists, count: group.list_count).map {
-                        String(decoding: UnsafeBufferPointer(start: $0.bytes, count: $0.length), as: UTF8.self)
-                    }
-                    let owners = Array(UnsafeBufferPointer(start: group.owners, count: group.owner_count))
-                    let exceptionSources = Array(UnsafeBufferPointer(start: group.exception_sources,
-                                                                     count: group.exception_source_count))
-                    made!.assumingMemoryBound(to: [RuleLists].self).pointee
-                        .append(RuleLists(owners: owners, lists: lists, exceptionSources: exceptionSources,
-                                          skipped: group.skipped))
+                    FilterListConverter.receive(group, into: &made!.assumingMemoryBound(to: [RuleLists].self).pointee)
                 }
             }
         }
         return made
+    }
+
+    /// Copy a borrowed group while its C buffers are live. A failure supersedes every earlier group.
+    static func receive(_ group: XenonRuleLists, into result: inout [RuleLists]) {
+        let lists = UnsafeBufferPointer(start: group.lists, count: group.list_count).map {
+            String(decoding: UnsafeBufferPointer(start: $0.bytes, count: $0.length), as: UTF8.self)
+        }
+        let owners = Array(UnsafeBufferPointer(start: group.owners, count: group.owner_count))
+        let exceptions = Array(UnsafeBufferPointer(start: group.exception_sources, count: group.exception_source_count))
+        if group.failed { result.removeAll() }
+        result.append(RuleLists(owners: owners, lists: lists, exceptionSources: exceptions,
+                                skipped: group.skipped, exceptionsTruncated: group.exceptions_truncated))
     }
 
     /// Lends the text of all `sources` at once, without copying it.
