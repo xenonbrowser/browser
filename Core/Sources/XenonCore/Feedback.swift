@@ -513,8 +513,10 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
 
     /// Remove page data before attaching the Dev trace. Preserve timings and error codes.
     public static func sanitizeDevLog(_ raw: String) -> String {
-        // Localized errors can name a host without a scheme, including single-label intranet names.
-        raw.replacingOccurrences(
+        // These trace labels look like hosts. Exempt only complete names, never a domain with the same prefix.
+        let event = #"BrowserWebView\.(?:makeUIView|dismantleUIView)|PageHost\.(?:didMoveToWindow|layoutSubviews)"#
+        let label = #"(?:(?:\#(event))(?=\s|$)|webView\.superview=)"#
+        return raw.replacingOccurrences(
             of: #"(?i)("(?:href|title)"\s*:\s*)"(?:[^"\\]|\\.)*""#,
             with: #"$1"<redacted>""#, options: .regularExpression
         ).replacingOccurrences(
@@ -523,7 +525,7 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
             of: #"(?i)\b(?:data:.*|[a-z][a-z0-9+.-]*://[^\s"]+)"#,
             with: "<redacted-url>", options: .regularExpression
         ).replacingOccurrences(
-            of: #"\b(?:[\p{L}\p{N}-]+\.)+[\p{L}][\p{L}\p{N}-]*\b"#,
+            of: #"\b(?!\#(label))(?:[\p{L}\p{N}-]+\.)+[\p{L}][\p{L}\p{N}-]*\b"#,
             with: "<redacted-host>", options: .regularExpression
         )
     }

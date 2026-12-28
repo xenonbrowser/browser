@@ -363,7 +363,14 @@ final class FeedbackTests: XCTestCase {
     }
 
     func testSanitizeDevLogRedactsURLsAndPreservesTimingEvents() {
+        let lifecycle = """
+        [  0.001s] tab[abc] BrowserWebView.makeUIView webView.superview=false win=false
+        [  0.002s] tab[abc] PageHost.didMoveToWindow win=true
+        [  0.003s] tab[abc] PageHost.layoutSubviews frame={{0, 0}, {320, 480}} win=true
+        [  0.004s] tab[abc] BrowserWebView.dismantleUIView
+        """
         let raw = """
+        \(lifecycle)
         [  0.102s] tab[abc] didStartProvisional url=https://secret.example.com/private/path?token=123
         [  0.450s] tab[abc] didFinish url=http://intranet.local/admin theme=rgba(0,0,0,1.00)
         [  0.500s] schemeHandler url=xenon-bundled://xenonbrowser.com/secret,part
@@ -372,8 +379,10 @@ final class FeedbackTests: XCTestCase {
         [  0.800s] postUncover dom={"href":"relative/secret","title":"A \\"quoted\\" secret","ready":"complete"}
         [  0.900s] didFail domain=NSURLErrorDomain code=-1202 msg=The server “secret.example.org” could not be verified.
         [  1.000s] Error connecting to secret.example.net.
+        [  1.100s] Error connecting to PageHost.layoutSubviews.secret.example.
         """
         let sanitized = XenonDiagnosticsSnapshot.sanitizeDevLog(raw)
+        XCTAssertTrue(sanitized.hasPrefix(lifecycle), sanitized)
         XCTAssertFalse(sanitized.contains("secret"), sanitized)
         XCTAssertTrue(sanitized.contains(#""ready":"complete""#))
         XCTAssertTrue(sanitized.contains("didFail domain=NSURLErrorDomain code=-1202"))
