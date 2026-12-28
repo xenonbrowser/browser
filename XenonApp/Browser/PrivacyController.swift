@@ -545,7 +545,7 @@ final class PrivacyController {
         return DomainName.suffixes(of: host).contains { hasException(String($0), isPrivate: true) }
     }
 
-    nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
+    nonisolated static func matches(_ host: String?, in sites: Set<String>) -> Bool {
         guard !sites.isEmpty, let host = DomainName.normalize(host) else { return false }
         return DomainName.matches(host, in: sites)
     }

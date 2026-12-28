@@ -34,6 +34,7 @@ struct SiteIconsTests {
 
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
+import Network
 import SwiftUI
 import WebKit
 import XCTest
@@ -256,7 +257,7 @@ final class SiteIconLifecycleTests: XCTestCase {
         // The refusal's body is an icon, so showing one would mean that the body of an error was read.
         let path = "/apple-touch-icon.png"
         let refusing = try LocalPageFixture(forbids: path) { _ in ("image/png", LocalPageFixture.pixel) }
-        let page = try LocalPageFixture { _ in ("text/html", Data("<p>Not found</p>".utf8)) }
+        let page = try LocalPageFixture { _ in ("text/html", LocalPageFixture.pixel) }
         for (answer, local) in ["refused": refusing, "a page": page] {
             let icons = downloading()
             let url = try local.url(path)
@@ -269,6 +270,64 @@ final class SiteIconLifecycleTests: XCTestCase {
             _ = await icons.keep(from: url, for: "icons.test", since: icons.generation)
             XCTAssertEqual(local.count(path), 2, answer)
         }
+    }
+
+    func testIconRequestsUseTheProfilesCurrentWebKitProxy() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // URLSession connects directly to loopback destinations even with a proxy set.
+        // Only the proxy is local. It refuses the tunnel without resolving the target.
+        let proxy = try LocalPageFixture(forbids: "icons.invalid:443") { _ in ("text/plain", Data()) }
+        let browser = await fixture.browser(icons: downloading())
+        let icons = browser.profile.siteIcons
+        let port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(try XCTUnwrap(proxy.url().port))))
+        browser.profile.websiteDataStore.proxyConfigurations = [
+            ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: port))
+        ]
+        let target = try XCTUnwrap(URL(string: "https://icons.invalid/icon"))
+        _ = await icons.keep(from: target, for: "icons.invalid", since: icons.generation)
+        XCTAssertEqual(proxy.submissions("icons.invalid:443").first, "CONNECT ", proxy.trace())
+    }
+
+    func testShieldsCheckTheSiteBeforeFetchingAnIconAndAtEveryRedirect() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let destination = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }
+        let port = try XCTUnwrap(destination.url().port)
+        let target = try XCTUnwrap(URL(string: "http://localhost:\(port)/icon"))
+        let first = try LocalPageFixture(redirects: ["/redirect": target]) { _ in ("text/html", Data()) }
+        let browser = await fixture.browser(icons: downloading())
+        let icons = browser.profile.siteIcons
+        let site = try XCTUnwrap(AddressSuggestions.site(of: first.url()))
+        let redirect = try first.url("/redirect")
+        let icon = await icons.keep(from: redirect, for: site, since: icons.generation)
+        XCTAssertNil(icon)
+        XCTAssertEqual(destination.count("/icon"), 0)
+        XCTAssertEqual(first.count("/redirect"), 1)
+        browser.profile.shieldExceptions.insert("127.0.0.1")
+        let allowed = await icons.keep(from: redirect, for: site, since: icons.generation)
+        XCTAssertNotNil(allowed)
+        XCTAssertEqual(destination.count("/icon"), 1)
+    }
+
+    func testShieldedIconsShareARegistrableDomainButNotAPublicSuffix() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var asked = [URL]()
+        let icons = SiteIcons(directory: makeTemporaryDirectory()) { asked.append($0); return nil }
+        let browser = await fixture.browser(icons: icons)
+        let same = try XCTUnwrap(URL(string: "https://cdn.example.co.uk/icon"))
+        let other = try XCTUnwrap(URL(string: "https://tracker.co.uk/icon"))
+        let file = URL(fileURLWithPath: "/icon")
+        for icon in [same, other, file] {
+            _ = await icons.keep(from: icon, for: "news.example.co.uk", since: icons.generation)
+        }
+        XCTAssertEqual(asked, [same])
+        browser.profile.preferences.privacy.shieldLevel = .off
+        for icon in [other, file] {
+            _ = await icons.keep(from: icon, for: "news.example.co.uk", since: icons.generation)
+        }
+        XCTAssertEqual(asked, [same, other])
     }
 
     func testAnIconWhoseConnectionFailedIsAskedForAgain() async throws {
