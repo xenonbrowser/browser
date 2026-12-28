@@ -161,9 +161,14 @@ final class PrivacyController {
     /// Leaves one new private tab in sight while the tabs already open stay behind the lock.
     func unlock(_ tab: BrowserTab) { unlockedPrivateTabIDs.insert(tab.id) }
 
-    func forgetClosed(_ ids: Set<UUID>) {
-        for id in ids { pendingSettingsReloads.removeValue(forKey: id) }
+    func removeTabs(_ ids: Set<UUID>, transferringTo destination: PrivacyController?) {
         unlockedPrivateTabIDs.subtract(ids)
+        for id in ids {
+            guard let request = pendingSettingsReloads.removeValue(forKey: id), let destination else { continue }
+            destination.pendingSettingsReloads[id] = request
+            // The receiving window may already have finished its update. Run after the tab is bound there.
+            if destination.privacyUpdateTask == nil { destination.schedulePrivacyUpdate() }
+        }
     }
 
     func unlockPrivate() async {

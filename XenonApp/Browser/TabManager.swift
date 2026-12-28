@@ -383,7 +383,7 @@ final class TabManager {
                   let source = profile.windows.allObjects.first(where: { $0.tabManager.tabs.contains { $0.id == id } }),
                   let tab = source.tabManager.tabs.first(where: { $0.id == id }), !source.privacy.isLocked(tab),
                   tab.isPrivate == anchor.isPrivate, !source.retired else { return false }
-            source.tabManager.close([id], includingPinned: true, transferring: true)
+            source.tabManager.close([id], includingPinned: true, transferringTo: browser)
             tab.group = anchor.group
             browser.bind(tab)
             tabs = orderedByPin(tabs + [tab])
@@ -474,9 +474,10 @@ final class TabManager {
     /// `openerID` takes the closed tab's place in its pane. Only a page closing its own window is `scripted`:
     /// that close is neither remembered nor announced.
     func close(_ requested: Set<UUID>, includingPinned: Bool, swiped: Bool = false,
-               returningTo openerID: UUID? = nil, scripted: Bool = false, transferring: Bool = false) {
+               returningTo openerID: UUID? = nil, scripted: Bool = false, transferringTo destination: BrowserStore? = nil) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
+        let transferring = destination != nil
         let remaining = tabs.filter { !ids.contains($0.id) }
         if !transferring, !scripted {
             rememberClosedTabs(ids)
@@ -497,7 +498,7 @@ final class TabManager {
             if transferring { tab.dialogs.cancelPanel() } else { tab.endPageInteraction() }
             tab.snapshots.clearPagePreview()
         }
-        browser.privacy.forgetClosed(ids)
+        browser.privacy.removeTabs(ids, transferringTo: destination?.privacy)
         tabs = remaining
         if !transferring { profile.endPrivateDownloadsIfNeeded() }
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }

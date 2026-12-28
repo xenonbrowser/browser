@@ -998,25 +998,67 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(view.accessibilityIdentifier, "Page.started", "WebKit started the page's load")
     }
 
-    func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
+    private func imageRuleFixture(_ fixture: BrowserFixture) throws -> (LocalPageFixture, FilterLists) {
         let local = try LocalPageFixture { path in
             if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
             let slot = path.dropFirst()
             let html = "<title>Local rule fixture</title><img src='/blocked.png?slot=\(slot)'><img src='/allowed.png?slot=\(slot)'>"
             return ("text/html", Data(html.utf8))
         }
+        let bundled = fixture.directory.appending(path: "bundled.txt")
+        try edition("1", rule: "/blocked.png$image").write(to: bundled)
+        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  bundled: ["easylist": bundled], store: fixture.ruleStore)
+        return (local, filters)
+    }
+
+    func testMovingATabKeepsItsPendingShieldsReload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (local, filters) = try imageRuleFixture(fixture)
+        let source = await fixture.browser(filterLists: filters)
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.tabManager.finishRestoration()
+        await source.privacy.prepareContentRules()
+        await destination.privacy.prepareContentRules()
+        let target = try XCTUnwrap(destination.tabManager.selectedTab)
+        let tab = try XCTUnwrap(source.tabManager.selectedTab)
+        let page = try local.url("/moving")
+        let view = tab.displayWebView()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        XCTAssertEqual(local.count("/blocked.png?slot=moving"), 0)
+        XCTAssertEqual(source.profile.history.map(\.visitCount), [1])
+
+        var loads = 0
+        let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
+        defer { observer.cancel() }
+        // Both rule updates need the main actor. Move before either can start.
+        source.privacy.toggleShields(for: tab)
+        XCTAssertTrue(destination.tabManager.reorder(tab.id, onto: target.id))
+        XCTAssertEqual(loads, 0, "Wait for the receiving window's rules")
+        let finished = XCTestExpectation(description: "The moved page finished reloading")
+        tab.standIn.onNavigation = { _, _, _, _ in finished.fulfill() }
+        defer { tab.standIn.onNavigation = nil }
+        await source.privacy.prepareContentRules()
+        await destination.privacy.prepareContentRules()
+        guard loads == 1 else { return XCTFail("Expected one shields reload after transfer, got \(loads)") }
+        await fulfillment(of: [finished], timeout: 15)
+        XCTAssertTrue(destination.tabManager.selectedTab?.loadedWebView === view)
+        XCTAssertEqual(local.count("/moving"), 2)
+        XCTAssertEqual(local.count("/blocked.png?slot=moving"), 1)
+        XCTAssertEqual(destination.profile.history.map(\.visitCount), [1])
+    }
+
+    func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (local, filters) = try imageRuleFixture(fixture)
         let frontURL = try local.url("/front")
         let lazyURL = try local.url("/lazy")
         try fixture.write([
             BrowserFixture.Tab(title: "Front", url: frontURL, group: nil, selected: true),
             BrowserFixture.Tab(title: "Lazy", url: lazyURL, group: nil, selected: nil)
         ], key: "browser.session.v1")
-        let bundled = fixture.directory.appending(path: "bundled.txt")
-        try edition("1", rule: "/blocked.png$image").write(to: bundled)
-        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                  bundled: ["easylist": bundled], store: fixture.ruleStore)
         let browser = await fixture.browser(filterLists: filters)
         defer { browser.tabManager.noteLeaving() }
         await browser.privacy.prepareContentRules()
