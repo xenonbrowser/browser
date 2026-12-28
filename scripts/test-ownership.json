@@ -354,6 +354,7 @@
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
+      "XenonTests/SessionViewportTests/testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge",
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "filters": [

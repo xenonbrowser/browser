@@ -14,13 +14,15 @@
     addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
   } else {
     let previous, candidate, changes, reported, bottom = null;
+    const channels = color => color?.match(/[0-9.]+/g)?.map(Number) ?? [];
     // The colour a linear gradient of ordinary stops has at a point of its tile, as three channels.
     const gradientColor = (image, width, height, x, y) => {
       const gradient = /^linear-gradient\((?:(to top|to right|to bottom|to left|-?[0-9.]+deg), )?(.+)\)$/.exec(image);
       if (!gradient) return null;
       const stops = gradient[2].split(/, (?=rgb\()/).map(stop => /^rgb\(([^)]+)\)(?: ([0-9.]+)%)?$/.exec(stop));
       if (stops.length < 2 || stops.some(stop => !stop)) return null;
-      const colors = stops.map(stop => stop[1].match(/[0-9.]+/g).map(Number));
+      const colors = stops.map(stop => channels(stop[1]));
+      if (colors.some(color => color.length !== 3 || !color.every(Number.isFinite))) return null;
       const places = stops.map(stop => stop[2] === undefined ? null : stop[2] / 100);
       places[0] ??= 0;
       places[places.length - 1] ??= 1;
@@ -36,9 +38,15 @@
       const [across, down] = [Math.sin(angle), -Math.cos(angle)];
       const place = 0.5 + ((x - width / 2) * across + (y - height / 2) * down) /
         (Math.abs(width * across) + Math.abs(height * down));
-      const next = places.findIndex(stop => stop >= place - 1e-6);
+      let next = places.findIndex(stop => stop >= place - 1e-6);
+      // At a hard stop the colour changes immediately to the last stop at that position.
+      if (next >= 0 && places[next] <= place + 1e-6) {
+        while (places[next + 1] === places[next]) next++;
+      }
       if (next < 1) return colors.at(next);
-      const part = (place - places[next - 1]) / (places[next] - places[next - 1]);
+      const span = places[next] - places[next - 1];
+      if (span <= 0) return colors[next];
+      const part = (place - places[next - 1]) / span;
       return colors[next].map((channel, index) =>
         Math.round(colors[next - 1][index] + (channel - colors[next - 1][index]) * part));
     };
@@ -150,7 +158,7 @@
       candidate = undefined;
       if (edges !== previous) {
         previous = edges;
-        reported = bridge.postMessage([color, bottom].map(edge => edge ? edge.match(/[0-9.]+/g).map(Number) : []));
+        reported = bridge.postMessage([color, bottom].map(channels));
       }
       return hits;
     };
