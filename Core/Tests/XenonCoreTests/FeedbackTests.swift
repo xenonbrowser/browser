@@ -2312,17 +2312,21 @@ extension FeedbackTests {
             let item = try XCTUnwrap(reports.items.first)
             transport.append([try publisher.page(1, ["ticketCreated"], for: follows(transport))])
 
-            alerts.hold(.add) { deadline.fire() }
-            let wake = Task { await reports.backgroundRefresh(silent: true, pushAllowed: true) }
-            await settle { !alerts.added.isEmpty && (deadline.wasCancelled || !reports.refreshing) }
-            XCTAssertTrue(alerts.shown.isEmpty)
-            XCTAssertTrue(reports.refreshing, "The background wake ended before the notification center accepted the alert")
-            alerts.release()
-            let changed = await wake.value
+            alerts.hold(.add) {
+                deadline.fire()
+                Task {
+                    await self.settle { deadline.wasCancelled || !reports.refreshing }
+                    XCTAssertTrue(alerts.shown.isEmpty)
+                    XCTAssertTrue(reports.refreshing, "The background wake ended before the notification center accepted the alert")
+                    alerts.release()
+                }
+            }
+            let changed = await reports.backgroundRefresh(silent: true, pushAllowed: true)
             XCTAssertTrue(changed)
             XCTAssertFalse(reports.unavailable, "A slow presentation is not a feed failure")
             XCTAssertEqual(alerts.shown.compactMap(FollowedReport.id(forAlert:)), [item.id],
                            "A slow but current presentation keeps its alert")
+            await settle { alerts.lookups == 1 }
         }
     }
 
