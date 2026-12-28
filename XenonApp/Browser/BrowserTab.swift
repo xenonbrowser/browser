@@ -1563,11 +1563,12 @@ extension BrowserTab: WKNavigationDelegate {
         let iconGeneration = siteIcons.generation
         let document = documents
         Task {
+            guard loadedWebView === webView, documents == document else { return }
             // The icon a site offers for a home screen, and the one it shows in a tab.
-            let links = ((try? await webView.evaluateJavaScript(PageScripts.app.call("IconLinks"))) as? [String] ?? []).map { link in
+            let links = (await run(PageScripts.app.call("IconLinks")) as? [String] ?? []).map { link in
                 URL(string: link).flatMap { $0.isHTTPOrHTTPS ? $0 : nil }
             }
-            guard documents == document else { return }
+            guard loadedWebView === webView, documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
             faviconURL = small
             // A visit keeps the site's icon for the start page and the suggestions, the largest it can
