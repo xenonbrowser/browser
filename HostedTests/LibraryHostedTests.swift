@@ -98,6 +98,25 @@ final class LibraryHostedTests: HostedView {
         XCTAssertEqual(opened, page.url)
     }
 
+    func testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving() async throws {
+        var favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([favorite], key: BrowserStore.Keys.shortcuts)
+        }
+        favorite.title = "My Library"
+        let photos = FavoritePhoto()
+        let window = try host.mount(FavoriteEditor(favorite: favorite, tab: nil, photos: photos))
+        try await press("Photo", in: window)
+        try await awaitElement("Choose Photo", in: window)
+        await photos.load { Data("not a photo".utf8) } apply: { _ in XCTFail("Invalid bytes replaced the icon") }.value
+        XCTAssertTrue(photos.failed)
+        try await settledElement("Save", in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertNotNil(accessible("Choose another image. This one couldn’t be opened.", in: window))
+        try await press("Save", in: window)
+        try await awaitCondition("Favorite saved") { host.browser.profile.shortcuts.first?.title == "My Library" }
+        XCTAssertEqual(host.browser.profile.shortcuts.first?.icon, favorite.icon)
+    }
+
     private func settings(_ name: String, in host: HostedBrowser) async throws -> UIWindow {
         let tabs = host.browser.tabManager
         let window = try host.mount(.browser)

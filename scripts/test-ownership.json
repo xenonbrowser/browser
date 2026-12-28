@@ -941,6 +941,7 @@
     ],
     "UI/FavoriteEditor": [
       "@favoriteMenu",
+      "XenonTests/LibraryHostedTests/testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving",
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [

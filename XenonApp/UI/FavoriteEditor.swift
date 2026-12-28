@@ -16,8 +16,9 @@ struct FavoriteEditor: View {
     private var isPrivate: Bool { tab?.isPrivate == true }
     @State private var offers: [FavoriteOffers] = []
     @State private var photo: PhotosPickerItem?
+    @State private var choosingPhoto = false
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
-    @State private var photos = FavoritePhoto()
+    @State var photos = FavoritePhoto()
 
     private var isNew: Bool { bookmark == nil && !browser.profile.shortcuts.contains { $0.id == favorite.id } }
 
@@ -98,7 +99,6 @@ struct FavoriteEditor: View {
         kept.title = kept.title.trimmingCharacters(in: .whitespacesAndNewlines)
         kept.address = kept.address.trimmingCharacters(in: .whitespacesAndNewlines)
         if case .mark(let mark, _) = kept.icon, mark.isEmpty { kept.icon = nil }
-        if case .picture(let data) = kept.icon, data.isEmpty { kept.icon = nil }
         return kept.title.isEmpty || kept.address.isEmpty ? nil : kept
     }
 
@@ -133,6 +133,12 @@ struct FavoriteEditor: View {
         }
     }
 
+    // Selecting the Photo tab must not replace the saved icon before a new picture is ready.
+    private var showsPhoto: Bool {
+        if case .picture = favorite.icon { return true }
+        return choosingPhoto
+    }
+
     /// The icon as it will show beside the name and address, over the choice of what it is: the site's own, a
     /// mark on a colour or a photo.
     @ViewBuilder
@@ -143,16 +149,14 @@ struct FavoriteEditor: View {
                 fields
             }
             Picker("Icon", selection: Binding {
-                switch favorite.icon {
-                case nil: 0
-                case .mark: 1
-                case .picture: 2
-                }
+                showsPhoto ? 2 : (favorite.icon == nil ? 0 : 1)
             } set: { kind in
                 photoSelection.wrappedValue = nil
                 withAnimation(motion) {
-                    favorite.icon = [nil, .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0),
-                                     .picture(Data())][kind]
+                    choosingPhoto = kind == 2
+                    if !choosingPhoto {
+                        favorite.icon = kind == 0 ? nil : .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0)
+                    }
                 }
             }) {
                 Text("Site Icon").tag(0)
@@ -160,8 +164,12 @@ struct FavoriteEditor: View {
                 Text("Photo").tag(2)
             }
             .pickerStyle(.segmented)
-            switch favorite.icon {
-            case .mark(let mark, let colour):
+            if showsPhoto {
+                PhotosPicker(selection: photoSelection, matching: .images) {
+                    Label("Choose Photo", systemImage: "photo").labelStyle(.titleAndIcon)
+                }
+                photos.status
+            } else if case .mark(let mark, let colour) = favorite.icon {
                 TextField("Emoji or letters", text: Binding { mark } set: {
                     favorite.icon = .mark(String($0.prefix(2)), colour: colour)
                 })
@@ -179,14 +187,9 @@ struct FavoriteEditor: View {
                         .accessibilityAddTraits(place == colour ? .isSelected : [])
                     }
                 }
-            case .picture:
-                PhotosPicker(selection: photoSelection, matching: .images) {
-                    Label("Choose Photo", systemImage: "photo").labelStyle(.titleAndIcon)
-                }
-            case nil:
-                EmptyView()
             }
         }
+        .animation(motion, value: photos.failed)
     }
 }
 
@@ -197,6 +200,11 @@ final class FavoritePhoto {
     var loading: Bool { current != nil }
 
     private(set) var failed = false
+
+    @ViewBuilder var status: some View {
+        if loading { ProgressView("Preparing icon") }
+        if failed { Text("Choose another image. This one couldn’t be opened.").foregroundStyle(.red) }
+    }
 
     func reset() {
         current = nil
