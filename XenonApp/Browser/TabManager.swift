@@ -29,13 +29,14 @@ final class TabManager {
         let savedGroups: [TabGroup]? = profile.snapshots.pendingValue(forKey: session.groups)
         let savedClosed: [ClosedTab]? = profile.snapshots.pendingValue(forKey: session.closed)
         restoreMetadata = Task { [browser] in
-            let (priorGroups, priorClosed) = await source.offPool { reader in
-                (savedGroups ?? BrowserStore.read(reader.defaults, [TabGroup].self, key: session.groups) ?? [],
-                 savedClosed ?? BrowserStore.read(reader.defaults, [ClosedTab].self, key: session.closed) ?? [])
+            let ((priorGroups, priorClosed), reader) = await source.readLists { reader in
+                (savedGroups ?? reader.read([TabGroup].self, key: session.groups) ?? [],
+                 savedClosed ?? reader.read([ClosedTab].self, key: session.closed) ?? [])
             }
             await profile.restoreSettings?.value
             restoreMetadata = nil
             guard !browser.discarded else { return }
+            reader.reportDamage(excluding: clearedDuringRestore ? session.closed : nil)
             let addedGroups = !groups.isEmpty
             groups = priorGroups + groups
             if addedGroups { profile.snapshots.save(groups, key: session.groups) }
@@ -43,7 +44,7 @@ final class TabManager {
                 profile.snapshots.save(recentlyClosed, key: session.closed)
             } else {
                 let changed = !recentlyClosed.isEmpty
-                let merged = Array((recentlyClosed + priorClosed).prefix(10))
+                let merged = Self.mergedClosedTabs(recentlyClosed, before: priorClosed)
                 recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
                 if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
@@ -53,10 +54,12 @@ final class TabManager {
         let generation = start.snapshots.previewGeneration
         let previews = start.snapshots.previewsEnabled
         restoreSession = Task { [browser] in
-            let (picture, saved) = await source.offPool { reader in
+            let ((picture, saved), reader) = await source.readLists { reader in
                 (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
             }
             await browser.tabManager.restoreMetadata?.value
+            guard !browser.discarded else { return }
+            reader.reportDamage()
             await browser.tabManager.restore(saved, replacing: start, picture: picture, request: request, generation: generation)
         }
         startPageReveal = Task { [browser] in await browser.tabManager.revealStartPage() }
@@ -73,6 +76,7 @@ final class TabManager {
             // Choosing an empty group is a new selection even when both IDs are nil.
             closedSelectionDuringRestore = nil
             if selectedTabID == nil { splitTabID = nil }
+            if let tab = selectedTab, !tab.isPrivate { lastRegularTabID = tab.id }
             if let oldValue, oldValue != selectedTabID {
                 let left = tabs.first { $0.id == oldValue }
                 left?.discardUnusedWebView()
@@ -132,6 +136,7 @@ final class TabManager {
     private var clearedDuringRestore = false
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
     @ObservationIgnored private var closedSelectionDuringRestore: UUID?
+    @ObservationIgnored private var lastRegularTabID: UUID?
     @ObservationIgnored private var lastSavedTabs: [SavedTab]?
     @ObservationIgnored private var launchPictureRequest = UUID()
 
@@ -180,6 +185,8 @@ final class TabManager {
         } else if !untouched {
             // An incoming action can select a new tab before the saved session arrives.
             let live = placeholder && selectedTabID != start.id ? tabs.filter { $0 !== start } : tabs
+            // A private link can replace the placeholder before we know which regular tab was in front.
+            if !live.contains(where: { $0.id == lastRegularTabID }) { lastRegularTabID = front?.id }
             tabs = orderedByPin(restored + live)
             if closedSelectionDuringRestore == start.id, let front {
                 selectedTabID = front.id
@@ -534,6 +541,10 @@ final class TabManager {
         persistSession()
     }
 
+    private static func mergedClosedTabs(_ newer: [ClosedTab], before older: [ClosedTab]) -> [ClosedTab] {
+        Array((newer + older).prefix(100))
+    }
+
     private func rememberClosedTabs(_ ids: Set<UUID>) {
         var positions: [TabSet: Int] = [:]
         undoTabs = tabs.compactMap { tab in
@@ -541,13 +552,13 @@ final class TabManager {
             let position = positions[tab.set, default: 0]
             positions[tab.set] = position + 1
             guard ids.contains(tab.id), tab.canKeepPage else { return nil }
-            return ClosedTab(id: tab.id, title: tab.title, url: tab.url.map(Kagi.withoutToken),
+            return ClosedTab(id: tab.id, title: tab.title, url: tab.sessionURL.map(Kagi.withoutToken),
                              group: tab.group, position: position, pinned: tab.isPinned,
                              selected: tab.id == selectedTabID)
         }
         let recents = undoTabs.reversed().filter { $0.url != nil && !browser.privacy.isUnrecorded($0.url) }
         if !recents.isEmpty {
-            recentlyClosed = Array((recents + recentlyClosed).prefix(10))
+            recentlyClosed = Self.mergedClosedTabs(recents, before: recentlyClosed)
             browser.persist(recentlyClosed, key: browser.session.closed)
         }
     }
@@ -586,6 +597,7 @@ final class TabManager {
 
     func clearClosed() {
         clearedDuringRestore = true
+        if !browser.retired { profile.forgetBackup(for: browser.session.closed) }
         let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
         undoTabs.removeAll()
         removeClosed(Set(recentlyClosed.map(\.id)))
@@ -735,10 +747,11 @@ final class TabManager {
 
     func persistSession() {
         guard restoreSession == nil else { return }
+        let front = selectedTab?.isPrivate == true ? lastRegularTabID : selectedTabID
         let saved = tabs.compactMap { tab -> SavedTab? in
             guard !tab.isPrivate, tab.canKeepPage else { return nil }
-            return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
-                            selected: tab.id == selectedTabID ? true : nil)
+            return SavedTab(title: tab.title, url: tab.sessionURL, group: tab.group, pinned: tab.isPinned ? true : nil,
+                            selected: tab.id == front ? true : nil)
         }
         // A parked window can still close itself. Retry its rejected snapshot on the next active save.
         guard saved != lastSavedTabs, browser.persist(saved, key: browser.session.tabs) else { return }
@@ -762,7 +775,10 @@ final class TabManager {
         let closed: String
         let picture: String
         let file: URL
-        var keys: [String] { [tabs, groups, closed, picture] }
+        var keys: [String] {
+            let lists = [tabs, groups, closed]
+            return lists + lists.map(BrowserStore.SnapshotReader.backupKey) + [picture]
+        }
 
         init(id: String, original: String?, directory: URL) {
             let suffix = original == id ? "" : "." + id
@@ -776,10 +792,15 @@ final class TabManager {
 }
 
 private extension BrowserStore.SnapshotReader {
-    func tabs(key: String) -> [TabManager.SavedTab] { BrowserStore.read(defaults, [TabManager.SavedTab].self, key: key) ?? [] }
+    mutating func tabs(key: String) -> [TabManager.SavedTab] { read([TabManager.SavedTab].self, key: key) ?? [] }
 
     func picture(for session: TabManager.Session) -> (metadata: TabManager.LaunchPicture, image: UIImage?)? {
         guard let metadata = BrowserStore.read(defaults, TabManager.LaunchPicture.self, key: session.picture) else { return nil }
         return (metadata, UIImage(contentsOfFile: session.file.path)?.preparingForDisplay())
     }
+}
+
+private extension BrowserTab {
+    /// WebKit can supply an empty address for window.open(''). It cannot round-trip as a Codable URL.
+    var sessionURL: URL? { url?.absoluteString.isEmpty == true ? nil : url }
 }

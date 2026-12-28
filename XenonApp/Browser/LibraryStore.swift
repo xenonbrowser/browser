@@ -364,6 +364,8 @@ final class LibraryStore {
         await profile.hydrateLibrary?.value
         guard !browser.retired else { return }
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+        profile.forgetBackup(for: Keys.bookmarks)
+        profile.forgetBackup(for: Keys.folders)
         profile.bookmarks = []
         profile.folders = []
         browser.persist(profile.bookmarks, key: Keys.bookmarks)
@@ -428,6 +430,7 @@ final class LibraryStore {
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
         profile.history.removeAll()
         browser.persist(profile.history, key: Keys.history)
+        profile.forgetBackup(for: Keys.searches)
         profile.pastSearches.removeAll()
         browser.persist(profile.pastSearches, key: Keys.searches)
         profile.siteIcons.clear()
@@ -479,6 +482,7 @@ extension BrowserStore.Profile {
         let bookmarks: [Bookmark]
         let folders: [Bookmark.Path]
         let reading: [Bookmark]?
+        let readingIndexIntact: Bool
         let history: [HistoryEntry]
         let shortcuts: [QuickLink]
     }
@@ -486,8 +490,11 @@ extension BrowserStore.Profile {
     /// Reads the saved library away from the main actor and merges it with what is already on screen.
     func readLibrary() {
         hydrateLibrary = Task {
-            let library = await BrowserStore.SnapshotReader(defaults: defaults).offPool { $0.library() }
+            let (library, reader) = await BrowserStore.SnapshotReader(defaults: defaults).readLists { $0.library() }
             await restoreSettings?.value
+            guard !disposed else { return }
+            let purging = clearedHistory || !removedDates.isEmpty || !removedHosts.isEmpty || needsAdultPurge
+            reader.reportDamage(excluding: purging ? Keys.history : nil)
             await hydrate(library)
         }
     }
@@ -510,7 +517,7 @@ extension BrowserStore.Profile {
                 readingList += reading.filter { !kept.contains($0.url) }
             }
         }
-        articles.prune(keeping: saved.reading == nil ? nil : readingList)
+        articles.prune(keeping: saved.reading != nil && saved.readingIndexIntact ? readingList : nil)
         if shortcuts.isEmpty {
             shortcuts = saved.shortcuts
         } else {
@@ -595,16 +602,17 @@ extension BrowserStore.Profile {
 }
 
 private extension BrowserStore.SnapshotReader {
-    func library() -> BrowserStore.Profile.Library {
+    mutating func library() -> BrowserStore.Profile.Library {
         let shortcuts = defaults.object(forKey: BrowserStore.Keys.shortcuts) == nil
             ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
                          icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))]
-            : BrowserStore.read(defaults, [QuickLink].self, key: BrowserStore.Keys.shortcuts) ?? []
-        return .init(bookmarks: BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.bookmarks) ?? [],
-                     folders: BrowserStore.read(defaults, [Bookmark.Path].self, key: BrowserStore.Keys.folders) ?? [],
+            : read([QuickLink].self, key: BrowserStore.Keys.shortcuts) ?? []
+        return .init(bookmarks: read([Bookmark].self, key: BrowserStore.Keys.bookmarks) ?? [],
+                     folders: read([Bookmark.Path].self, key: BrowserStore.Keys.folders) ?? [],
                      reading: defaults.object(forKey: BrowserStore.Keys.readingList) == nil ? []
-                        : BrowserStore.read(defaults, [Bookmark].self, key: BrowserStore.Keys.readingList),
-                     history: BrowserStore.read(defaults, [HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
+                        : read([Bookmark].self, key: BrowserStore.Keys.readingList),
+                     readingIndexIntact: !hasDamage(for: BrowserStore.Keys.readingList),
+                     history: read([HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
                      shortcuts: shortcuts)
     }
 }
