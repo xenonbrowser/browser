@@ -256,8 +256,16 @@ public enum BookmarkFile {
     }
 
     private static func unescape(_ text: String) -> String {
-        entities.reversed().reduce(text.replacingOccurrences(of: "&#39;", with: "'")) {
-            $0.replacingOccurrences(of: $1.1, with: $1.0)
+        guard text.contains("&") else { return text }
+        // Match the original input only, so &amp;#39; stays literal.
+        return text.replacing(/&(?:[a-z]+|#([0-9]+)|#[xX]([0-9a-fA-F]+));/) { match in
+            if let digits = match.1 ?? match.2,
+               let value = UInt32(digits, radix: match.1 == nil ? 16 : 10),
+               let scalar = Unicode.Scalar(value) {
+                return String(scalar)
+            }
+            if match.0 == "&apos;" { return "'" }
+            return entities.first { $0.1 == match.0 }?.0 ?? String(match.0)
         }
     }
 }

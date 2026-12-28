@@ -147,12 +147,16 @@ struct LibraryModelsTests {
         #expect(read.map(\.url) == saved.map(\.url))
         // Another browser's file: links that are not web pages are left out.
         let foreign = """
-        <DL><p><DT><H3>Folder</H3><DL><p>
-        <DT><A HREF="https://a.test/" ADD_DATE="1700000000" ICON="data:x">A</A>
+        <DL><p><DT><H3>Reader&apos;s</H3><DL><p>
+        <DT><A HREF="https://a.test/?a=1&#38;b=2" ADD_DATE="1700000000" ICON="data:x">A&#39;s &#x27;notes&#x27; &#128218; &amp;#39;</A>
         <DT><a href="javascript:void(0)">Bookmarklet</a>
+        <DT><A HREF="https://c.test/">&#xD800; &#1114112; &#xZZ; &#38;lt;</A>
         </DL><p><DT><A HREF='http://b.test/'></A></DL>
         """
-        #expect(BookmarkFile.read(foreign).pages.map(\.title) == ["A", "b.test"])
+        let pages = BookmarkFile.read(foreign).pages
+        #expect(pages.map(\.title) == ["A's 'notes' 📚 &#39;", "&#xD800; &#1114112; &#xZZ; &lt;", "b.test"])
+        #expect(pages.first?.url.absoluteString == "https://a.test/?a=1&b=2")
+        #expect(pages.first?.path == [Bookmark.Folder("Reader's")])
     }
 
     @Test func nestedFoldersSurviveAnotherBrowsersFileAndRepeatedRoundTrips() {
