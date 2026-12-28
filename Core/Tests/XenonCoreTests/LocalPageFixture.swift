@@ -334,7 +334,8 @@ final class LocalPageFixture: @unchecked Sendable {
             else if path == noContent { status = "204 No Content" }
             else { status = "200 OK" }
             let empty = status == "204 No Content"
-            let content = empty ? "" : "Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\n"
+            // Always name the type. WebKit guesses a missing one, which holds the response for seconds on a busy Mac.
+            let content = "Content-Type: \(reply.mime)\r\n" + (empty ? "" : "Content-Length: \(reply.body.count)\r\n")
             let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)\(content)Cache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = empty ? Data() : truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
