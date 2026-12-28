@@ -1,9 +1,14 @@
 // An unpublished draft per version keeps assets private across runs without creating a
 // version tag. Assets are create-only. Never replace one on a failed retry.
 import { hash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import git from "@maudecode/ci/lib/release.js";
 import { REPO } from "../site/repository.mjs";
+import { unpack } from "../site/distribution.mjs";
+import { SEMVER_RE, SHA_RE } from "./lib/cli.mjs";
+import { checkObservations } from "./lib/features.mjs";
 
+export const xenonBundleId = "dev.kil.xenon";
 const digest = body => "sha256:" + hash("sha256", body);
 
 function receiptName({ bundleId, platform, version, number, sha, variant }, kind = "notes") {
@@ -100,4 +105,78 @@ export async function uploadReceipt(identity, context, save, kind = "notes") {
     throw new Error("Conflicting archive receipt");
   }
   return download(reader, asset);
+}
+
+export function validateBuild({ version, number, sha, tag }) {
+  if (!SEMVER_RE.test(version) || !/^\d+(?:\.\d+)*$/u.test(number) ||
+      !SHA_RE.test(sha) || tag.split("-")[0] !== "v" + version) throw new Error("Invalid archive identity");
+}
+
+export function uploadIdentity({ bundleId, platform, variant, version, number, sha, tag }) {
+  validateBuild({ version, number, sha, tag });
+  if (bundleId !== xenonBundleId || platform !== "IOS" || !["", "internal"].includes(variant)) {
+    throw new Error("Invalid upload identity");
+  }
+  return { bundleId, platform, variant, version, number, sha, tag };
+}
+
+export function inputDigest({ proof, ...inputs }) {
+  // The same HTML can come from different store bases, deltas or tester text.
+  return hash("sha256", JSON.stringify(inputs));
+}
+
+export function verifyInputs(archive, identity = uploadIdentity(archive.identity)) {
+  const { current, releases, sources, publishedAt, whatsNew, proof } = archive;
+  if (!SHA_RE.test(archive.renderer) || !archive.pages ||
+      !isDeepStrictEqual(archive.identity, identity) || !Array.isArray(releases) || !Array.isArray(sources) ||
+      !Number.isFinite(Date.parse(publishedAt)) || typeof whatsNew !== "string" ||
+      !current.delta?.trim() || !current.notes?.trim() ||
+      !["tag", "version", "number", "sha"].every(k => current[k] === identity[k]) ||
+      (current.store !== null && !SHA_RE.test(current.store)) || proof?.inputs !== inputDigest(archive)) {
+    throw new Error("Conflicting archive receipt inputs");
+  }
+}
+
+// A receipt predates signing. Its immutable input digest binds the observations
+// to the selected SHA, variant, number, notes, dispatch and reviewed probes.
+export function checkProducts(archive, products) {
+  const { features, proof } = archive;
+  if (products?.inputs !== proof.inputs || products.observed?.length !== features.length) {
+    throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");
+  }
+  checkObservations(features, products.observed);
+  if (archive.snapshot) {
+    const { id, appId, bundleId, platform, sha, version, number, variant, included } = archive.snapshot;
+    const receipt = products.receipt;
+    const expected = { snapshotId: id, appId, bundleId, platform, sha, version, number, variant, included,
+      exportMethod: variant === "internalOnly" ? "app-store-connect-internal" : "app-store-connect" };
+    if (!receipt?.verifiedAt || !/^[a-f0-9]{64}$/u.test(receipt.archiveSha256) ||
+        Object.entries(expected).some(([key, value]) => !isDeepStrictEqual(receipt[key], value))) {
+      throw new Error("Conflicting Pipeline product evidence");
+    }
+  }
+  return products;
+}
+
+// The evidence runner can read the private draft directly. A full encoded
+// receipt can exceed Linux's limit for a single environment variable.
+export async function readSavedReceipt(input, context) {
+  const identity = uploadIdentity(input);
+  const archive = await uploadReceipt(identity, context);
+  if (!archive) throw new Error("Missing archive receipt for existing upload");
+  verifyInputs(archive, identity);
+  return archive;
+}
+
+// Resolve only an Apple-confirmed cursor. No fresh rendering and no private
+// edition fields, product evidence or editorial IDs in the public history.
+export async function confirmedNotes(build, context) {
+  const { tag, sha, number, version, store } = build;
+  const identity = uploadIdentity({ tag, sha, number, version, bundleId: xenonBundleId, platform: "IOS", variant: "" });
+  const archive = await readSavedReceipt(identity, context);
+  if (!archive.edition || !archive.snapshot || archive.snapshot.variant !== "distribution" ||
+      archive.current.store !== store) throw new Error("Missing or conflicting private distribution edition");
+  checkProducts(archive, await uploadReceipt(identity, context, undefined, "products"));
+  const [{ notes, delta }] = unpack([archive.current]);
+  return { notes, delta };
 }

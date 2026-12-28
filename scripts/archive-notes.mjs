@@ -10,15 +10,17 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
-import { DESIGN_PIN_RE, SEMVER_RE, SHA_RE, git as sourceGit } from "./lib/cli.mjs";
-import { buildFeatures, checkObservations, highlightSetting, inspect, releaseFeatures, withHighlights } from "./lib/features.mjs";
+import { DESIGN_PIN_RE, SEMVER_RE, git as sourceGit } from "./lib/cli.mjs";
+import { buildFeatures, highlightSetting, inspect, releaseFeatures, withHighlights } from "./lib/features.mjs";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
 import { frozenNotes } from "./lib/pipeline-notes.mjs";
-import { uploadReceipt } from "./upload-receipts.mjs";
+import { checkProducts, inputDigest, readSavedReceipt, uploadIdentity, uploadReceipt, validateBuild, verifyInputs } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
-import { appleClient, bundleId as xenonBundleId, storeBase, releaseHistory, xenonApp } from "./distribution.mjs";
+import { appleClient, storeBase, releaseHistory, xenonApp } from "./distribution.mjs";
 import { distribution, history, pack, unpack } from "../site/distribution.mjs";
 import { buildNotes, buildSources, versionEntries } from "./release-notes.mjs";
+
+export { checkProducts, confirmedNotes, readSavedReceipt, verifyInputs } from "./upload-receipts.mjs";
 
 function files(directory) {
   const result = {};
@@ -70,57 +72,6 @@ export function verifyPackage(directory, receipt, { version, number, sha }) {
   for (const name of new Set([...Object.keys(actual), ...Object.keys(receipt.hashes)])) {
     if (actual[name] !== receipt.hashes[name]) throw new Error("Stale or missing archive resource: " + name);
   }
-}
-
-function validateBuild({ version, number, sha, tag }) {
-  if (!SEMVER_RE.test(version) || !/^\d+(?:\.\d+)*$/u.test(number) ||
-      !SHA_RE.test(sha) || tag.split("-")[0] !== "v" + version) throw new Error("Invalid archive identity");
-}
-
-function uploadIdentity({ bundleId, platform, variant, version, number, sha, tag }) {
-  validateBuild({ version, number, sha, tag });
-  if (bundleId !== xenonBundleId || platform !== "IOS" || !["", "internal"].includes(variant)) {
-    throw new Error("Invalid upload identity");
-  }
-  return { bundleId, platform, variant, version, number, sha, tag };
-}
-
-function inputDigest({ proof, ...inputs }) {
-  // The same HTML can come from different store bases, deltas or tester text.
-  return hash("sha256", JSON.stringify(inputs));
-}
-
-export function verifyInputs(archive, identity = uploadIdentity(archive.identity)) {
-  const { current, releases, sources, publishedAt, whatsNew, proof } = archive;
-  if (!SHA_RE.test(archive.renderer) || !archive.pages ||
-      !isDeepStrictEqual(archive.identity, identity) || !Array.isArray(releases) || !Array.isArray(sources) ||
-      !Number.isFinite(Date.parse(publishedAt)) || typeof whatsNew !== "string" ||
-      !current.delta?.trim() || !current.notes?.trim() ||
-      !["tag", "version", "number", "sha"].every(k => current[k] === identity[k]) ||
-      (current.store !== null && !SHA_RE.test(current.store)) || proof?.inputs !== inputDigest(archive)) {
-    throw new Error("Conflicting archive receipt inputs");
-  }
-}
-
-// A receipt predates signing. Its immutable input digest binds the observations
-// to the selected SHA, variant, number, notes, dispatch and reviewed probes.
-export function checkProducts(archive, products) {
-  const { features, proof } = archive;
-  if (products?.inputs !== proof.inputs || products.observed?.length !== features.length) {
-    throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");
-  }
-  checkObservations(features, products.observed);
-  if (archive.snapshot) {
-    const { id, appId, bundleId, platform, sha, version, number, variant, included } = archive.snapshot;
-    const receipt = products.receipt;
-    const expected = { snapshotId: id, appId, bundleId, platform, sha, version, number, variant, included,
-      exportMethod: variant === "internalOnly" ? "app-store-connect-internal" : "app-store-connect" };
-    if (!receipt?.verifiedAt || !/^[a-f0-9]{64}$/u.test(receipt.archiveSha256) ||
-        Object.entries(expected).some(([key, value]) => !isDeepStrictEqual(receipt[key], value))) {
-      throw new Error("Conflicting Pipeline product evidence");
-    }
-  }
-  return products;
 }
 
 export async function saveProducts(archive, products, context) {
@@ -218,29 +169,6 @@ export function publicationRecord(archive) {
   const { tag, sha, number, version, store } = archive.current;
   const notes = "Awaiting public distribution.";
   return { tag, sha, number, version, store, pending: true, notes, delta: notes };
-}
-
-// The evidence runner can read the private draft directly. A full encoded
-// receipt can exceed Linux's limit for a single environment variable.
-export async function readSavedReceipt(input, context) {
-  const identity = uploadIdentity(input);
-  const archive = await uploadReceipt(identity, context);
-  if (!archive) throw new Error("Missing archive receipt for existing upload");
-  verifyInputs(archive, identity);
-  return archive;
-}
-
-// Resolve only an Apple-confirmed cursor. No fresh rendering and no private
-// edition fields, product evidence or editorial IDs in the public history.
-export async function confirmedNotes(build, context) {
-  const { tag, sha, number, version, store } = build;
-  const identity = uploadIdentity({ tag, sha, number, version, bundleId: xenonBundleId, platform: "IOS", variant: "" });
-  const archive = await readSavedReceipt(identity, context);
-  if (!archive.edition || !archive.snapshot || archive.snapshot.variant !== "distribution" ||
-      archive.current.store !== store) throw new Error("Missing or conflicting private distribution edition");
-  checkProducts(archive, await uploadReceipt(identity, context, undefined, "products"));
-  const [{ notes, delta }] = unpack([archive.current]);
-  return { notes, delta };
 }
 
 export function encodeReceipt(archive) {
