@@ -117,7 +117,6 @@ test("before the Xenon Sync launch the site keeps its shipping disclosures and n
     assert.doesNotMatch(read(page), /\bSync\b/u, page);
   }
   const privacy = read("privacy.html");
-  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.match(privacy, /Xenon Browser has no account/u);
   assert.doesNotMatch(privacy, /id="sync"/u);
 });
@@ -148,8 +147,6 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   assert.match(main(sync), /Those sites see your IP address/u);
   assert.match(main(sync), /sign in and use it to connect one/u);
   assert.match(main(privacy), /Your IP address, if you check for dead links/u);
-  // Both variants include the latest feedback disclosures.
-  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /That you signed in and when/u, /The service can read<\/h3>\s*<ul>\s*<li>Your account name and picture/u,
     /last connected and last sent a change/u, /up to 12 hours/u, /email code, 15 minutes/u, /Convex/u, /Resend/u, /rounded down to tens/u,
@@ -1294,7 +1291,10 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(supportHtml, /<details class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
   assert.doesNotMatch(supportHtml + privacyHtml, /@xenonbrowser\.com|mailto:/iu);
   assert.match(privacyHtml, /href="\/support#report-sharing"/u);
-  assert.match(privacyHtml, /local storage/u);
+  for (const policy of [privacyHtml, launchPage("privacy.html")]) {
+    assert.match(policy, /session storage/u);
+    assert.match(policy, /<time datetime="2026-12-28">Updated 28 December 2026<\/time>/u);
+  }
   assert.match(privacyHtml, /request deletion/iu);
 });
 
@@ -1416,23 +1416,41 @@ test("without an intake origin the support form is closed from the start and say
   assert.ok(await title.isDisabled(), "Closing the opt-out must not open the form");
 });
 
-for (const [how, submit] of [
-  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click()],
-  ["requestSubmit()", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit())],
+for (const [how, submit, blocked] of [
+  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click(), false],
+  ["requestSubmit() with storage blocked", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit()), true],
 ]) {
-  test(`a report sent with ${how} reaches the intake`, async (t) => {
-    const titles = [];
+  test(`a report sent with ${how} keeps its ID for retries in this tab only`, async (t) => {
+    const reports = [];
+    const legacyId = "11111111-1111-4111-8111-111111111111";
     const page = await openPage(t, buildSupport(t, intakeOrigin), "/support", {
+      init: blocked ? () => {
+        for (const key of ["localStorage", "sessionStorage"]) {
+          Object.defineProperty(window, key, { get() { throw new DOMException("Blocked"); } });
+        }
+      } : `localStorage.setItem("xenon.installId", "${legacyId}")`,
       external: (route) => {
-        titles.push(route.request().postDataJSON().title);
-        return route.fulfill({ status: 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
+        if (route.request().url() !== `${intakeOrigin}/v1/apps/xenon/feedback`) return route.abort();
+        reports.push(route.request().postDataJSON());
+        return route.fulfill({ status: reports.length === 1 ? 503 : 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
       },
     });
     await page.getByLabel("Title").fill("Video blank");
     await page.getByLabel("Details").fill("Player stays black.");
     await submit(page);
+    await page.getByText(/Reports are unavailable/u).waitFor();
+    await submit(page);
     await page.getByText("Report sent. Reference abcdef12.").waitFor();
-    assert.deepEqual(titles, ["Video blank"]);
+    assert.deepEqual(reports.map(report => report.title), ["Video blank", "Video blank"]);
+    const [first, retry] = reports;
+    assert.match(first.installId, /^[0-9a-f-]{36}$/u);
+    assert.notEqual(first.installId, legacyId);
+    assert.equal(retry.installId, first.installId);
+    assert.notEqual(retry.requestId, first.requestId);
+    if (!blocked) {
+      assert.equal(await page.evaluate(() => localStorage.getItem("xenon.installId")), null);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("xenon.installId")), first.installId);
+    }
   });
 }
 
