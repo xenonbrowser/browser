@@ -118,6 +118,7 @@ final class LocalPageFixture: @unchecked Sendable {
     }
 
     private let contentSecurityPolicies: [String: String]
+    private let redirects: [String: URL]
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
@@ -147,6 +148,7 @@ final class LocalPageFixture: @unchecked Sendable {
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          silent: Bool = false, credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
          requiresReferrer: String? = nil, contentSecurityPolicies: [String: String] = [:],
+         redirects: [String: URL] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
@@ -157,6 +159,7 @@ final class LocalPageFixture: @unchecked Sendable {
         self.forbids = forbids
         self.requiresReferrer = requiresReferrer
         self.contentSecurityPolicies = contentSecurityPolicies
+        self.redirects = redirects
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -322,8 +325,11 @@ final class LocalPageFixture: @unchecked Sendable {
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let policy = contentSecurityPolicies[path].map { "Content-Security-Policy: \($0)\r\n" } ?? ""
             let forbidden = path == forbids || (path == requiresReferrer && !parts[0].lowercased().contains("\r\nreferer:"))
-            let status = refused ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\""
-                : forbidden ? "403 Forbidden" : "200 OK"
+            let status: String
+            if refused { status = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\"" }
+            else if forbidden { status = "403 Forbidden" }
+            else if let target = redirects[path] { status = "302 Found\r\nLocation: \(target.absoluteString)" }
+            else { status = "200 OK" }
             let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body

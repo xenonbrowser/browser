@@ -1961,6 +1961,72 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.tabManager.selectedTab === source)
     }
 
+    func testSignInWindowCanMessageItsOpenerAcrossATrackedRedirect() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let source = try XCTUnwrap(browser.tabManager.selectedTab)
+        let callback = try LocalPageFixture { _ in ("text/html", Data("<title>Signed in</title>".utf8)) }
+        let final = try callback.url("/return?utm_source=provider").absoluteString
+            .replacingOccurrences(of: "127.0.0.1", with: "localhost")
+        let destination = try XCTUnwrap(URL(string: final))
+        let start = "/authorize?utm_source=store"
+        let local = try LocalPageFixture(redirects: [start: destination, "/authorize": destination]) { _ in
+            ("text/html", Data("<script>onmessage = event => document.title = event.data</script>".utf8))
+        }
+        let page = try local.url()
+        let view = source.displayWebView()
+        await completedNavigation(of: source) { source.load(page) }
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = expectation(description: "The provider returned to the callback")
+        let observer = observeNewWindow(in: browser, finished: opened)
+        defer { observer.cancel() }
+        _ = try await view.evaluateJavaScript("void window.open('\(start)')")
+        await fulfillment(of: [opened], timeout: 15)
+        let child = try XCTUnwrap(browser.tabManager.selectedTab?.loadedWebView)
+        let connected = try await child.evaluateJavaScript("window.opener !== null")
+        XCTAssertEqual(connected as? Bool, true, "The sign-in window lost its opener")
+        XCTAssertEqual(local.count(start), 1)
+        XCTAssertEqual(child.url, destination)
+        guard connected as? Bool == true else { return }
+        let received = expectation(description: "The opener received the sign-in message")
+        let title = source.$title.first { $0 == "Authorized" }.sink { _ in received.fulfill() }
+        defer { title.cancel() }
+        _ = try await child.evaluateJavaScript("window.opener.postMessage('Authorized', '*')")
+        await fulfillment(of: [received], timeout: 15)
+    }
+
+    func testTappedNewWindowOffersAndLoadsTheCleanLink() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var offered: [URL] = []
+        let browser = await fixture.browser(handLink: { url, _ in offered.append(url); return false })
+        browser.profile.linkRules.otherSites = .allow
+        await browser.privacy.prepareContentRules()
+        let source = try XCTUnwrap(browser.tabManager.selectedTab)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>Article</p>".utf8)) }
+        let page = try local.url()
+        let clean = try local.url("/article?q=swift").absoluteString.replacingOccurrences(of: "127.0.0.1", with: "localhost")
+        let view = source.displayWebView()
+        await completedNavigation(of: source) { source.load(page) }
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = expectation(description: "The link stayed in a new tab")
+        let observer = observeNewWindow(in: browser, finished: opened)
+        defer { observer.cancel() }
+        _ = try await view.evaluateJavaScript("""
+            const link = document.createElement('a');
+            link.href = '\(clean)&utm_source=mail';
+            link.target = '_blank';
+            document.body.append(link);
+            link.click();
+            """)
+        await fulfillment(of: [opened], timeout: 15)
+        XCTAssertEqual(offered.map(\.absoluteString), [clean])
+        XCTAssertEqual(browser.tabManager.selectedTab?.url?.absoluteString, clean)
+        XCTAssertEqual(local.count("/article?q=swift&utm_source=mail"), 0)
+    }
+
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

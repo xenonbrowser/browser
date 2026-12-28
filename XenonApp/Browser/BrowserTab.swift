@@ -1916,6 +1916,10 @@ extension BrowserTab: WKNavigationDelegate {
               action.request.httpMethod == "GET",
               action.navigationType == .linkActivated || (action.navigationType == .other && !loadedFromForm)
         else { return url }
+        // Replacing a script window's initial request or any of its redirects severs window.opener.
+        // A tapped link can arrive as .other in the child, but still needs the normal link policy.
+        if action.navigationType == .other, action.targetFrame?.isMainFrame == true,
+           openerID != nil, linkSourceID == nil, documents == 0 { return url }
         let destination = cleanLink(url)
         return action.navigationType == .other && cleanedLoads.contains(destination) ? url : destination
     }
