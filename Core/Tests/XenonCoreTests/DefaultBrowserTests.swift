@@ -102,22 +102,41 @@ final class DefaultBrowserTests {
     }
 
     @Test(arguments: [true, false])
-    func anUnknownAnswerDoesNotRetryOnItsOwnOrCountAgainstTheBudget(rateLimited: Bool) async {
+    func anUnknownAnswerLeavesTheFirstOfferAndBudgetAvailable(rateLimited: Bool) async {
+        let retry = now.addingTimeInterval(100)
         let browser = launch {
-            if rateLimited { throw DefaultBrowser.RateLimit(retry: nil) }
+            if rateLimited { throw DefaultBrowser.RateLimit(retry: retry) }
             throw CocoaError(.featureUnsupported)
         }
         await browser.prepareOffer(isPrivate: false, owesNotes: false)
+        #expect(!browser.showsOffer)
+        #expect(!storage.defaults.bool(forKey: "xenon.defaultBrowser.attempted"))
         let again = launch()
+        #expect(!again.showsOffer)
+        if rateLimited {
+            await again.prepareOffer(isPrivate: false, owesNotes: false)
+            #expect(!again.showsOffer)
+            #expect(calls == 1)
+            now = retry
+        }
         await again.prepareOffer(isPrivate: false, owesNotes: false)
-        #expect(again.status == nil)
+        #expect(again.status == false)
         #expect(again.showsOffer)
-        #expect(calls == 1)
+        #expect(calls == 2)
         for _ in 0..<4 {
             await again.openSettings { true }
             await again.returnedToApp()
         }
         #expect(calls == 5)
+    }
+
+    @Test func aPreviousAttemptWithoutAnAnswerWaitsForConfirmation() async {
+        storage.defaults.set(true, forKey: "xenon.defaultBrowser.attempted")
+        let browser = launch()
+        #expect(!browser.showsOffer)
+        await browser.prepareOffer(isPrivate: false, owesNotes: false)
+        #expect(browser.status == false)
+        #expect(browser.showsOffer)
     }
 
     @Test func theRollingBudgetRestoresOnlyTheExpiredAnswer() async {

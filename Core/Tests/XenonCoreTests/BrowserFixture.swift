@@ -61,6 +61,7 @@ struct BrowserFixture {
         downloads: DownloadStore = DownloadStore(),
         support: SupportStore? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
+        heldAppScan: (started: XCTestExpectation, release: XCTestExpectation, apps: Set<String>)? = nil,
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
@@ -77,6 +78,15 @@ struct BrowserFixture {
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
+            scanApps: {
+                guard let heldAppScan else { return await LinkApp.installed() }
+                heldAppScan.started.fulfill()
+                guard await XCTWaiter().fulfillment(of: [heldAppScan.release], timeout: 15) == .completed else {
+                    XCTFail("Installed-app scan was never released")
+                    return []
+                }
+                return heldAppScan.apps
+            },
             handLink: handLink, redirect: redirect,
             authenticateOwner: authenticateOwner
         )

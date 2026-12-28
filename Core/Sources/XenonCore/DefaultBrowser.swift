@@ -13,7 +13,7 @@ public final class DefaultBrowser {
     public let eligible: Bool
     public private(set) var status: Bool?
     public var showsOffer: Bool {
-        eligible && attempted && !checking && !done && status != true
+        eligible && attempted && !checking && !done && status == false
     }
 
     private let defaults: UserDefaults
@@ -49,10 +49,11 @@ public final class DefaultBrowser {
     }
 
     public func prepareOffer(isPrivate: Bool, owesNotes: Bool, isVisible: Bool = true) async {
-        guard eligible, isVisible, !isPrivate, !owesNotes, !done, !attempted else { return }
+        // Older builds recorded an attempt even when the check gave no answer.
+        guard eligible, isVisible, !isPrivate, !owesNotes, !done, !checking,
+              !attempted || status == nil, await refresh() else { return }
         defaults.set(true, forKey: Key.attempted)
         attempted = true
-        await refresh()
     }
 
     public func dismissOffer() {
@@ -78,22 +79,23 @@ public final class DefaultBrowser {
         if checking {
             returnedDuringCheck = true
         } else {
-            await refresh()
+            _ = await refresh()
         }
     }
 
-    private func refresh() async {
+    /// True only when the check confirmed the current setting.
+    private func refresh() async -> Bool {
         checking = true
         defer { checking = false }
         repeat {
             returnedDuringCheck = false
             let date = now()
-            if let retry = defaults.object(forKey: Key.retry) as? Date, retry > date { return }
+            if let retry = defaults.object(forKey: Key.retry) as? Date, retry > date { return false }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = .gmt
             var answers = defaults.array(forKey: Key.dates) as? [Date] ?? []
             answers.removeAll { calendar.date(byAdding: .year, value: 1, to: $0)! <= date }
-            guard answers.count < 4 else { return }
+            guard answers.count < 4 else { return false }
             do {
                 let answer = try await check()
                 answers.append(now())
@@ -103,12 +105,14 @@ public final class DefaultBrowser {
                     defaults.set(answer, forKey: Key.last)
                     defaults.set(true, forKey: Key.current)
                     status = answer
+                    return true
                 }
             } catch let limit as RateLimit {
                 defaults.set(limit.retry, forKey: Key.retry)
             } catch {
-                // Unknown. Only another explicit visit can trigger a new attempt.
+                // Leave the next eligible check available.
             }
         } while returnedDuringCheck
+        return false
     }
 }
