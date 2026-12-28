@@ -34,14 +34,14 @@ extension BrowserTab {
     func shareWebPage() {
         guard let view = outputView, continuationURL != nil, let url = shareableURL,
               let root = view.window?.rootViewController else { return }
-        root.present(shareSheet(for: [url, view], in: view), animated: true)
+        pageShare.show(shareSheet(for: [url, view], in: view), from: root)
     }
 
     /// A failed or still loading page can share its address without a rendered document.
     func shareAddress() {
         guard !isPrivateLocked(), let url = shareableURL, let view = loadedWebView,
               let root = view.window?.rootViewController else { return }
-        root.present(shareSheet(for: [url], in: view), animated: true)
+        pageShare.show(shareSheet(for: [url], in: view), from: root)
     }
 
     private func shareSheet(for items: [Any], in view: WKWebView) -> UIActivityViewController {
@@ -67,6 +67,7 @@ extension BrowserTab {
 
     func dismissPageOutput() {
         screenshotID = nil
+        pageShare.cancel()
         presentedDocument?.cancel()
         presentedDocument = nil
         if let formatter = activePrintFormatter, UIPrintInteractionController.shared.printFormatter === formatter {
@@ -404,6 +405,31 @@ private extension UIScrollView {
     var hidesContent: Bool { contentSize.height > bounds.height + Self.panelSlack }
 }
 
+/// A tab can lock while UIKit is still presenting its share sheet or document.
+@MainActor
+final class PagePresentation {
+    private weak var controller: UIViewController?
+
+    @discardableResult
+    func show(_ controller: UIViewController, from root: UIViewController) -> Bool {
+        guard root.presentedViewController == nil else { return false }
+        self.controller = controller
+        root.present(controller, animated: true) { [weak self] in
+            // UIKit ignores a dismissal until the controller has opened.
+            if self?.controller !== controller { controller.presentingViewController?.dismiss(animated: false) }
+        }
+        return true
+    }
+
+    func cancel() {
+        // Quick Look can show a snapshot alongside its view. Hide both immediately.
+        controller?.viewIfLoaded?.isHidden = true
+        controller?.presentationController?.containerView?.isHidden = true
+        controller?.presentingViewController?.dismiss(animated: false)
+        controller = nil
+    }
+}
+
 /// Only an explicit save or share survives dismissal.
 final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
@@ -427,7 +453,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     @MainActor private weak var presenter: UIViewController?
     /// Quick Look reports a saved edit from its file queue, before it dismisses on the main thread.
     private let edited = OSAllocatedUnfairLock(initialState: false)
-    @MainActor private weak var controller: UIViewController?
+    @MainActor private lazy var presentation = PagePresentation()
 
     nonisolated init(data: Data, type: UTType = .pdf) throws {
         let id = UUID().uuidString
@@ -506,25 +532,16 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     }
 
     @MainActor func show(_ controller: UIViewController, from root: UIViewController) {
-        guard root.presentedViewController == nil else { return }
+        guard presentation.show(controller, from: root) else { return }
         retained = self
-        self.controller = controller
         presenter = root
-        root.present(controller, animated: true) { [weak self] in
-            // UIKit ignores a dismissal until the controller has opened, so one cancelled on its way in goes here.
-            if self?.controller !== controller { controller.presentingViewController?.dismiss(animated: false) }
-        }
     }
 
     @MainActor func cancel() {
         // A dismissal callback must never present a second controller over the private lock.
         presenter = nil
         edited.withLock { $0 = false }
-        // Quick Look opens through a picture of its own beside its view, so what holds both is hidden.
-        controller?.viewIfLoaded?.isHidden = true
-        controller?.presentationController?.containerView?.isHidden = true
-        controller?.presentingViewController?.dismiss(animated: false)
-        controller = nil
+        presentation.cancel()
         retained = nil
     }
 

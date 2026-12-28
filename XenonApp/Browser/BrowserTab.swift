@@ -123,6 +123,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var departures = 0
     var screenshotID: UUID?
     var screenshotRestore: Task<Void, Never>?
+    let pageShare = PagePresentation()
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
 

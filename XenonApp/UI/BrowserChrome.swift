@@ -164,6 +164,19 @@ func browserShortcuts<Actions: View>(haptics: BrowserHaptics, openSettings: @esc
         .keyboardShortcut(",")
 }
 
+/// The lock removes the page menu, but its tab shortcuts must still reach this window.
+@MainActor @ViewBuilder
+func tabShortcuts(in tabs: TabManager, for tab: BrowserTab, @ViewBuilder newWindow: () -> some View) -> some View {
+    // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
+    Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { tabs.newTab() }
+        .keyboardShortcut("t")
+    Button(ToolbarButton.newPrivateTab.title, systemImage: ToolbarButton.newPrivateTab.symbol) { tabs.newTab(isPrivate: true) }
+        .keyboardShortcut("n", modifiers: [.command, .shift])
+    newWindow()
+    Button(ToolbarButton.closeTab.title, systemImage: ToolbarButton.closeTab.symbol) { tabs.close(tab) }
+        .keyboardShortcut("w")
+}
+
 extension EnvironmentValues {
     @Entry var hasMultipleProfiles = false
     @Entry var pageControls: [UUID: PageControls] = [:]
@@ -966,17 +979,13 @@ struct BrowserChrome: View {
             actionButton(.moveAside, title: asideTitle)
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
-                // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
-                Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { browser.tabManager.newTab() }
-                    .keyboardShortcut("t")
-                actionButton(.newPrivateTab)
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                if supportsMultipleWindows {
-                    Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
-                        openWindow(id: XenonApp.windowID)
+                tabShortcuts(in: browser.tabManager, for: tab) {
+                    if supportsMultipleWindows {
+                        Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
+                            openWindow(id: XenonApp.windowID)
+                        }
                     }
                 }
-                actionButton(.closeTab).keyboardShortcut("w")
                 if !tab.isPrivate, !browser.tabManager.undoTabs.isEmpty || !browser.tabManager.recentlyClosed.isEmpty {
                     command(.reopenClosedTab, symbol: "arrow.uturn.backward")
                 }
@@ -1077,8 +1086,10 @@ struct SharePageButton: View {
     var body: some View {
         if browser.profile.defaultBrowser.eligible, tab.continuationURL != nil {
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
-        } else if closesItsMenu {
+        } else if closesItsMenu || tab.isPrivate {
+            // The tab must be able to dismiss a private share even after its controls disappear.
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareAddress)
+                .disabled(tab.url == nil)
         } else {
             // A failed or still loading page can share its address without a rendered document.
             ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {

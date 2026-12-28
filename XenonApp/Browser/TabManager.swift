@@ -368,6 +368,7 @@ final class TabManager {
     /// Run a command the page menu and a hardware keyboard share, on `tab`.
     func perform(_ command: BrowserCommand, in tab: BrowserTab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
+        guard command == .nextTab || command == .previousTab || !tab.isPrivateLocked() else { return }
         switch command {
         case .focusAddress: tab.wantsAddressFocus = true
         case .find: if tab.url != nil { tab.findOnPage() }

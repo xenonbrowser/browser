@@ -176,6 +176,47 @@ final class AddressHostedTests: HostedView {
         return (window, url)
     }
 
+    func testLockedTabIgnoresPageCommandsUntilUnlock() async throws {
+        let host = try await HostedBrowser(in: self, authenticateOwner: { _ in true })
+        let tabs = host.browser.tabManager
+        await host.browser.privacy.setPrivateLock(true)
+        let neighbor = tabs.newTab(isPrivate: true)
+        let tab = tabs.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        let site = try LocalPageFixture { _ in ("text/html", Data("<title>Private page</title>".utf8)) }
+        try await host.load(site, path: "/first")
+        try await host.load(site, path: "/middle")
+        try await host.load(site, path: "/last")
+        guard await completedNavigation(of: tab, action: { tabs.perform(.back, in: tab) }) else { return }
+        try await awaitCondition("History on both sides") { tab.canGoBack && tab.canGoForward }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let middle = try site.url("/middle")
+        let navigation = try XCTUnwrap(tab.currentNavigation)
+        let find = try XCTUnwrap(view.findInteraction)
+
+        host.browser.privacy.relock()
+        XCTAssertTrue(host.browser.privacy.isLocked(tab))
+        tabs.perform(.focusAddress, in: tab)
+        XCTAssertFalse(tab.wantsAddressFocus, "Command-L requested the locked address")
+        tabs.perform(.find, in: tab)
+        XCTAssertFalse(find.isFindNavigatorVisible)
+        for command in [BrowserCommand.back, .forward, .reload] {
+            tabs.perform(command, in: tab)
+            XCTAssertEqual(view.url, middle, command.title)
+            XCTAssertIdentical(tab.currentNavigation, navigation, command.title)
+        }
+        tabs.perform(.nextTab, in: tab)
+        XCTAssertIdentical(tabs.selectedTab, neighbor)
+        tabs.perform(.previousTab, in: neighbor)
+        XCTAssertIdentical(tabs.selectedTab, tab)
+
+        await host.browser.privacy.unlockPrivate()
+        tabs.perform(.focusAddress, in: tab)
+        XCTAssertTrue(tab.wantsAddressFocus)
+        guard await completedNavigation(of: tab, action: { tabs.perform(.reload, in: tab) }) else { return }
+        XCTAssertFalse(tab.currentNavigation === navigation)
+    }
+
     func testSharePresentsTheShareSheetOnAFailedPage() async throws {
         let (window, _) = try await failedPage()
         try await press("Share", in: window)

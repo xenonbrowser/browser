@@ -224,6 +224,11 @@
       "XenonTests/ViewportHostedTests/testTappingToolbarZoomAgainDismissesThePopover"
     ],
     "connectionShare": "XenonTests/PageToolsHostedTests/testConnectionSharesThePageWhenThePageMenuHidesShare",
+    "privateShare": "XenonTests/PageToolsHostedTests/testPrivateShareSheetDisappearsOnLock",
+    "lockedCommands": [
+      "XenonTests/AddressHostedTests/testLockedTabIgnoresPageCommandsUntilUnlock",
+      "XenonUITests/AddressUITests/testKeyboardCanLeaveALockedPrivateTab"
+    ],
     "connectionZoom": "XenonTests/ViewportHostedTests/testConnectionZoomReplacesTheTabsOwnZoom",
     "lockedFeedback": "XenonTests/EdgeToolbarHostedTests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
@@ -582,6 +587,7 @@
       "@reader"
     ],
     "Browser/PageOutput": [
+      "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@connectionShare",
@@ -669,6 +675,7 @@
       "@profilePages"
     ],
     "Browser/TabManager": [
+      "@lockedCommands",
       "@undoArticle",
       "@shared",
       "@profilePages",
@@ -686,6 +693,8 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@lockedCommands",
+      "@privateShare",
       "@privateSites",
       "@privateChoices",
       "@formSignIn",
@@ -841,6 +850,7 @@
       "@returningProfile"
     ],
     "UI/BrowserRootView": [
+      "@lockedCommands",
       "XenonTests/BrowserSessionTests/testExistingTesterSeesTheTipOverTheRestoredWebsite",
       "@startReport",
       "@chrome",
@@ -850,6 +860,8 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "@lockedCommands",
+      "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/ViewportHostedTests/testTappingTheButtonPillsHandleHidesTheToolbars",
       "XenonTests/ViewportHostedTests/testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace",
