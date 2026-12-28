@@ -34,16 +34,18 @@ final class TabManager {
                  savedClosed ?? BrowserStore.read(reader.defaults, [ClosedTab].self, key: session.closed) ?? [])
             }
             await profile.restoreSettings?.value
-            defer { restoreMetadata = nil }
+            restoreMetadata = nil
             guard !browser.discarded else { return }
             let addedGroups = !groups.isEmpty
             groups = priorGroups + groups
-            if addedGroups { browser.persist(groups, key: session.groups) }
-            if !clearedDuringRestore {
+            if addedGroups { profile.snapshots.save(groups, key: session.groups) }
+            if clearedDuringRestore {
+                profile.snapshots.save(recentlyClosed, key: session.closed)
+            } else {
                 let changed = !recentlyClosed.isEmpty
                 let merged = Array((recentlyClosed + priorClosed).prefix(10))
                 recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
-                if changed { browser.persist(recentlyClosed, key: session.closed) }
+                if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
         }
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)

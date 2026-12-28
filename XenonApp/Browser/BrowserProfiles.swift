@@ -110,8 +110,12 @@ final class BrowserProfiles: ObservableObject {
          BrowserStore.read(defaults, [String: WebsiteRule].self, key: websiteKey) ?? [:])
     }
 
-    init(original: BrowserStore.Profile, support: URL = .applicationSupportDirectory,
-         routing: (ProfileCatalog, [String: WebsiteRule])? = nil,
+    convenience init(original: BrowserStore.Profile, in support: URL = .applicationSupportDirectory) {
+        let saved = original.defaults.object(forKey: Self.key) != nil || original.defaults.object(forKey: Self.websiteKey) != nil
+        self.init(original: original, support: support, routing: saved ? nil : (Catalog(), [:]))
+    }
+
+    init(original: BrowserStore.Profile, support: URL, routing: (ProfileCatalog, [String: WebsiteRule])?,
          credentials: @escaping (UUID) -> KagiSession = KagiSession.device(for:)) {
         self.original = original
         self.support = support
@@ -119,8 +123,7 @@ final class BrowserProfiles: ObservableObject {
         focusID = original.defaults.string(forKey: Self.focusKey)
         websites = routing?.1 ?? [:]
         catalog = routing?.0 ?? Catalog()
-        if case nil = routing, original.defaults.object(forKey: Self.key) != nil ||
-            original.defaults.object(forKey: Self.websiteKey) != nil {
+        if routing == nil {
             // Never expose the default workspace while resolving an assigned or locked identity.
             original.hidesSystemActivity = true
             let source = BrowserStore.SnapshotReader(defaults: original.defaults)

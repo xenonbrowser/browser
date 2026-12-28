@@ -538,7 +538,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     /// Ask the receiving window before crossing profiles with a regular link.
     @discardableResult
     func receive(_ url: URL, target: BrowserProfiles.Identity? = nil) -> Task<Void, Never>? {
-        if browser == nil, profiles.routingTask != nil, sessionID != nil {
+        if browser == nil, sessionID != nil, !didDisconnect {
             BrowserApplication.route(url, target: target)
             return nil
         }

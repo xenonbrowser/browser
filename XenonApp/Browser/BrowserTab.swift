@@ -1947,7 +1947,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
     /// come back with the question to show over its page.
     func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
-        _ = await LinkApp.loadedCatalog()
+        let catalog = await LinkApp.loadedCatalog()
         switch linkVerdict(url) {
         case .stay:
             return (false, nil)
@@ -1956,7 +1956,7 @@ extension BrowserTab: WKNavigationDelegate {
         case .open(let app):
             // A web link falls back to its page. Another app's link has nowhere else to go, so say none took it.
             guard await host?.handLink(url, to: app, from: self) == true else {
-                return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: await LinkApp.loadedCatalog()))
+                return (false, url.isHTTPOrHTTPS ? nil : .unopened(url, catalog: catalog))
             }
             if app == nil { host?.noteAppFound(for: url, from: self) }
             return (true, nil)

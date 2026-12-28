@@ -1322,11 +1322,11 @@ public final class XenonFeedbackStore {
 
     private var storedState: StoredState {
         StoredState(draft: draft, pendingBody: pendingBody, refused: refused,
-                                pendingFollow: pendingBody == nil ? nil : pendingFollow,
-                                preparingFollow: pendingBody != nil && preparingFollow ? true : nil,
-                                pendingOrigin: pendingBody == nil ? nil : pendingOrigin,
-                                rememberAt: pendingBody == nil ? nil : rememberAt,
-                                approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
+                    pendingFollow: pendingBody == nil ? nil : pendingFollow,
+                    preparingFollow: pendingBody != nil && preparingFollow ? true : nil,
+                    pendingOrigin: pendingBody == nil ? nil : pendingOrigin,
+                    rememberAt: pendingBody == nil ? nil : rememberAt,
+                    approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
     }
 
     private func persist() {

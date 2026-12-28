@@ -396,7 +396,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         legacy.identities = [.init(id: nil, name: "Original", picture: LocalPageFixture.pixel, locked: true)]
         try fixture.write(legacy, key: key)
         let first = await fixture.browser()
-        let profiles = BrowserProfiles(original: first.profile, support: fixture.directory, routing: nil)
+        let profiles = BrowserProfiles(original: first.profile, in: fixture.directory)
         await profiles.routingTask?.value
         XCTAssertTrue(profiles.isLocked("single"))
         profiles.showsIcon = true
@@ -404,7 +404,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let saved = try fixture.read(ProfileCatalog.self, key: key)
         XCTAssertNil(saved.identity(nil).picture, "Switching windows must not rewrite avatar bytes")
         let second = await fixture.browser()
-        let restored = BrowserProfiles(original: second.profile, support: fixture.directory, routing: nil)
+        let restored = BrowserProfiles(original: second.profile, in: fixture.directory)
         await restored.routingTask?.value
         await second.profile.snapshots.finish()
         XCTAssertTrue(restored.showsIcon)

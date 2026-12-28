@@ -627,7 +627,6 @@ final class BrowserStore {
     var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
-    var linkCatalog: [LinkApp] { LinkApp.prepared ?? [] }
     private var scannedApps: Set<String>?
     var installedApps: Set<String> { scannedApps ?? [] }
     private let defaults: UserDefaults
@@ -1027,7 +1026,7 @@ final class BrowserStore {
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {
-        profile.linkRules.verdict(for: url, catalog: linkCatalog, installed: installedApps)
+        profile.linkRules.verdict(for: url, catalog: LinkApp.prepared ?? [], installed: installedApps)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -1186,6 +1185,9 @@ final class BrowserStore {
     @discardableResult
     func persist<T: Encodable & Sendable>(_ value: T, key: String) -> Bool {
         guard !retired else { return false }
+        // Early group and recent-tab edits are merged by restoreMetadata. Saving
+        // them first could replace the very snapshot that worker is reading.
+        if key == session.groups || key == session.closed, tabManager.restoreMetadata != nil { return true }
         profile.save(value, key: key)
         return true
     }
