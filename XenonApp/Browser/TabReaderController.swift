@@ -6,6 +6,9 @@ import XenonCore
 /// The Reader view of a tab's page.
 @MainActor
 final class TabReaderController: TabController {
+    private(set) var webView: WKWebView?
+    private var speech: String?
+    private var navigation: ReaderNavigation?
     @Published private(set) var isReader = false {
         didSet {
             guard oldValue != isReader else { return }
@@ -31,9 +34,17 @@ final class TabReaderController: TabController {
         return try? PageTools.readerSource(in: resources)
     }
 
-    /// Another document replaced the one Reader was shown for.
-    func pageReplaced() {
+    private func closeReader() {
+        navigation?.finish(false)
+        navigation = nil
+        webView?.stopLoading()
+        webView = nil
+        speech = nil
         isReader = false
+    }
+
+    func pageReplaced() {
+        closeReader()
         readerUnavailable = false
         changingReader = false
         manuallyChangedReader = false
@@ -41,6 +52,8 @@ final class TabReaderController: TabController {
 
     func articleText() async -> String? {
         guard let tab else { return nil }
+        guard !tab.isPrivateLocked(), tab.isDisplayedInWindow() else { return nil }
+        if let speech { return speech }
         let revision = tab.documents
         let result = await tab.run(PageTools.articleText) as? String
         guard revision == tab.documents, !tab.isPrivateLocked(), tab.isDisplayedInWindow() else { return nil }
@@ -80,7 +93,7 @@ final class TabReaderController: TabController {
     }
 
     func refreshReaderAppearance() {
-        guard isReader, let tab, !tab.isPrivateLocked(), let view = tab.loadedWebView else { return }
+        guard isReader, let tab, !tab.isPrivateLocked(), let view = webView else { return }
         let family = ReaderAppearance.installedFamily(in: tab.defaults)
         if family != requestedFamily {
             resetReaderFont()
@@ -103,20 +116,22 @@ final class TabReaderController: TabController {
                 }
             }
         }
-        view.callAsyncJavaScript("globalThis.__xenonReader?.apply(appearance)",
+        let zoom = PageScripts.app.call("PageZoom", "\(tab.effectiveZoom)")
+        view.callAsyncJavaScript(zoom + ";\n" + PageTools.readerAppearance,
                                  arguments: ["appearance": readerAppearance(of: tab, in: view)],
                                  in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     func toggleReader(automatically: Bool = false, haptics: BrowserHaptics? = nil) {
-        guard !changingReader, let tab, let view = tab.loadedWebView else { return }
+        guard !changingReader, let tab, !tab.isPrivateLocked(), let view = tab.loadedWebView else { return }
         if automatically {
-            guard !isReader, !manuallyChangedReader, usesAutomaticReader, !tab.isPrivateLocked() else { return }
+            guard !isReader, !manuallyChangedReader, usesAutomaticReader else { return }
         } else {
             manuallyChangedReader = true
         }
         readerUnavailable = false
         let document = tab.documents
+        let departure = tab.departures
         let address = view.url?.absoluteString ?? ""
         let wasReading = isReader
         let translator = tab.translator
@@ -128,17 +143,88 @@ final class TabReaderController: TabController {
             await translator.translationCleanup?.value
             await PageScripts.load()
             guard document == tab.documents else { return }
-            let reads = try? await view.callAsyncJavaScript(
-                "return " + PageTools.reader,
-                arguments: ["automatic": automatically, "address": address,
-                            "appearance": readerAppearance(of: tab, in: view)],
-                contentWorld: .defaultClient) as? Bool
+            if wasReading {
+                closeReader()
+            } else {
+                await openReader(in: tab, from: view, automatically: automatically, address: address,
+                                 document: document, departure: departure)
+            }
             guard document == tab.documents else { return }
             changingReader = false
-            if let reads { isReader = reads }
-            readerUnavailable = !automatically && (reads == nil || (!wasReading && !isReader))
+            readerUnavailable = !automatically && !wasReading && !isReader && departure == tab.departures && !tab.isPrivateLocked()
             if isReader != wasReading, !tab.isPrivateLocked(), tab.isDisplayedInWindow() { haptics?.play(.tap) }
             if resumesTranslation && translator.translation.request == nil { translator.toggleTranslation() }
+        }
+    }
+
+    private func openReader(in tab: BrowserTab, from source: WKWebView, automatically: Bool, address: String,
+                            document: Int, departure: Int) async {
+        func current() -> Bool {
+            document == tab.documents && departure == tab.departures && !tab.isPrivateLocked()
+        }
+        guard current(), let article = try? await source.callAsyncJavaScript(
+            "return " + PageTools.reader, arguments: ["automatic": automatically, "address": address],
+            contentWorld: .defaultClient) as? [String: String], let html = article["html"], current() else { return }
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = source.configuration.websiteDataStore
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        tab.installContentRules(on: configuration.userContentController, for: tab.displayedPage)
+        let reader = TabWebView(frame: source.bounds, configuration: configuration)
+        reader.isFindInteractionEnabled = true
+        let delegate = ReaderNavigation(tab: tab)
+        navigation = delegate
+        guard await delegate.load(html, in: reader), current() else {
+            if navigation === delegate { navigation = nil }
+            return
+        }
+        webView = reader
+        speech = article["speech"]
+        isReader = true
+    }
+
+    /// Reader accepts just its in-memory document. The tab owns every subsequent navigation.
+    private final class ReaderNavigation: NSObject, WKNavigationDelegate {
+        weak var tab: BrowserTab?
+        private var pending: CheckedContinuation<Bool, Never>?
+
+        init(tab: BrowserTab) { self.tab = tab }
+
+        func load(_ html: String, in view: WKWebView) async -> Bool {
+            view.navigationDelegate = self
+            return await withCheckedContinuation { continuation in
+                pending = continuation
+                if view.loadHTMLString(html, baseURL: nil) == nil { finish(false) }
+            }
+        }
+
+        func finish(_ loaded: Bool) {
+            pending?.resume(returning: loaded)
+            pending = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            finish(false)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            finish(false)
+            guard let tab, tab.reader.webView === webView else { return }
+            tab.translator.pageReplaced()
+            tab.reader.closeReader()
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if pending != nil, action.request.url?.absoluteString == "about:blank" { return .allow }
+            guard let tab, tab.reader.webView === webView, !tab.isPrivateLocked(), tab.isDisplayedInWindow(),
+                  action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true,
+                  let url = action.request.url, BrowserEntry.web(url) else { return .cancel }
+            tab.load(url)
+            return .cancel
         }
     }
 }

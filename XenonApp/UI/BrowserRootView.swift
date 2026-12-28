@@ -757,6 +757,7 @@ private struct BrowserPage: View {
                         }
                     }
                     .animation(motion, value: tab.snapshots.hasDrawn)
+                    .modifier(PageHistorySwipe(tab: tab, error: nil))
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }

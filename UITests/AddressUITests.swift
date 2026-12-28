@@ -52,13 +52,57 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
     }
 
+    private func swipeHistory(back: Bool) {
+        let window = app.windows.firstMatch
+        let direction: CGFloat = back ? 1 : -1
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: back ? 0 : 1, dy: 0.4))
+            .withOffset(CGVector(dx: direction, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: direction * window.frame.width * 0.6, dy: 0)))
+    }
+
     func testSwipingBackFromAFailedLinkShowsThePageAgain() throws {
         try followBrokenLink()
-        let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 1, dy: 0))
-        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: app.windows.firstMatch.frame.width * 0.6, dy: 0)))
+        swipeHistory(back: true)
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].disappears(), "The swipe must leave the error")
         XCTAssertTrue(app.webViews.links["Broken link"].appears())
+    }
+
+    /// Seed a real history entry without a link that can open WebKit's preview menu on a delayed tap.
+    private func openReaderHistory() throws {
+        let site = try LocalPageFixture(timeout: uiTimeout) { path in
+            guard path == "/" || path == "/next" else { return nil }
+            let title = path == "/" ? "First chapter" : "Second chapter"
+            return ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><title>\(title)</title>
+                <h1 style="margin-top:120px">\(title)</h1>
+                <button style="padding:20px;user-select:none" onclick="location.assign('/next')">Next chapter</button>
+                \(LocalPageFixture.readerArticle)
+                """.utf8))
+        }
+        origin = site
+        configure(["-xenon.pill.buttons": "tabs,handle,share", "-xenon.pill.bottom": "NO"])
+        launchOntoRestoredPage(try site.url(), title: "First chapter")
+        let next = app.webViews.buttons["Next chapter"]
+        XCTAssertTrue(next.appears())
+        next.waitForRest()
+        awaitFixtureResponse(for: "/next") { next.tap() }
+    }
+
+    func testReaderSwipesUseTheTabsBackAndForwardHistory() throws {
+        try openReaderHistory()
+        for back in [true, false] {
+            openPageMenu()
+            chooseMenuItem("Show Reader")
+            let appearance = app.buttons["Reader Appearance"].firstMatch
+            XCTAssertTrue(appearance.appears())
+            appearance.waitForRest()
+            swipeHistory(back: back)
+            let destination = back ? "First chapter" : "Second chapter"
+            guard app.webViews.staticTexts[destination].appears() else {
+                return XCTFail("Reader swipe did not reach \(destination)")
+            }
+            guard appearance.disappears() else { return XCTFail("Reader stayed open after navigating") }
+        }
     }
 
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {

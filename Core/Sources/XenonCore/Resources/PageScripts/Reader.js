@@ -1,15 +1,4 @@
 speaking => {
-  const shown = globalThis.__xenonReader;
-  if (shown) {
-    if (speaking) return shown.speech;
-    if (typeof automatic !== 'undefined' && automatic) return true;
-    document.body.replaceWith(shown.body);
-    document.adoptedStyleSheets = shown.adopted;
-    shown.disabled.forEach(sheet => sheet.disabled = false);
-    globalThis.__xenonReader = null;
-    scrollTo({left:shown.x,top:shown.y,behavior:'instant'});
-    return false;
-  }
   if (!document.body || typeof Readability !== 'function') return false;
   if (typeof automatic !== 'undefined' && automatic &&
       (location.href !== address || !isProbablyReaderable(document))) return false;
@@ -61,12 +50,14 @@ speaking => {
   const speech = [title, byline, text].filter(Boolean).join('\n');
   if (speaking) return speech;
 
-  const body = document.createElement('body');
-  const header = document.createElement('header');
+  // Use an inert document so creating images cannot start loads in the source page.
+  const output = document.implementation.createHTMLDocument('');
+  const body = output.body;
+  const header = output.createElement('header');
   body.append(header);
   function line(tag, text) {
     if (!text) return;
-    const node = document.createElement(tag);
+    const node = output.createElement(tag);
     node.textContent = text;
     header.append(node);
   }
@@ -89,7 +80,7 @@ speaking => {
     const tag = node.localName;
     let target = parent;
     if (allowed.has(tag)) {
-      target = document.createElement(tag);
+      target = output.createElement(tag);
       for (const name of structure[tag] || []) {
         if (node.hasAttribute(name)) target.setAttribute(name, node.getAttribute(name));
       }
@@ -97,11 +88,11 @@ speaking => {
         const attr = tag === 'a' ? 'href' : 'src';
         const url = webURL(node.getAttribute(attr));
         if (url) {
-          // Setting src can start a request immediately. Never import a policy
-          // that might disclose more than the document would on its own.
+          // Do not import a policy that could disclose more than the original.
           if (node.referrerPolicy) target.referrerPolicy = 'no-referrer';
           if (tag === 'a' && node.matches('[rel~="noreferrer" i]')) target.rel = 'noreferrer';
-          target.setAttribute(attr, url);
+          // Let Reader open without waiting for remote images.
+          target.setAttribute(tag === 'img' ? 'data-src' : attr, url);
         }
         if (tag === 'img') target.alt = node.getAttribute('alt') || '';
       }
@@ -111,36 +102,16 @@ speaking => {
   }
   append(content, body);
 
-  const x = scrollX, y = scrollY;
-  const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(`html{background:var(--paper);color:var(--ink);color-scheme:light dark}
+  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http:">
+    <style>html{background:var(--paper);color:var(--ink);color-scheme:light dark}
     body{font:var(--size)/1.65 var(--face);max-width:38em;margin:0 auto;padding:calc(32px + var(--top)) calc(20px + var(--right)) 140px calc(20px + var(--left));
       overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
     header{margin-bottom:2em}header small{font:600 .75em system-ui;letter-spacing:.09em}
     h1{font-size:1.85em;line-height:1.13;letter-spacing:-.025em;margin:.4em 0}
     header p{margin:0}header div{font:.8em/1.6 system-ui;opacity:.75}
     img,figure,table{max-width:100%;height:auto;margin-inline:0}
-    a{color:inherit;text-underline-offset:.15em}pre,table{display:block;overflow:auto}`);
-  const style = sheet.cssRules[0].style;
-  function apply({paper='Canvas',ink='CanvasText',size=19,face='ui-serif,Georgia,serif',family,left=0,right=0,topInset=0} = {}) {
-    const anchor = scrollY > 0 ? document.elementFromPoint(innerWidth / 2, innerHeight / 3) : null;
-    const top = anchor?.getBoundingClientRect().top;
-    style.setProperty('--left', left + 'px');
-    style.setProperty('--right', right + 'px');
-    style.setProperty('--top', topInset + 'px');
-    style.setProperty('--paper', paper);
-    style.setProperty('--ink', ink);
-    style.setProperty('--size', size + 'px');
-    // A device family is one literal name, even when it contains commas or quotes.
-    style.setProperty('--face', family ? `"${CSS.escape(family)}", ${face}` : face);
-    if (body.contains(anchor)) scrollBy({top:anchor.getBoundingClientRect().top - top,behavior:'instant'});
-  }
-  apply(typeof appearance === 'undefined' ? undefined : appearance);
-  globalThis.__xenonReader = {body:document.body, adopted:[...document.adoptedStyleSheets], disabled, x, y, apply, speech};
-  disabled.forEach(sheet => sheet.disabled = true);
-  document.adoptedStyleSheets = [sheet];
-  document.body.replaceWith(body);
-  scrollTo({top:0,left:0,behavior:'instant'});
-  return true;
+    a{color:inherit;text-underline-offset:.15em}pre,table{display:block;overflow:auto}</style>${body.outerHTML}`;
+  return {html, speech};
 }

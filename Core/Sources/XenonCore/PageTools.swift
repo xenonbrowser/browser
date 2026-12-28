@@ -14,9 +14,9 @@ public enum PageTools {
         }.joined(separator: "\n")
     }
 
-    /// The page and speech share one parse of a detached document. Keep the original body alive
-    /// so hiding Reader also restores forms, listeners and scroll position.
+    /// Extract passive HTML and its spoken text together. Apply appearance only in the separate Reader view.
     public static let reader = PageScripts.core.call("Reader", "false")
+    public static let readerAppearance = PageScripts.core.call("ReaderAppearance", "appearance")
     public static let articleText = PageScripts.core.call("Reader", "true")
 
     /// Answers the page's next texts to translate, each as a number to hand its translation back under and the
