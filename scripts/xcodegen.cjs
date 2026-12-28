@@ -69,6 +69,13 @@ if (require.main === module) {
       return block.replace(entries, [...new Set(paths)].join("\n"));
     });
     writeFileSync(project, contents);
+    // XcodeGen sorts argument keys. Keep each test default beside its value until
+    // the scheme is generated, then give UserDefaults two separate arguments.
+    const scheme = join(root, "Xenon.xcodeproj/xcshareddata/xcschemes/Xenon.xcscheme");
+    const xml = readFileSync(scheme, "utf8");
+    writeFileSync(scheme, xml.replace(
+      /(\n +<CommandLineArgument\s+argument = ")(-xenon\.filters\.\w+) (\d+)("\s+isEnabled = "YES">\s+<\/CommandLineArgument>)/g,
+      "$1$2$4$1$3$4"));
   } catch (error) {
     if (error.status == null) console.error(error.message);
     process.exit(error.status ?? 1);

@@ -52,8 +52,8 @@ schemes:
         - XenonTests
         - XenonUITests
       commandLineArguments:
-        "-xenon.filters.checked": true
-        "32503680000": true
+        "-xenon.filters.checked 32503680000": true
+        "-xenon.filters.linkRulesChecked 32503680000": true
 targets:
   Xenon:
     type: application
