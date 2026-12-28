@@ -538,6 +538,13 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertTrue(window.library.suggestedActivity(in: tab).searches.isEmpty)
         window.openHere(prompt)
         XCTAssertEqual(window.library.suggestedActivity(in: tab).searches, [query])
+
+        window.profile.defaults.set(true, forKey: "xenon.address.allowSignIn")
+        window.navigate("https://reader:synthetic@example.com/", in: tab)
+        let signIn = try XCTUnwrap(window.profilePrompt)
+        XCTAssertEqual(signIn.entry.url.absoluteString, "https://example.com/", "Another profile gets the address alone")
+        window.openHere(signIn)
+        XCTAssertEqual(tab.dialogs.addressSignIn?.credential.user, "reader")
         await profiles.remove(work)
     }
 

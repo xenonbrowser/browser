@@ -136,7 +136,7 @@ final class BrowserFlowHostedTests: HostedView {
 
     func testAddressSignInRequiresOptInAndConfirmationAtTheNamedServer() async throws {
         let url = try routerURL()
-        let input = url.absoluteString.replacingOccurrences(of: "://", with: "://reader:synth%65tic@")
+        let input = url.absoluteString.replacingOccurrences(of: "://", with: "://reader:synth%65tic@") + "?utm_source=x"
         let host = try await HostedBrowser(in: self)
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
         host.browser.navigate(input, in: tab)

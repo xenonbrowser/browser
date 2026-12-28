@@ -11,8 +11,8 @@ private func signInComponents(_ text: String) -> URLComponents? {
     guard text.contains("@") else { return nil }
     let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if let parts = URLComponents(string: input), parts.user != nil { return parts }
-    // Only infer an authority for a single address, never for prose like "contact: a@b".
-    guard !input.contains(where: \.isWhitespace),
+    // Only infer an authority for a single address, never for prose like "contact: a@b" or an email link.
+    guard !input.contains(where: \.isWhitespace), !input.lowercased().hasPrefix("mailto:"),
           let parts = URLComponents(string: "https://" + input), parts.password != nil else { return nil }
     return parts
 }
@@ -600,7 +600,6 @@ public struct BrowserAddressResolver: Sendable {
     /// Only the address field may opt in. Neither the destination nor its history needs the password.
     public static func signInAddress(_ input: String) -> (url: URL, user: String, password: String)? {
         guard let parts = signInComponents(input), !input.contains(where: \.isWhitespace),
-              !input.lowercased().hasPrefix("mailto:"),
               let user = parts.user, !user.isEmpty, let password = parts.password, !password.isEmpty,
               let address = parts.url, address.isWebAddress,
               var clean = URLComponents(appLink: address) else { return nil }
