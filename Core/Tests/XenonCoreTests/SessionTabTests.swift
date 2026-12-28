@@ -125,6 +125,45 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read([HistoryEntry].self, key: "browser.history.v1").map(\.url), [other])
     }
 
+    func testExportAndMarkupKeepTheWholePDFAtAnyZoom() async throws {
+        try await withScreenshotPage(html: """
+            <!doctype html><meta name="viewport" content="width=1200">
+            <body style="margin:0;position:relative;width:1200px;height:3600px">
+            <div style="position:absolute;bottom:0;right:0;width:40px;height:40px;background:red"></div>
+            """, ready: { abs($0.scrollView.contentSize.height - 3600 * $0.scrollView.zoomScale) <= 1 }) { _, tab, view, root in
+            let scroll = view.scrollView
+            let fit = scroll.zoomScale
+            XCTAssertLessThan(fit, 1)
+            for (zoom, markup) in [(fit, false), (fit, true), (1, false), (1.5, false)] {
+                if zoom != scroll.zoomScale { scroll.setZoomScale(zoom, animated: true) }
+                try await rendered("Page at \(zoom)×") {
+                    abs(scroll.zoomScale - zoom) < 0.001 && !scroll.isZooming && abs(scroll.contentSize.height - 3600 * zoom) <= 1
+                }
+                await tab.exportPDF(markup: markup)
+                try await waitForPageOutput(in: root)
+                let file = try XCTUnwrap(tab.presentedDocument?.file)
+                if markup {
+                    let preview = try XCTUnwrap(root.presentedViewController as? QLPreviewController)
+                    XCTAssertEqual(preview.currentPreviewItem?.previewItemURL, file)
+                } else {
+                    XCTAssertTrue(root.presentedViewController is UIDocumentPickerViewController)
+                }
+                let pdf = try XCTUnwrap(CGPDFDocument(file as CFURL))
+                let page = try XCTUnwrap(pdf.page(at: 1))
+                let box = page.getBoxRect(.mediaBox)
+                XCTAssertEqual(box.width, 1200, accuracy: 1, "Zoom \(zoom)")
+                XCTAssertEqual(box.height, 3600, accuracy: 1, "Zoom \(zoom)")
+                let corner = try pixels {
+                    $0.translateBy(x: 20 - box.maxX, y: -box.minY - 20)
+                    $0.drawPDFPage(page)
+                }[0]
+                XCTAssertTrue(corner.red > 200 && corner.green < 50 && corner.blue < 50, "Missing bottom right at \(zoom)×")
+                tab.dismissPageOutput()
+                try await rendered("Page output dismissed") { root.presentedViewController == nil }
+            }
+        }
+    }
+
     func testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab() async throws {
         try await withScreenshotPage { browser, tab, view, root in
             let offset = view.scrollView.contentOffset
