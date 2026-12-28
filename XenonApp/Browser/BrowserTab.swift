@@ -925,25 +925,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
         }
+        if case let .page(_, target?) = request, !committed, !submittingForm {
+            guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !holdsCallback else { return }
+            // Let Back or Forward select its history item before deciding whether that page can reload.
+            if historyDestination == target {
+                historyReload = request
+                return
+            }
+            if target != displayedPage {
+                // Restart the pending GET directly. WebKit's reload still targets the previous document,
+                // which may itself be a POST response.
+                return queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
+                                 picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+            }
+        }
         guard !loadedFromForm, !submittingForm else {
             deferredSettingsNotice = UUID()
             return
         }
-        guard case .page = request, !committed, let target = url, let currentNavigation else {
-            return performReload(countsAsVisit: countsAsVisit)
-        }
-        guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !holdsCallback else { return }
-        // A fresh load would replace Back or Forward. Let WebKit select its history
-        // item first, then reload only if that navigation committed at the same URL.
-        if historyDestination == target {
-            historyReload = .page(navigation: currentNavigation, url: target)
-        } else if target != displayedPage {
-            // Before commit WebKit's reload still targets the previous page.
-            queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
-                      picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
-        } else {
-            performReload(countsAsVisit: countsAsVisit)
-        }
+        performReload(countsAsVisit: countsAsVisit)
     }
 
     /// Appearance belongs to the document on screen. A reload belongs to the navigation in progress.
