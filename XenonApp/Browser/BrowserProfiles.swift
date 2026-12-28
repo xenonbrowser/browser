@@ -85,6 +85,7 @@ final class BrowserProfiles: ObservableObject {
     enum Cleanup { case erasing, failed }
     var cleanup: Cleanup? { catalog.removing.isEmpty ? nil : erasing == nil ? .failed : .erasing }
     @Published private var erasing: Task<Bool, Never>?
+    private var retryRequested = false
     // Disposed sessions stay routable so late background events still complete.
     private var retiring: [UUID: DownloadStore] = [:]
     #if XENON_FEATURE_SYNC
@@ -280,7 +281,9 @@ final class BrowserProfiles: ObservableObject {
     // Editing an inactive profile should not launch its web or download stores.
     private func preferences(for id: UUID?) -> UserDefaults {
         guard let id else { return original.defaults }
-        return loaded[id]?.defaults ?? UserDefaults(suiteName: suite(id))!
+        if let defaults = loaded[id]?.defaults ?? UserDefaults(suiteName: suite(id)) { return defaults }
+        assertionFailure("Could not open profile preferences")
+        return UnavailablePreferences()
     }
 
     func theme(for id: UUID?) -> XenonTheme.Collection {
@@ -478,13 +481,20 @@ final class BrowserProfiles: ObservableObject {
     /// flight, and erasing an already clean store succeeds again.
     @discardableResult
     func retryRemovals() -> Task<Bool, Never> {
-        if let erasing { return erasing }
+        if let erasing {
+            retryRequested = true
+            return erasing
+        }
         let task = Task {
-            var attempted: Set<UUID> = []
-            while let id = catalog.removing.subtracting(attempted).first {
-                attempted.insert(id)
-                await finishRemoval(id)
-            }
+            repeat {
+                var attempted: Set<UUID> = []
+                while let id = catalog.removing.subtracting(attempted).first {
+                    attempted.insert(id)
+                    await finishRemoval(id)
+                }
+                guard retryRequested else { break }
+                retryRequested = false
+            } while !catalog.removing.isEmpty
             erasing = nil
             return catalog.removing.isEmpty
         }
@@ -531,6 +541,30 @@ final class BrowserProfiles: ObservableObject {
         let released = (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil
         return cleared && deleted && released
     }
+}
+
+/// A plain UserDefaults() would read and write the installation's private data.
+/// Refuse reads and writes for this profile until its suite can be opened again.
+private final class UnavailablePreferences: UserDefaults, @unchecked Sendable {
+    override func object(forKey key: String) -> Any? { nil }
+    override func data(forKey key: String) -> Data? { nil }
+    override func string(forKey key: String) -> String? { nil }
+    override func stringArray(forKey key: String) -> [String]? { nil }
+    override func array(forKey key: String) -> [Any]? { nil }
+    override func dictionary(forKey key: String) -> [String: Any]? { nil }
+    override func url(forKey key: String) -> URL? { nil }
+    override func bool(forKey key: String) -> Bool { false }
+    override func integer(forKey key: String) -> Int { 0 }
+    override func float(forKey key: String) -> Float { 0 }
+    override func double(forKey key: String) -> Double { 0 }
+    override func dictionaryRepresentation() -> [String: Any] { [:] }
+    override func set(_ value: Any?, forKey key: String) {}
+    override func set(_ value: URL?, forKey key: String) {}
+    override func set(_ value: Bool, forKey key: String) {}
+    override func set(_ value: Int, forKey key: String) {}
+    override func set(_ value: Float, forKey key: String) {}
+    override func set(_ value: Double, forKey key: String) {}
+    override func removeObject(forKey key: String) {}
 }
 
 /// Focus stores only a stable identifier and a display name. Never donate pictures,
