@@ -10,16 +10,21 @@ const kinds = {
 const installKey = "xenon.installId";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
+// A page can still retry a report when the browser denies session storage.
+let fallbackId;
 function installId(storage, randomUUID) {
   try {
-    const saved = storage?.getItem(installKey);
-    if (saved && uuidPattern.test(saved)) return saved;
-    const id = randomUUID();
-    storage?.setItem(installKey, id);
-    return id;
+    if (storage) {
+      const saved = storage.getItem(installKey);
+      if (saved && uuidPattern.test(saved)) return saved;
+      const id = randomUUID();
+      storage.setItem(installKey, id);
+      return id;
+    }
   } catch {
-    return randomUUID();
+    // Storage can be readable but refuse writes.
   }
+  return fallbackId ??= randomUUID();
 }
 
 export function formatBody(fields) {
@@ -113,6 +118,11 @@ export function message(outcome) {
 
 const form = globalThis.document?.querySelector("form[data-intake]");
 if (form) {
+  try {
+    globalThis.localStorage.removeItem(installKey);
+  } catch {
+    // Older versions saved an ID here. Never read or migrate it.
+  }
   const status = form.querySelector(".report-status");
   const button = form.querySelector("button[type=submit]");
   const optOut = form.querySelector(".report-opt-out");
@@ -146,7 +156,7 @@ if (form) {
     status.textContent = "Sending...";
     let storage;
     try {
-      storage = globalThis.localStorage;
+      storage = globalThis.sessionStorage;
     } catch {
       storage = undefined;
     }

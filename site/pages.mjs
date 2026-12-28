@@ -216,11 +216,10 @@ export function normalizeIntakeOrigin(value) {
  */
 export function requireIntakeAllowed(origin) {
   const { headers } = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8"));
-  const [, sources] = JSON.stringify(headers).match(/connect-src ([^;"]*)/u) ?? [];
-  // A source is an exact origin or https://*.<domain>, the two forms this site uses.
-  const allowed = sources?.split(" ").some((source) => source === origin
-    || (source.startsWith("https://*.") && origin.endsWith(source.slice("https://*".length))));
-  if (!allowed) throw new Error(`XENON_INTAKE_ORIGIN ${origin} is not in the connect-src of site/vercel.json`);
+  const support = headers.find(({ source }) => source === "/support");
+  const policy = support?.headers.find(({ key }) => key === "Content-Security-Policy")?.value;
+  const sources = policy?.match(/(?:^|;\s*)connect-src\s+([^;]+)/u)?.[1].trim();
+  if (sources !== origin) throw new Error(`XENON_INTAKE_ORIGIN ${origin} must match /support connect-src in site/vercel.json`);
 }
 
 export function renderLayout(contributions = false, launched = false) {

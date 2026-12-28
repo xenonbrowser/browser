@@ -10,6 +10,13 @@ const events = new Map([
 
 // Apple's notifications are a few hundred bytes. Anyone can post here, so the limit holds before the signature check.
 const BODY_LIMIT = 64 * 1024;
+const FRESHNESS_MS = 5 * 60 * 1000;
+
+function reply(status) {
+  const headers = { "Cache-Control": "no-store" };
+  if (status === 405) headers.Allow = "POST";
+  return new Response(null, { status, headers });
+}
 
 /** The request's body, or null once it passes BODY_LIMIT, whether or not the sender declared its length. */
 async function readBody(request) {
@@ -26,38 +33,44 @@ async function readBody(request) {
 
 export default {
   async fetch(request) {
-    if (process.env.XENON_PUBLIC_FEED) return new Response(null, { status: 410 });
-    if (request.method !== "POST") return new Response(null, { status: 405 });
+    if (process.env.XENON_PUBLIC_FEED) return reply(410);
+    if (request.method !== "POST") return reply(405);
     const secret = process.env.APPLE_WEBHOOK_SECRET;
     const signature = request.headers.get("x-apple-signature")?.match(/^hmacsha256=([a-fA-F0-9]{64})$/u);
-    if (!secret || !signature) return new Response(null, { status: 401 });
+    if (!secret || !signature) return reply(401);
     const bytes = await readBody(request);
-    if (!bytes) return new Response(null, { status: 413 });
+    if (!bytes) return reply(413);
     const digest = createHmac("sha256", secret).update(bytes).digest();
-    if (!timingSafeEqual(digest, Buffer.from(signature[1], "hex"))) return new Response(null, { status: 401 });
+    if (!timingSafeEqual(digest, Buffer.from(signature[1], "hex"))) return reply(401);
     let data;
     try {
       data = JSON.parse(bytes).data;
     } catch {
-      return new Response(null, { status: 400 });
+      return reply(400);
     }
     const instance = data?.relationships?.instance?.data;
     if (!instance?.id || !events.has(data?.type) || events.get(data.type) !== instance.type) {
-      return new Response(null, { status: 204 });
+      return reply(204);
     }
+    // Both distribution event types carry the state change time in the signed attributes.
+    const timestamp = data.attributes?.timestamp;
+    const time = typeof timestamp === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(timestamp)
+      ? Date.parse(timestamp) : NaN;
+    if (!Number.isFinite(time) || Math.abs(Date.now() - time) > FRESHNESS_MS) return reply(400);
     const token = process.env.CHANGELOG_DISPATCH_TOKEN;
-    if (!token) return new Response(null, { status: 503 });
+    if (!token) return reply(503);
     const response = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/distribution.yml/dispatches`, {
       method: "POST",
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "xenonbrowser-site-webhook",
       },
       body: JSON.stringify({ ref: "main", inputs: { dry_run: false } }),
       signal: AbortSignal.timeout(10_000),
     }).catch(() => null); // No answer in time, or no connection.
-    return new Response(null, { status: response?.ok ? 202 : 502 });
+    return reply(response?.ok ? 202 : 502);
   },
 };

@@ -117,7 +117,6 @@ test("before the Xenon Sync launch the site keeps its shipping disclosures and n
     assert.doesNotMatch(read(page), /\bSync\b/u, page);
   }
   const privacy = read("privacy.html");
-  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.match(privacy, /Xenon Browser has no account/u);
   assert.doesNotMatch(privacy, /id="sync"/u);
 });
@@ -148,8 +147,6 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   assert.match(main(sync), /Those sites see your IP address/u);
   assert.match(main(sync), /sign in and use it to connect one/u);
   assert.match(main(privacy), /Your IP address, if you check for dead links/u);
-  // Both variants include the latest feedback disclosures.
-  assert.match(privacy, /<time datetime="2026-12-24">Updated 24 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /That you signed in and when/u, /The service can read<\/h3>\s*<ul>\s*<li>Your account name and picture/u,
     /last connected and last sent a change/u, /up to 12 hours/u, /email code, 15 minutes/u, /Convex/u, /Resend/u, /rounded down to tens/u,
@@ -261,6 +258,28 @@ after(async () => {
   await sharedBrowser?.close();
 });
 
+const intakeOrigin = "https://cheerful-zebra-124.convex.site";
+const headerRules = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
+
+function headersFor(pathname) {
+  return Object.fromEntries(headerRules
+    .filter(({ source }) => source === "/(.*)" || source === pathname)
+    .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])));
+}
+
+test("site headers isolate pages and permit only support to contact the intake", () => {
+  const global = headersFor("/");
+  const csp = global["Content-Security-Policy"];
+  assert.match(csp, /(?:^|; )connect-src 'none';/u);
+  assert.equal(global["Strict-Transport-Security"], "max-age=63072000; includeSubDomains");
+  assert.equal(global["X-Frame-Options"], "DENY");
+  assert.equal(global["Cross-Origin-Opener-Policy"], "same-origin");
+  assert.equal(global["Cross-Origin-Resource-Policy"], "same-origin");
+  assert.deepEqual(headersFor("/support"), {
+    ...global, "Content-Security-Policy": csp.replace("connect-src 'none'", `connect-src ${intakeOrigin}`),
+  });
+});
+
 // Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
 // another site go to `external`, and fail without one. `requests` collects the paths asked of this site, and `init`
 // runs before the page's own scripts.
@@ -268,15 +287,13 @@ async function openPage(t, root, path, { external, init, requests = [], ...optio
   const context = await sharedBrowser.browser.newContext(options);
   t.after(() => context.close());
   if (init) await context.addInitScript(init);
-  const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
-  const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
   await context.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== "https://site.test") return external ? external(route) : route.abort();
     requests.push(pathname);
     const file = [pathname, `${pathname}.html`, `${pathname}index.html`].map((name) => join(root, name))
       .find((name) => existsSync(name) && statSync(name).isFile());
-    return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
+    return file ? route.fulfill({ path: file, headers: headersFor(pathname) }) : route.fulfill({ status: 404 });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -545,14 +562,20 @@ test("screen readers get the Element 54 facts as one named choice and only the f
   const facts = page.getByRole("group", { name: "Element 54 facts" });
   const names = await facts.getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.getAttribute("aria-label")));
   assert.deepEqual(names, ["Xenon emblem idle", ...Array.from({ length: 10 }, (_, index) => `Xenon fact ${index + 1} of 10`)]);
-  assert.equal(await facts.getByRole("paragraph").count(), 0, "No fact is read before one is chosen");
+  // Visibility changes at the end of the fade, including when the initial styles take effect.
+  async function readableFacts() {
+    await page.waitForFunction(() => {
+      const items = document.querySelectorAll(".xe-fact-item");
+      return items.length > 0 && [...items].every(item => !item.getAnimations().length);
+    });
+    return facts.getByRole("paragraph").allTextContents();
+  }
+  assert.equal((await readableFacts()).length, 0, "No fact is read before one is chosen");
   for (const [number, text] of [[3, /IMAX projectors/u], [10, /neutron stars/u]]) {
     await facts.getByRole("radio", { name: `Xenon fact ${number} of 10`, exact: true }).focus();
     await page.keyboard.press("Space");
     await facts.getByRole("paragraph").filter({ hasText: text }).waitFor();
-    // The previous fact leaves once it has faded.
-    await page.waitForFunction(() => [...document.querySelectorAll(".xe-fact-item")].every((item) => !item.getAnimations().length));
-    assert.match((await facts.getByRole("paragraph").allTextContents()).join("|"), new RegExp(`^[^|]*${text.source}[^|]*$`, "u"));
+    assert.match((await readableFacts()).join("|"), new RegExp(`^[^|]*${text.source}[^|]*$`, "u"));
   }
 });
 
@@ -711,14 +734,32 @@ test("a late screen from the previous theme does not replace the iPhone Duo view
   assert.ok(await duoPicture(page) === light, "The light screens stay");
 });
 
+// The hero and lazy fallback share the viewer's URLs. Observe the actual script-created
+// images even when the browser has already fetched either file for the HTML.
+function trackViewerScreens() {
+  const images = [];
+  window.Image = new Proxy(Image, {
+    construct(target, args) {
+      const image = new target(...args);
+      images.push(image);
+      return image;
+    },
+  });
+  window.viewerScreens = async () => {
+    const screens = images.filter(image => image.src.startsWith(location.origin + "/shots/duo-"));
+    await Promise.all(screens.map(image => image.decode()));
+    return screens.map(image => new URL(image.src).pathname).sort();
+  };
+}
+
 test("the iPhone Duo viewer fetches its screens only as it comes near", async (t) => {
-  const requests = [];
-  const page = await openPage(t, output, "/", { requests, colorScheme: "light" });
-  // The hero shows the cover screen too, so only the inner one tells the viewer's requests apart.
-  assert.deepEqual(requests.filter((path) => path.startsWith("/shots/duo-split-")), []);
-  const asked = page.waitForRequest("**/shots/duo-split-*.webp");
-  await page.locator(".duo-stage").scrollIntoViewIfNeeded();
-  assert.equal((await asked).url(), "https://site.test/shots/duo-split-light.webp");
+  const page = await openPage(t, output, "/", { init: trackViewerScreens, colorScheme: "light" });
+  await observersReport(page, ".duo-stage");
+  assert.deepEqual(await page.evaluate(() => window.viewerScreens()), []);
+  await scrollInto(page, ".duo-stage");
+  assert.deepEqual(await page.evaluate(() => window.viewerScreens()), [
+    "/shots/duo-page-light.webp", "/shots/duo-split-light.webp",
+  ]);
 });
 
 // Runs the error page game one frame at a time with fixed randomness, and records what its last frame drew.
@@ -1247,13 +1288,13 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
   // Browsers drop a report to an origin the deployed policy leaves out, so such a build must never ship.
-  for (const origin of ["https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
+  for (const origin of ["https://other.convex.site", "https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
     assert.throws(() => build(dir, { env: { XENON_INTAKE_ORIGIN: origin } }), /connect-src/u, origin);
   }
-  build(dir, { env: { XENON_INTAKE_ORIGIN: "https://demo-intake.convex.site" } });
+  build(dir, { env: { XENON_INTAKE_ORIGIN: intakeOrigin } });
 
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
-  assert.match(supportHtml, /data-intake="https:\/\/demo-intake\.convex\.site"/u);
+  assert.ok(supportHtml.includes(`data-intake="${intakeOrigin}"`));
   assert.match(supportHtml, /<script type="module" src="\/support\.js"><\/script>/u);
   assert.match(supportHtml, /https:\/\/github\.com\/xenonbrowser\/browser\/issues/u);
 
@@ -1274,7 +1315,10 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(supportHtml, /<details class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
   assert.doesNotMatch(supportHtml + privacyHtml, /@xenonbrowser\.com|mailto:/iu);
   assert.match(privacyHtml, /href="\/support#report-sharing"/u);
-  assert.match(privacyHtml, /local storage/u);
+  for (const policy of [privacyHtml, launchPage("privacy.html")]) {
+    assert.match(policy, /session storage/u);
+    assert.match(policy, /<time datetime="2026-12-28">Updated 28 December 2026<\/time>/u);
+  }
   assert.match(privacyHtml, /request deletion/iu);
 });
 
@@ -1370,7 +1414,7 @@ function buildSupport(t, intakeOrigin) {
 }
 
 test("without JavaScript the support page gives the email address and GitHub Issues instead of a form that can't send", async (t) => {
-  const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", { javaScriptEnabled: false });
+  const page = await openPage(t, buildSupport(t, intakeOrigin), "/support", { javaScriptEnabled: false });
   // Playwright's text locators skip everything inside <noscript>.
   const notice = page.locator("noscript p");
   assert.ok(await notice.isVisible());
@@ -1396,23 +1440,41 @@ test("without an intake origin the support form is closed from the start and say
   assert.ok(await title.isDisabled(), "Closing the opt-out must not open the form");
 });
 
-for (const [how, submit] of [
-  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click()],
-  ["requestSubmit()", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit())],
+for (const [how, submit, blocked] of [
+  ["the Send button", (page) => page.getByRole("button", { name: "Send report" }).click(), false],
+  ["requestSubmit() with storage blocked", (page) => page.evaluate(() => document.querySelector(".report-form").requestSubmit()), true],
 ]) {
-  test(`a report sent with ${how} reaches the intake`, async (t) => {
-    const titles = [];
-    const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", {
+  test(`a report sent with ${how} keeps its ID for retries in this tab only`, async (t) => {
+    const reports = [];
+    const legacyId = "11111111-1111-4111-8111-111111111111";
+    const page = await openPage(t, buildSupport(t, intakeOrigin), "/support", {
+      init: blocked ? () => {
+        for (const key of ["localStorage", "sessionStorage"]) {
+          Object.defineProperty(window, key, { get() { throw new DOMException("Blocked"); } });
+        }
+      } : `localStorage.setItem("xenon.installId", "${legacyId}")`,
       external: (route) => {
-        titles.push(route.request().postDataJSON().title);
-        return route.fulfill({ status: 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
+        if (route.request().url() !== `${intakeOrigin}/v1/apps/xenon/feedback`) return route.abort();
+        reports.push(route.request().postDataJSON());
+        return route.fulfill({ status: reports.length === 1 ? 503 : 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
       },
     });
     await page.getByLabel("Title").fill("Video blank");
     await page.getByLabel("Details").fill("Player stays black.");
     await submit(page);
+    await page.getByText(/Reports are unavailable/u).waitFor();
+    await submit(page);
     await page.getByText("Report sent. Reference abcdef12.").waitFor();
-    assert.deepEqual(titles, ["Video blank"]);
+    assert.deepEqual(reports.map(report => report.title), ["Video blank", "Video blank"]);
+    const [first, retry] = reports;
+    assert.match(first.installId, /^[0-9a-f-]{36}$/u);
+    assert.notEqual(first.installId, legacyId);
+    assert.equal(retry.installId, first.installId);
+    assert.notEqual(retry.requestId, first.requestId);
+    if (!blocked) {
+      assert.equal(await page.evaluate(() => localStorage.getItem("xenon.installId")), null);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("xenon.installId")), first.installId);
+    }
   });
 }
 
@@ -1420,8 +1482,9 @@ for (const [how, submit] of [
 async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
   const { createHmac } = await import("node:crypto");
   const { default: webhook } = await import("./api/apple.mjs");
+  t.mock.method(Date, "now", () => eventTime);
   const env = process.env;
-  process.env = { ...env, APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
+  process.env = { ...env, XENON_PUBLIC_FEED: "", APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
   t.after(() => { process.env = env; });
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -1434,11 +1497,33 @@ async function appleWebhook(t, github = () => new Response(null, { status: 204 }
       method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
     }));
   };
-  return { calls, deliver };
+  return { calls, deliver, webhook };
 }
-const appleEvent = (type, instance) =>
-  JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
+const eventTime = Date.parse("2026-12-01T12:00:00.000Z");
+const appleEvent = (type, instance, timestamp = new Date(eventTime).toISOString()) =>
+  JSON.stringify({ data: { type, attributes: { timestamp }, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
 const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
+
+test("signed Apple events outside the five-minute window never dispatch", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  const at = offset => new Date(eventTime + offset).toISOString();
+  for (const timestamp of [at(-300_001), at(300_001), null, "invalid", [at(0)]]) {
+    const response = await deliver(appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions", timestamp));
+    assert.equal(response.status, 400, String(timestamp));
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await deliver(appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails", at(-300_000)))).status, 202);
+});
+
+test("Apple webhook responses forbid caching and advertise POST on method errors", async t => {
+  const { deliver, webhook } = await appleWebhook(t);
+  const methodError = await webhook.fetch(new Request("https://example.com/api/apple"));
+  assert.equal(methodError.status, 405);
+  assert.equal(methodError.headers.get("Allow"), "POST");
+  for (const response of [methodError, await deliver(STORE_EVENT), await deliver("{")]) {
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
+});
 
 test("only authentic Apple distribution notifications request reconciliation on main", async t => {
   const { calls, deliver } = await appleWebhook(t);
@@ -1453,6 +1538,7 @@ test("only authentic Apple distribution notifications request reconciliation on 
     assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
     // GitHub refuses a request without a User-Agent.
     assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
+    assert.equal(headers["X-GitHub-Api-Version"], "2022-11-28");
     assert.equal(headers.Accept, "application/vnd.github+json");
   }
 });
