@@ -30,11 +30,11 @@ class ActionController: UIViewController {
         dismissed = true
         if let file = pending {
             pending = nil
-            discard(file)
+            Self.discard(file)
         }
     }
 
-    private func discard(_ file: URL) {
+    private static func discard(_ file: URL) {
         Task.detached { try? FileManager.default.removeItem(at: file) }
     }
 
@@ -74,7 +74,7 @@ class ActionController: UIViewController {
                 try BrowserEntry.submit(url, action: action, in: incoming())
             }.value
             guard !dismissed, !isBeingDismissed else {
-                discard(file)
+                Self.discard(file)
                 return
             }
             if action == .open {
@@ -94,12 +94,21 @@ class ActionController: UIViewController {
         guard !dismissed, let file = pending, let scene = view.window?.windowScene, let context = extensionContext else { return }
         pending = nil
         let request = BrowserEntry.link("open/" + file.deletingPathExtension().lastPathComponent)
-        scene.open(request, options: nil) { [weak self] opened in
+        scene.open(request, options: nil, completionHandler: handoff(file, context: context))
+    }
+
+    func handoff(_ file: URL, context: NSExtensionContext) -> @MainActor @Sendable (Bool) -> Void {
+        { [weak self] opened in
             if opened {
                 context.completeRequest(returningItems: nil)
             } else {
-                self?.discard(file)
-                self?.fail(URLError(.unsupportedURL), opening: true)
+                Self.discard(file)
+                let error = URLError(.unsupportedURL)
+                guard let self, !self.dismissed, self.extensionContext === context else {
+                    context.cancelRequest(withError: error)
+                    return
+                }
+                self.fail(error, opening: true)
             }
         }
     }

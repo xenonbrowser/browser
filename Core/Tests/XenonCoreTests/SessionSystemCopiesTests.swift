@@ -87,6 +87,26 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         XCTAssertNil(sheet.shared.refusal, "The share sheet stays until the message is read")
     }
 
+    func testFailedHandoffAfterDismissalCancelsAndDiscardsTheReceipt() async throws {
+        let page = try XCTUnwrap(URL(string: "https://share.example/page"))
+        var sheet: ShareAction? = try ShareAction(.open, sharing: [])
+        weak var controller = sheet
+        let folder = try XCTUnwrap(sheet).incoming()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = try BrowserEntry.submit(page, action: .open, in: folder)
+        let context = try XCTUnwrap(sheet?.shared)
+        let completion = try XCTUnwrap(sheet).handoff(file, context: context)
+        sheet = nil
+        XCTAssertNil(controller)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        completion(false)
+        let error = try XCTUnwrap(context.refusal as? URLError)
+        XCTAssertEqual(error.code, .unsupportedURL)
+        try await rendered("Failed handoff removed the staged receipt") {
+            !FileManager.default.fileExists(atPath: file.path)
+        }
+    }
+
     func testClosingTheShareSheetDiscardsAReceiptXenonNeverOpened() async throws {
         // With no window of its own yet, the action keeps its receipt until it can hand it to Xenon.
         let page = try XCTUnwrap(URL(string: "https://share.example/page"))
