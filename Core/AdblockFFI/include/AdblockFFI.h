@@ -18,8 +18,12 @@ typedef struct {
     // The sources whose exceptions the lists apply, which can be other sources than the owners.
     const size_t *exception_sources;
     size_t exception_source_count;
-    // Filters left out. Exceptions are not counted.
+    // Filters left out, including exceptions over the limit. On batch failure, all input lines.
     size_t skipped;
+    // Discard any previous groups. This empty group reports all sources and their skipped lines.
+    bool failed;
+    // This owner's exceptions exceeded the shared budget. Do not install partial protection.
+    bool exceptions_truncated;
 } XenonRuleLists;
 
 // Calls receive once per group before it returns, or never when a source is not UTF-8. What receive

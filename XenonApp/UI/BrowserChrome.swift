@@ -880,6 +880,7 @@ struct BrowserChrome: View {
 
     /// Every action the toolbar and the page menu share runs here.
     private func perform(_ button: ToolbarButton) {
+        if !undoes(button), button != .newPrivateTab { browser.count(.action(button.rawValue), in: tab) }
         switch button {
         case .search: browser.tabManager.perform(.focusAddress, in: tab)
         case .bookmarks: showSheet(.bookmarks, tab)
@@ -911,6 +912,18 @@ struct BrowserChrome: View {
             browser.profile.acknowledgeFeedbackTip()
             showSheet(.feedback, tab)
         case .backForward, .handle, .share, .tabs, .pageMenu, .profiles, .pageZoom: break
+        }
+    }
+
+    /// Whether the button would now turn something off or take it back.
+    private func undoes(_ button: ToolbarButton) -> Bool {
+        switch button {
+        case .reader: tab.reader.isReader
+        case .translate: tab.translator.translation.request != nil
+        case .darkPage: tab.isDarkPage
+        case .addBookmark: tab.url.map(browser.library.isBookmarked) == true
+        case .addReadingList: tab.url.map(browser.library.isInReadingList) == true
+        default: false
         }
     }
 

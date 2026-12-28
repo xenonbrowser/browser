@@ -295,6 +295,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        _ = tab.standIn
         let coordinator = BrowserWebView.Coordinator(tab: tab)
         let scroll = FlungScroll(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         scroll.contentSize = CGSize(width: 400, height: 20_000)
@@ -314,6 +315,8 @@ final class SessionViewportTests: BrowserSessionTestCase {
         scroll.contentOffset.y = 800
         coordinator.scrollViewDidScroll(scroll)
         XCTAssertEqual(tab.controls, .tucked, "The next drag down hides the toolbars")
+        coordinator.scrollViewDidEndDragging(scroll, willDecelerate: false)
+        XCTAssertEqual(tab.standIn.tallies[.pointsScrolled], 800, "Both drags and the coast count")
     }
 
     func testAPageThatGoesSomewhereElseBringsHiddenToolbarsBack() async throws {

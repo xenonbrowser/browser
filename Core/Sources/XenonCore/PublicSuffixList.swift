@@ -27,6 +27,24 @@ public final class PublicSuffixList: Sendable {
         return candidates.last.flatMap { rules.contains(String($0)) ? $0 : nil }
     }
 
+    /// Compare the label immediately above the public suffix as well as the suffix itself.
+    /// IP addresses, unknown suffixes and lookups before preload finishes require an exact host.
+    public static func sameSite(_ first: URL, _ second: URL) -> Bool {
+        func host(_ url: URL) -> String? {
+            DomainName.normalize(URLComponents(url: url, resolvingAgainstBaseURL: true)?.host,
+                                 stripWWW: false, maxLength: DomainName.maxLength)
+        }
+        guard let a = host(first), let b = host(second) else { return false }
+        if a == b { return true }
+        guard let list = bundled.current else { return false }
+        func domain(_ host: String) -> Substring? {
+            guard let suffix = list.suffix(of: host), suffix != host else { return nil }
+            return DomainName.suffixes(of: host).last { $0.count > suffix.count }
+        }
+        guard let site = domain(a) else { return false }
+        return site == domain(b)
+    }
+
     /// The shared task starts once at launch. A resolver created during the read
     /// sees the result on its next lookup without ever waiting for the task.
     static let bundled = Source()

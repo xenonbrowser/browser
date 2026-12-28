@@ -8,6 +8,25 @@ struct FilterListTests {
         try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: [String: AnyHashable]]])
     }
 
+    @Test func aFailedConversionReportsAllSourcesAndKeepsNoPartialRules() {
+        let comment = "!" + String(repeating: "x", count: 8 * 1024 * 1024 - 1)
+        let sources = Array(repeating: comment, count: 8) + ["||ads.example^\n##.ad"]
+        let made = FilterListConverter.ruleLists(from: sources)
+        #expect(made == [.init(owners: Array(sources.indices), lists: [], skipped: 10)])
+    }
+
+    @Test func aLateFailureReplacesPreviouslyReceivedGroups() throws {
+        var groups = FilterListConverter.ruleLists(from: ["||ads.example^"])
+        try #require(groups.first?.lists.isEmpty == false)
+        let owners = [0, 1]
+        owners.withUnsafeBufferPointer { buffer in
+            FilterListConverter.receive(.init(owners: buffer.baseAddress, owner_count: buffer.count,
+                                              lists: nil, list_count: 0, exception_sources: nil, exception_source_count: 0,
+                                              skipped: 3, failed: true, exceptions_truncated: false), into: &groups)
+        }
+        #expect(groups == [.init(owners: owners, lists: [], skipped: 3)])
+    }
+
     @Test func aFilterListBecomesTheRulesWebKitHasAndCountsTheFiltersItHasNot() throws {
         let made = FilterListConverter.ruleLists(from: #"""
         [Adblock Plus 2.0]

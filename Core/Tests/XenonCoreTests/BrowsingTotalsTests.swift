@@ -1,0 +1,117 @@
+import Foundation
+import Testing
+@testable import XenonCore
+
+@Suite("Browsing totals")
+struct BrowsingTotalsTests {
+    private let storage = TestStorage()
+    private let zone = TimeZone(identifier: "America/New_York")!
+    private var directory: URL { storage.directory }
+
+    private func moment(_ text: String) throws -> Date { try Date(text, strategy: .iso8601) }
+
+    private func files() -> [URL] {
+        let all = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL]
+        return (all ?? []).filter { $0.pathExtension == "json" }.sorted { $0.path < $1.path }
+    }
+
+    private func days() throws -> [String: BrowsingTotals.Day] {
+        try files().reduce(into: [:]) { days, file in
+            days.merge(try JSONDecoder().decode([String: BrowsingTotals.Day].self, from: Data(contentsOf: file))) { $1 }
+        }
+    }
+
+    @Test func eachDayKeepsItsOwnCountsAcrossLaunches() async throws {
+        // Late evening in New York is already the next month in UTC.
+        let evening = try moment("2027-02-01T03:30:00Z"), morning = try moment("2027-02-01T14:00:00Z")
+        var totals = BrowsingTotals(directory: directory)
+        totals.add(.page(host: "example.com"), at: evening, in: zone)
+        totals.add(.tab(open: 7), at: evening, in: zone)
+        totals.add(.time(seconds: 10), at: evening, in: zone)
+        await totals.finish()
+
+        totals = BrowsingTotals(directory: directory)
+        for event: BrowsingTotals.Event in [.page(host: "example.com"), .page(host: "other.example"), .tab(open: 3), .time(seconds: 10),
+                                            .search(engine: "Kagi"), .action("reader"), .bang("w"), .version("2.0.0"), .version("2.0.0"),
+                                            .pageFailed(.offline), .tally(.downloads),
+                                            .tally(.pointsScrolled, 900)] {
+            totals.add(event, at: evening, in: zone)
+        }
+        totals.add(.page(host: "example.com"), at: morning, in: zone)
+        await totals.finish()
+
+        let days = try days()
+        #expect(files().map(\.lastPathComponent) == ["2027-01.json", "2027-02.json"])
+        #expect(days["2027-01-31"]?.counts == ["pages": 3, "tabs": 2, "mostTabs": 7, "seconds.22": 20, "search.Kagi": 1,
+                                               "action.reader": 1, "bang.w": 1, "version.2.0.0": 1, "failed.offline": 1, "downloads": 1,
+                                               "pointsScrolled": 900])
+        #expect(days["2027-01-31"]?.sites == ["example.com": 2, "other.example": 1])
+        #expect(days["2027-02-01"]?.sites == ["example.com": 1])
+    }
+
+    @Test func erasingSitesInARangeKeepsEveryCountAndTheOtherDays() async throws {
+        let totals = BrowsingTotals(directory: directory)
+        let dates = try ["2027-01-10T15:00:00Z", "2027-02-10T15:00:00Z", "2027-03-10T15:00:00Z"].map(moment)
+        for date in dates {
+            totals.add(.page(host: "example.com"), at: date, in: zone)
+            totals.add(.page(host: "other.example"), at: date, in: zone)
+        }
+        totals.eraseSites(in: dates[1]..<dates[1].addingTimeInterval(60))
+        totals.eraseSites(in: dates[2]..<Date.distantFuture) { $0 == "example.com" }
+        // The month being counted is read again, so an erased name does not return with the next page.
+        totals.add(.page(host: "new.example"), at: dates[2], in: zone)
+        await totals.finish()
+        let days = try days()
+        #expect(days["2027-01-10"]?.sites == ["example.com": 1, "other.example": 1])
+        #expect(days["2027-02-10"]?.sites == [:])
+        #expect(days["2027-03-10"]?.sites == ["other.example": 1, "new.example": 1])
+        #expect(days.values.map { $0.counts["pages"] } .sorted { $0! < $1! } == [2, 2, 3])
+    }
+
+    @Test func aRestoredBackupKeepsTheEarlierFilesAndStartsItsOwn() async throws {
+        let date = try moment("2027-01-10T15:00:00Z")
+        let first = BrowsingTotals(directory: directory)
+        first.add(.page(host: "example.com"), at: date, in: zone)
+        await first.finish()
+        let recorder = directory.appending(path: "recorder")
+        #expect(try recorder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        let earlier = try #require(files().first)
+        let saved = try Data(contentsOf: earlier)
+
+        try FileManager.default.removeItem(at: recorder)
+        let restored = BrowsingTotals(directory: directory)
+        restored.add(.page(host: "example.com"), at: date, in: zone)
+        await restored.finish()
+        #expect(files().count == 2)
+        #expect(try Data(contentsOf: earlier) == saved)
+
+        // Erasing reaches what the earlier device wrote too.
+        restored.eraseSites()
+        await restored.finish()
+        #expect(try days().values.allSatisfy(\.sites.isEmpty))
+        restored.eraseAll()
+        await restored.finish()
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    @Test func aLockedMonthIsNeverReplaced() async throws {
+        let date = try moment("2027-01-10T15:00:00Z")
+        let first = BrowsingTotals(directory: directory)
+        first.add(.page(host: "example.com"), at: date, in: zone)
+        await first.finish()
+        let file = try #require(files().first)
+        let saved = try Data(contentsOf: file)
+        // Unreadable permissions give the same error as a file still protected before the first unlock.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let locked = BrowsingTotals(directory: directory)
+        locked.add(.page(host: "lost.example"), at: date, in: zone)
+        locked.eraseSites()
+        await locked.finish()
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(try Data(contentsOf: file) == saved)
+        // The same recorder carries on once the file opens.
+        locked.add(.page(host: "example.com"), at: date, in: zone)
+        await locked.finish()
+        #expect(try days()["2027-01-10"]?.sites == ["example.com": 2])
+    }
+}

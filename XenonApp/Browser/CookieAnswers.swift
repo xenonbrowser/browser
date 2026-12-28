@@ -1,7 +1,19 @@
 import Foundation
+import WebKit
 import XenonCore
 
+/// Hears that a cookie banner was answered. Only the consent script's own world can say so, from any frame.
+@MainActor
+final class CookieAnswerObserver: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab, view === tab.loadedWebView else { return }
+        tab.count(.tally(.bannersAnswered))
+    }
+}
+
 extension PageTools {
+    @MainActor static let consentWorld = WKContentWorld.world(name: "XenonConsent")
+
     // WKUserScript runs a classic script. The pinned modules import each other's named classes,
     // so link them in one private scope once, off the UI actor. Each frame owns its own engine.
     // ponytail: rules refresh with app releases. Update them separately if CMPs drift between releases.

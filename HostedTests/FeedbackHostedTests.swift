@@ -223,6 +223,9 @@ final class FeedbackHostedTests: HostedView {
         try await press("Xenon in General", in: window)
         try await navigationBar("Send Feedback", in: window)
         _ = try await area(in: window)
+        // The sheet keeps its short height until it has grown. Dropping it recenters an iPad's sheet, and every row moves.
+        let sheet = try await presentedController(UIViewController.self, in: window)
+        try await awaitCondition("Feedback sheet finished growing") { sheet.sheetPresentationController?.detents.count == 1 }
     }
 
     private func area(in window: UIWindow) async throws -> NSObject {

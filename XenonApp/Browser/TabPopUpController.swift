@@ -179,6 +179,7 @@ final class TabPopUpController: TabController {
     fileprivate func noteBlocked(_ url: URL) {
         guard let tab, tab.committed, allowsPopUpRecovery, !tab.isPrivateLocked() else { return }
         blockedPopUps.record(url, announce: allowsPopUpBanners && !tab.showsConnection)
+        tab.count(.tally(.popUpsBlocked))
     }
 }
 

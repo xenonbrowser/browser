@@ -10,6 +10,9 @@ import XenonCore
 final class StandInHost: BrowserTabHost {
     private(set) weak var window: (any BrowserTabHost)?
     private let isAlone: Bool
+    /// What the tab has asked to be counted, before its window decides.
+    private(set) var tallies: [BrowsingTotals.Tally: Int] = [:]
+    private(set) var failures: [PageErrorKind] = []
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     var linkVerdict: ((URL) -> LinkVerdict)?
     var handLink: ((URL, LinkApp?) async -> Bool)?
@@ -26,6 +29,11 @@ final class StandInHost: BrowserTabHost {
         window?.openInProfile(url, from: tab, newWindow: newWindow) == true
     }
     func openInBackground(_ url: URL, from tab: BrowserTab) { window?.openInBackground(url, from: tab) }
+    func count(_ event: BrowsingTotals.Event, in tab: BrowserTab, at page: URL?) {
+        if case .tally(let tally, let amount) = event { tallies[tally, default: 0] += amount }
+        if case .pageFailed(let kind) = event { failures.append(kind) }
+        window?.count(event, in: tab, at: page)
+    }
     func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) {
         window?.recordNavigation(of: tab, to: url, title: title, countsAsVisit: countsAsVisit)
         onNavigation?(tab, url, title, countsAsVisit)

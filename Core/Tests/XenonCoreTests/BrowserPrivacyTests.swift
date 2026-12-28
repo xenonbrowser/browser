@@ -21,7 +21,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let signals = """
         Object.fromEntries(['webdriver', 'hardwareConcurrency', 'globalPrivacyControl', 'doNotTrack']
           .filter(key => key in navigator).map(key => [key, String(navigator[key])])
-          .concat([['hardwareGetter', String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get)]]))
+          .concat([['hardwareGetter', String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get)],
+                   ['canvasExport', Function.prototype.toString.call(HTMLCanvasElement.prototype.toDataURL)]]))
         """
         let html = "<script>window.firstRead = \(signals)</script>"
         for mask in 0..<8 {
@@ -2183,6 +2184,14 @@ final class BrowserPrivacyTests: XCTestCase {
         try await checkMixedRefresh(badRule: "example.org##+js(noop)")
     }
 
+    func testTruncatedExceptionsKeepTheWorkingEditionWhileSiblingAdvances() async throws {
+        // The sibling also declares the first exception, so it needs no new slot.
+        var rules = "@@/needed.png$image\n"
+        for index in 1..<200_000 { rules += "news.example#@#.ad\(index)\n" }
+        rules += "/partial.png$image\n@@/partial.png$image"
+        try await checkMixedRefresh(badRule: rules)
+    }
+
     func testRejectedDownloadKeepsPriorEditionWhileSiblingAdvances() async throws {
         try await checkMixedRefresh(badRule: "/partial.png$image\n##.rejected")
     }
@@ -2354,8 +2363,31 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(compiles, 1, "An exception-only source has no WebKit part of its own")
     }
 
+    func testFilterUpdatesUseNoStoredData() {
+        let configuration = FilterLists.downloadSession.configuration
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        XCTAssertEqual(configuration.httpCookieAcceptPolicy, .never)
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertNil(configuration.urlCache)
+    }
+
+    func testFilterDownloadRefusesAPlaintextRedirectBeforeContactingItsTarget() async throws {
+        let target = try LocalPageFixture { _ in ("text/plain", Data("||ads.example^".utf8)) }
+        let origin = try LocalPageFixture(redirects: ["/list": target.url("/destination")]) { _ in ("text/plain", Data()) }
+        let request = try URLRequest(url: origin.url("/list"))
+        do {
+            _ = try await FilterLists.download(request)
+            XCTFail("Followed a plaintext filter-list redirect")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .unsupportedURL)
+        }
+        XCTAssertEqual(origin.count("/list"), 1)
+        XCTAssertEqual(target.count("/destination"), 0)
+    }
+
     func testFilterDownloadRejectsAnOversizedStream() async throws {
-        let configuration = URLSessionConfiguration.xenonEphemeral()
+        let configuration = FilterLists.downloadSession.configuration
         configuration.protocolClasses = [BoundedFetchTests.Site.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }

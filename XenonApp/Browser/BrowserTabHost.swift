@@ -8,6 +8,8 @@ protocol BrowserTabHost: AnyObject {
     /// Whether another profile takes the address in the tab's place.
     func openInProfile(_ url: URL, from tab: BrowserTab, newWindow: Bool) -> Bool
     func openInBackground(_ url: URL, from tab: BrowserTab)
+    /// Adds to the browsing totals. The window leaves out private tabs and Unrecorded Sites.
+    func count(_ event: BrowsingTotals.Event, in tab: BrowserTab, at page: URL?)
     func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool)
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView?
@@ -48,6 +50,7 @@ extension BrowserTab {
     func isDisplayedInWindow() -> Bool { host?.isDisplayed(self) == true }
     func isSceneBackgrounded() -> Bool { host?.isBackgrounded == true }
     func siteSettings(_ page: URL?) -> SiteSettings { host?.siteSettings(for: page, in: self) ?? SiteSettings() }
+    func count(_ event: BrowsingTotals.Event, at page: URL? = nil) { host?.count(event, in: self, at: page) }
     func cleanLink(_ url: URL) -> URL { host?.cleanLink(url, in: self) ?? url }
     func linkVerdict(_ url: URL) -> LinkVerdict { host?.linkVerdict(for: url, in: self) ?? .stay }
 }

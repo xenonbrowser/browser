@@ -167,7 +167,9 @@ loadEngine => {
       falseAction: {type: 'ifcss', ...inDataGrail('.dg-browser-signal-notice'),
         trueAction: {type: 'click', ...inDataGrail('.dg-header-close'), verified: choiceStored}}}}]
   };
-  ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, () => {});
+  ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, ({handled, clicks}) => {
+    if (handled && clicks > 0) globalThis.webkit?.messageHandlers.xenonCookieAnswer?.postMessage('');
+  });
   // The pinned ChefCookie rule has only an opt-in action. Its Accept button also
   // saves settings, so never let the generic click run without a verified refusal.
   const chef = ConsentEngine.singleton.cmps.find(cmp => cmp.name === 'chefcookie');

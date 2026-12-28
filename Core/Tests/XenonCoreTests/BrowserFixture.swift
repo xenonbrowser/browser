@@ -80,6 +80,7 @@ struct BrowserFixture {
                                                      // Removing the fixture clears the check date that holds back downloads.
                                                      fetch: { _ in throw URLError(.notConnectedToInternet) }),
             systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
+            totalsDirectory: directory.appending(path: "Totals"),
             scanApps: {
                 guard let heldAppScan else { return await LinkApp.installed() }
                 heldAppScan.started.fulfill()

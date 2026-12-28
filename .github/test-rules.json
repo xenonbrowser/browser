@@ -66,6 +66,11 @@
       "patterns": ["\\.typeKey\\(\\s*(?:XCUIKeyboardKey)?\\.(?:left|right|up|down)Arrow\\b"],
       "message": "test-audit ready: move the caret with a tap in the field. An arrow key attaches a hardware keyboard, and the swap from the on-screen one can end the edit."
     },
+    "ready-escape-key": {
+      "paths": ["UITests"],
+      "patterns": ["\\.typeKey\\(\\s*(?:XCUIKeyboardKey)?\\.escape\\b"],
+      "message": "test-audit ready: close Find or a field with its own button and check that it left. Escape only swaps the on-screen keyboard for the hardware one, and XCTest then waits a minute for the keyboard's animation before each later key."
+    },
     "leak-half-height-sheet-row": {
       "paths": ["UITests"],
       "multiline": true,

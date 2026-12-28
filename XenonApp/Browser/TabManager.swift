@@ -293,7 +293,7 @@ final class TabManager {
         if isPrivate, select, url == nil || unlockIfLocked {
             browser.privacy.unlock(tab)
         }
-        tabs.append(tab)
+        add(tab)
         if select {
             selectedTabID = tab.id
             tab.wantsAddressFocus = url == nil
@@ -305,12 +305,17 @@ final class TabManager {
         return tab
     }
 
+    private func add(_ tab: BrowserTab) {
+        tabs.append(tab)
+        browser.count(.tab(open: tabs.count { !$0.isPrivate }), in: tab)
+    }
+
     /// Opens a link behind the page it is on.
     func openInBackground(_ url: URL, from tab: BrowserTab) {
         guard !browser.retired, !browser.covered, tabs.contains(where: { $0 === tab }), !browser.privacy.isLocked(tab) else { return }
         let child = browser.makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
         child.linkSourceID = tab.id
-        tabs.append(child)
+        add(child)
         persistSession()
     }
 
@@ -320,7 +325,7 @@ final class TabManager {
         let child = browser.makeTab(isPrivate: tab.isPrivate, group: tab.group)
         browser.privacy.unlock(child, inheritingFrom: tab)
         let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
-        tabs.append(child)
+        add(child)
         if splitTabID == tab.id { splitTabID = child.id }
         else if selectedTabID == tab.id { select(child) }
         persistSession()
@@ -581,6 +586,7 @@ final class TabManager {
         }
         let recents = undoTabs.reversed().filter { $0.url != nil && !browser.privacy.isUnrecorded($0.url) }
         if !recents.isEmpty {
+            profile.count(.tally(.tabsClosed, recents.count))
             recentlyClosed = Self.mergedClosedTabs(recents, before: recentlyClosed)
             browser.persist(recentlyClosed, key: browser.session.closed)
         }
@@ -662,6 +668,7 @@ final class TabManager {
             let position = entry.position ?? members.count
             restored.insert(tab, at: members.indices.contains(position) ? members[position] : restored.endIndex)
             if front == nil || entry.selected == true { front = tab }
+            if entry.url != nil { browser.count(.tally(.tabsReopened), in: tab) }
         }
         tabs = orderedByPin(restored)
         removeClosed(Set(entries.map(\.id)))
@@ -774,6 +781,7 @@ final class TabManager {
             await profile.hydrateLibrary?.value
             await profile.closedCleanup?.value
             await profile.snapshots.finish()
+            await profile.saveTotals()
             finish()
         }
     }

@@ -439,7 +439,8 @@ extension HostedView {
         }, file: file, line: line)
     }
 
-    func flip(_ title: String, from initial: Bool, in window: UIWindow) async throws {
+    /// A switch that `asksFirst` keeps its value until the question is answered.
+    func flip(_ title: String, from initial: Bool, in window: UIWindow, asksFirst: Bool = false) async throws {
         let element = try await toggle(title, isOn: initial, in: window, acting: true)
         if let toggle = element as? UISwitch {
             XCTAssertTrue(toggle.isEnabled)
@@ -448,7 +449,7 @@ extension HostedView {
         } else {
             XCTAssertTrue(HostedAccessibility.activate(element), title)
         }
-        try await toggle(title, isOn: !initial, in: window)
+        if !asksFirst { try await toggle(title, isOn: !initial, in: window) }
     }
 
     func edit(_ tab: BrowserTab, in window: UIWindow) async throws -> UITextView {

@@ -1,4 +1,6 @@
+import Network
 import SwiftUI
+import WebKit
 import XenonCore
 
 /// A site's or an app's icon from the web, or an initial while there is none.
@@ -91,7 +93,9 @@ struct ObservingIcons<Content: View>: View {
     // no favorite shows if favorites come to hold many.
     private var pictures: [Data: UIImage] = [:]
     /// What an address answers with, `nil` when that is no icon. It throws when the site gave no whole answer.
-    private let fetch: (URL) async throws -> Data?
+    private let fetch: ((URL) async throws -> Data?)?
+    var websiteDataStore: WKWebsiteDataStore?
+    var shieldsEnabled: (URL) -> Bool = { _ in false }
     /// The addresses that answered with something other than an icon. They are not asked again until the icons
     /// are cleared or Xenon is launched again.
     private var misses = Set<URL>()
@@ -102,7 +106,7 @@ struct ObservingIcons<Content: View>: View {
     /// An answer that arrives after its history was cleared is discarded.
     @Published private(set) var generation = 0
 
-    init(directory: URL, fetch: @escaping (URL) async throws -> Data? = { try await SiteIcons.picture(from: $0) }) {
+    init(directory: URL, fetch: ((URL) async throws -> Data?)? = nil) {
         self.store = SiteIconStore(directory: directory)
         self.fetch = fetch
     }
@@ -191,7 +195,8 @@ struct ObservingIcons<Content: View>: View {
             guard generation == started else { return nil }
             let answer: Data?
             // Offline or cut short says nothing about the icon, so a later tile asks again.
-            do { answer = try await fetch(url) } catch { return nil }
+            guard let page = URL(string: "https://\(site)"), page.isWebAddress else { return nil }
+            do { answer = try await picture(from: url, page: shieldsEnabled(page) ? page : nil) } catch { return nil }
             guard generation == started else { return nil }
             let image = await onDisk { store in
                 guard let data = answer, let image = Self.thumbnail(data) else { return nil as UIImage? }
@@ -214,18 +219,38 @@ struct ObservingIcons<Content: View>: View {
 
     /// App artwork lasts only as long as its tile. It never enters the profile's site store.
     func appIcon(from url: URL) async -> UIImage? {
-        guard let data = try? await fetch(url), !Task.isCancelled else { return nil }
+        guard let data = try? await picture(from: url), !Task.isCancelled else { return nil }
         return await Task.detached { Self.thumbnail(data) }.value
     }
 
-    /// One session for every icon, so a site's next one reuses its connection. It keeps no cookies.
+    /// Reuse connections only when WebKit has no custom route.
     private nonisolated static let session = URLSession(configuration: .xenonEphemeral())
 
     /// What `url` answers with, given up on once it is larger than an icon has reason to be. An error's body is
     /// never read.
-    private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async throws -> Data? {
+    private func picture(from url: URL, page: URL? = nil, limit: Int = 1_000_000) async throws -> Data? {
+        let allowed: @Sendable (URL) -> Bool = { target in
+            target.isWebAddress && (page.map { PublicSuffixList.sameSite($0, target) } ?? true)
+        }
+        // A policy refusal isn't a missing icon. A site exception can allow it on the next visit.
+        guard allowed(url) else { throw URLError(.unsupportedURL) }
+        if let fetch { return try await fetch(url) }
+        let proxies = websiteDataStore?.proxyConfigurations ?? []
+        let session: URLSession
+        if proxies.isEmpty {
+            session = Self.session
+        } else {
+            let configuration = URLSessionConfiguration.xenonEphemeral()
+            configuration.proxyConfigurations = proxies
+            session = URLSession(configuration: configuration)
+        }
+        defer { if !proxies.isEmpty { session.invalidateAndCancel() } }
         do {
-            return try await session.boundedData(for: URLRequest(url: url), maxBytes: limit).0
+            return try await session.boundedData(
+                for: URLRequest(url: url), maxBytes: limit,
+                accepting: { $0.mimeType?.lowercased().hasPrefix("image/") == true },
+                allowingRedirect: allowed
+            ).0
         } catch let error as URLError where [.badServerResponse, .dataLengthExceedsMaximum].contains(error.code) {
             return nil
         }

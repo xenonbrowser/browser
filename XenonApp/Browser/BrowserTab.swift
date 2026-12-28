@@ -80,14 +80,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var lastDarkPreference = false
 
     private struct InstalledScripts: Equatable {
-        var fingerprinting: Bool
         var gpc: Bool
         var dnt: Bool
         var dark: Bool?
         var reader: Bool
         var consent: Bool
 
-        var hasPrivacy: Bool { fingerprinting || gpc || dnt }
+        var hasPrivacy: Bool { gpc || dnt }
     }
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
@@ -395,6 +394,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.userContentController.add(TabTranslationController.Observer(), contentWorld: .defaultClient,
                                                 name: "xenonTranslation")
         configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
+        configuration.userContentController.add(CookieAnswerObserver(), contentWorld: PageTools.consentWorld,
+                                                name: "xenonCookieAnswer")
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration) { [weak self] address, frame, view in
             try await self?.host?.allowsStylesheet(address, in: frame, of: view) == true
         }
@@ -685,9 +686,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         clearBackgroundSuspension()
-        let destination = cleanLink(url)
+        let destination = cleanedForLoad(url)
         queueLoad(destination, prefersBundled: prefersBundled, countsAsVisit: true,
                   addressInput: destination == url ? addressInput : nil, searchQuery: searchQuery)
+    }
+
+    /// Cleans an address about to load. `cleanLink` also serves copies and shares, which open nothing.
+    private func cleanedForLoad(_ url: URL) -> URL {
+        let destination = cleanLink(url)
+        // A new tab made for this link has already counted it and stands on the clean address.
+        if destination != url, destination != self.url { count(.tally(.linksCleaned), at: destination) }
+        return destination
     }
 
     private func queueLoad(
@@ -1158,7 +1167,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
             cookieAnswers = answersCookies ? cookieAnswers ?? source.map {
                 WKUserScript(source: $0, injectionTime: .atDocumentEnd,
-                             forMainFrameOnly: false, in: .world(name: "XenonConsent"))
+                             forMainFrameOnly: false, in: PageTools.consentWorld)
             } : nil
             installScripts(in: view, dark: dark)
         } else {
@@ -1387,6 +1396,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         controls = .shown
         snapshots.clearLaunchPicture()
         snapshots.revealPage()
+        count(.pageFailed(classified.kind))
     }
 
     /// Regular built-in rules include saved exceptions. Private tabs use a host-free list and
@@ -1429,7 +1439,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func installScripts(in webView: WKWebView, dark: Bool) {
         let desired = InstalledScripts(
-            fingerprinting: privacySettings?.blockFingerprinting == true,
             gpc: privacySettings?.sendGlobalPrivacyControl == true,
             dnt: privacySettings?.sendDoNotTrack == true,
             dark: darkPages?.hasLibrary == true ? dark : nil,
@@ -1440,11 +1449,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let previous = installedScripts
         installedScripts = desired
         let controller = webView.configuration.userContentController
-        let privacyScript: WKUserScript? = if let privacySettings,
-            privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+        let privacyScript: WKUserScript? = if desired.hasPrivacy {
             WKUserScript(
-                source: PageScripts.app.call("PrivacySignals", "\(privacySettings.blockFingerprinting)",
-                                             "\(privacySettings.sendGlobalPrivacyControl)", "\(privacySettings.sendDoNotTrack)"),
+                source: PageScripts.app.call("PrivacySignals", "\(desired.gpc)", "\(desired.dnt)"),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
             )
@@ -1941,7 +1948,7 @@ extension BrowserTab: WKNavigationDelegate {
                navigationAction.targetFrame?.isMainFrame == true,
                let page = LinkRules.webAddress(leavingForSafari: url) {
                 // Xenon's own load, so an earlier tap cannot hand it to another app.
-                let destination = cleanLink(page)
+                let destination = cleanedForLoad(page)
                 ownLoad = destination
                 track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil, picked: picked)
                 return (.cancel, preferences)
@@ -2000,6 +2007,7 @@ extension BrowserTab: WKNavigationDelegate {
                 request.url = destination
                 ownLoad = destination
                 cleanedLoads.insert(destination)
+                if destination != url { count(.tally(.linksCleaned), at: destination) }
                 // Replacing a restoration request must not turn it into a new history visit.
                 let restoring = navigationAction.navigationType == .other && reconstruction != nil
                 track(webView.load(request), restoring: restoring, picked: picked)
