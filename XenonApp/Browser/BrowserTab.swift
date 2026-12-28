@@ -192,6 +192,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private var pickedAddress: URL?
     /// Back or Forward, until WebKit starts it. A step within the same page starts nothing.
     private var historyPick: (navigation: WKNavigation, address: URL)?
+    private var historyDestination: URL?
+    private var historyReload: SettingsReload?
 
     private var observations: [NSKeyValueObservation] = []
     /// Nil until the profile's blocking rules arrive. A load submitted before then is held for them.
@@ -487,6 +489,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         readableDeadline = nil
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
+        historyReload = nil
         reconstruction = nil
         navigationSuspendedInBackground = false
         snapshots.cancelCoverDeadline()
@@ -890,15 +893,27 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
-            // Before commit WebKit reloads the previous history item. Restart the pending
-            // address instead, preserving whether this navigation records a visit.
-            if !committed, let target, target != displayedPage {
-                guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !loadedFromForm, !holdsCallback else { return }
-                return queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
-                                 picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
-            }
+            return reloadForSiteChange(countsAsVisit: false)
         }
         reload(countsAsVisit: false)
+    }
+
+    private func reloadForSiteChange(countsAsVisit: Bool) {
+        guard !committed, failedNavigation == nil, let target = url, let currentNavigation else {
+            return reload(countsAsVisit: countsAsVisit)
+        }
+        guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !loadedFromForm, !holdsCallback else { return }
+        // A fresh load would replace Back or Forward. Let WebKit select its history
+        // item first, then reload only if that navigation committed at the same URL.
+        if historyDestination == target {
+            historyReload = .page(navigation: currentNavigation, url: target)
+        } else if target != displayedPage {
+            // Before commit WebKit's reload still targets the previous page.
+            queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
+                      picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+        } else {
+            reload(countsAsVisit: countsAsVisit)
+        }
     }
 
     /// Appearance belongs to the document on screen. A reload belongs to the navigation in progress.
@@ -927,7 +942,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
-        reload()
+        reloadForSiteChange(countsAsVisit: true)
     }
 
     func findOnPage() {
@@ -1460,6 +1475,11 @@ extension BrowserTab: WKNavigationDelegate {
         }
         snapshots.uncoverFirstPage(in: webView)
         applyZoom()
+        historyDestination = nil
+        if let request = historyReload {
+            historyReload = nil
+            if !isPrivateLocked(), !holdsCallback { applySettingsReload(request) }
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -1812,6 +1832,7 @@ extension BrowserTab: WKNavigationDelegate {
             if handed || departure != departures { return (.cancel, preferences) }
         }
         if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
+            historyDestination = navigationAction.navigationType == .backForward ? page : nil
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true

@@ -1033,6 +1033,16 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     func testDesktopChangeReloadsThePendingSite() async throws {
+        try await checkPendingDesktopChange { browser, _, next in
+            browser.privacy.updateSite(for: next) { $0.desktop = true }
+        }
+    }
+
+    func testToolbarDesktopRequestReloadsThePendingSite() async throws {
+        try await checkPendingDesktopChange { _, tab, _ in tab.toggleDesktopSite() }
+    }
+
+    private func checkPendingDesktopChange(_ change: @escaping @MainActor (BrowserStore, BrowserTab, URL) -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -1046,12 +1056,43 @@ final class BrowserPrivacyTests: XCTestCase {
         try await completedNavigation(of: tab) {
             tab.load(next)
             let pending = try XCTUnwrap(tab.currentNavigation)
-            browser.privacy.updateSite(for: next) { $0.desktop = true }
+            change(browser, tab, next)
             XCTAssertNotNil(tab.currentNavigation)
             XCTAssertFalse(tab.currentNavigation === pending)
         }
         XCTAssertEqual(tab.displayedPage, next)
         XCTAssertTrue(tab.isDesktopSite)
+    }
+
+    func testDesktopChangeDuringBackKeepsForwardHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Page</title>".utf8)) }
+        let first = try local.url("/first")
+        let second = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(first.port))/second"))
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        for page in [first, second] {
+            guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        }
+        var back: WKNavigation?
+        let started = tab.$startedNavigation.dropFirst().first { $0 }.sink { _ in
+            XCTAssertEqual(tab.url, first)
+            XCTAssertEqual(tab.displayedPage, second)
+            back = tab.currentNavigation
+            browser.privacy.updateSite(for: first) { $0.desktop = true }
+            XCTAssertTrue(tab.currentNavigation === back, "Let Back commit its history item before reloading it")
+        }
+        defer { started.cancel() }
+        await completedNavigation(of: tab) { tab.goBack() }
+        XCTAssertNotNil(back)
+        XCTAssertFalse(tab.currentNavigation === back, "The destination reloaded with the new preference")
+        XCTAssertTrue(tab.isDesktopSite)
+        XCTAssertEqual(tab.displayedPage, first)
+        XCTAssertEqual(view.backForwardList.forwardItem?.url, second)
+        XCTAssertNil(view.backForwardList.backItem)
     }
 
     func testDeferredDesktopReloadBelongsToTheOriginalDocument() async throws {
