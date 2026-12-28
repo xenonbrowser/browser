@@ -544,6 +544,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView === webView && !finished && navigation === currentNavigation
     }
 
+    /// Policy can run before WebKit starts a navigation or after the previous one finished.
+    /// A hidden page can keep loading, but a decision cannot cross a lock or a newer request.
+    private func policyCheck(in view: WKWebView) -> () -> Bool {
+        let access = pageAccess()
+        return { [documents, currentNavigation, departures] in
+            self.loadedWebView === view && self.pendingLoad == nil && self.documents == documents
+                && self.currentNavigation === currentNavigation && self.departures == departures
+                && self.pageAccess() == access
+        }
+    }
+
     func noteBackgrounding() {
         // A Duo scene can lose the negative part of the scroll offset as its status
         // area disappears. Remember only the part of the top inset still on screen.
@@ -1069,9 +1080,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return (engine, source)
     }
 
-    private func preparePageScripts(for page: URL?, in view: WKWebView) async {
+    private func preparePageScripts(for page: URL?, in view: WKWebView, while current: () -> Bool = { true }) async {
         guard darkPages != nil, view === loadedWebView else { return }
         let (engine, source) = await readPageScripts()
+        guard current() else { return }
         traceNavigation("scripts read", in: view)
         guard view === loadedWebView else { return }
         // A prewarm call must not overwrite theme or script state for a navigation that already started.
@@ -1834,7 +1846,7 @@ extension BrowserTab: WKNavigationDelegate {
                 track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil, picked: picked)
                 return (.cancel, preferences)
             }
-            linkPrompt = await route(url).prompt
+            if let result = await route(url, in: webView) { linkPrompt = result.prompt }
             return (.cancel, preferences)
         }
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
@@ -1851,21 +1863,20 @@ extension BrowserTab: WKNavigationDelegate {
            BrowserEntry.web(url), host?.openInProfile(cleanLink(url), from: self, newWindow: navigationAction.targetFrame == nil) == true {
             return (.cancel, preferences)
         }
-        if navigationAction.shouldPerformDownload, !isPrivate, !loadedFromForm, canKeepPage,
-           await downloads?.begin(navigationAction.request, in: webView) == true {
-            return (.cancel, preferences)
-        }
-        let destination = linkDestination(for: navigationAction, url: url)
         if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame != false {
             departures += 1
         }
-        let departure = departures
+        let current = policyCheck(in: webView)
+        if navigationAction.shouldPerformDownload, !isPrivate, !loadedFromForm, canKeepPage {
+            let began = await downloads?.begin(navigationAction.request, in: webView)
+            if began == true || !current() { return (.cancel, preferences) }
+        }
+        let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
         if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS,
            url.host != webView.url?.host, !navigationAction.shouldPerformDownload {
-            let handed = await route(destination).handed
-            if handed || departure != departures { return (.cancel, preferences) }
+            guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
         }
         if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
             historyDestination = navigationAction.navigationType == .backForward ? page : nil
@@ -1885,9 +1896,8 @@ extension BrowserTab: WKNavigationDelegate {
             let handoff = !isOwnLoad && followsTap && !navigationAction.shouldPerformDownload
                 && url.host != webView.url?.host
             if handoff {
-                let (handed, prompt) = await route(destination)
-                if handed || departure != departures { return (.cancel, preferences) }
-                linkPrompt = prompt
+                guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
+                linkPrompt = result.prompt
             }
             if handoff || destination != url {
                 var request = navigationAction.request
@@ -1902,12 +1912,11 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
             traceNavigation("policy asked", in: webView)
-            await preparePageScripts(for: url, in: webView)
-            if loadedWebView === webView, departure == departures {
-                submittingForm = navigationAction.request.httpMethod != "GET"
-                dialogs.mainFrameDestination = url
-                allowedNavigation = true
-            }
+            await preparePageScripts(for: url, in: webView, while: current)
+            guard current() else { return (.cancel, preferences) }
+            submittingForm = navigationAction.request.httpMethod != "GET"
+            dialogs.mainFrameDestination = url
+            allowedNavigation = true
             traceNavigation("policy allowed", in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
@@ -1930,6 +1939,14 @@ extension BrowserTab: WKNavigationDelegate {
            openerID != nil, linkSourceID == nil, documents == 0 { return url }
         let destination = cleanLink(url)
         return action.navigationType == .other && cleanedLoads.contains(destination) ? url : destination
+    }
+
+    /// No decision survives a change of page. In particular, a stale refusal is not a request to load the link.
+    private func route(_ url: URL, in view: WKWebView) async -> (handed: Bool, prompt: LinkPrompt?)? {
+        let current = policyCheck(in: view)
+        guard current(), !isPrivateLocked() else { return nil }
+        let result = await route(url)
+        return current() ? result : nil
     }
 
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
@@ -1985,8 +2002,10 @@ extension BrowserTab: WKNavigationDelegate {
             if let navigation, accepts(webView, navigation), !committed {
                 popUps.note(navigationResponse.response, at: final, for: navigation)
             }
-            await preparePageScripts(for: final, in: webView)
-            if loadedWebView === webView { allowedResponse = true }
+            let current = policyCheck(in: webView)
+            await preparePageScripts(for: final, in: webView, while: current)
+            guard current() else { return .cancel }
+            allowedResponse = true
             traceNavigation("response allowed", in: webView)
         }
         return .allow
@@ -2018,6 +2037,8 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func endPageInteraction() {
+        // A prompt must stay dismissed even if the tab unlocks before the app answers.
+        departures += 1
         if reader.isReader { reader.resetReaderFont() }
         dismissPageOutput()
         if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
