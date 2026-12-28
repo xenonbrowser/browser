@@ -24,6 +24,25 @@ final class TabTranslationController: TabController {
     }
     private(set) var translationCleanup: Task<Void, Never>?
 
+    private var updates: AsyncStream<Void>.Continuation?
+    private var needsRestore = false
+
+    var canTranslate: Bool {
+        guard let tab else { return false }
+        return tab.isDisplayedInWindow() && !tab.isSceneBackgrounded() && !tab.isPrivateLocked()
+            && (tab.loadedWebView?.window?.windowScene?.activationState ?? .foregroundActive) == .foregroundActive
+    }
+
+    /// Use the same isolated world as the translator. Never accept a subframe's request.
+    final class Observer: NSObject, WKScriptMessageHandler {
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let view = message.webView,
+                  let tab = view.uiDelegate as? BrowserTab, tab.loadedWebView === view,
+                  tab.translator.canTranslate else { return }
+            tab.translator.updates?.yield(())
+        }
+    }
+
     /// The language pages are translated into: the stored choice, or the device's own.
     nonisolated static func translationTarget(_ stored: String) -> Locale.Language {
         stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
@@ -32,6 +51,8 @@ final class TabTranslationController: TabController {
     /// Another document replaced the one being translated.
     func pageReplaced() {
         translation = .original
+        updates?.finish()
+        needsRestore = false
         translationCleanup?.cancel()
         translationCleanup = nil
     }
@@ -55,10 +76,19 @@ final class TabTranslationController: TabController {
     }
 
     private func restoreOriginalText() {
-        let document = tab?.documents
-        translationCleanup = Task { [weak tab] in
-            guard let tab, tab.documents == document else { return }
-            _ = await tab.run(PageTools.endTranslation)
+        updates?.finish()
+        needsRestore = true
+        resumeCleanup()
+    }
+
+    func resumeCleanup() {
+        guard needsRestore, canTranslate else { return }
+        translationCleanup?.cancel()
+        translationCleanup = Task { [weak self] in
+            await PageScripts.load()
+            guard !Task.isCancelled, let self, needsRestore, canTranslate else { return }
+            needsRestore = false
+            _ = try? await tab?.loadedWebView?.evaluateJavaScript(PageTools.endTranslation, contentWorld: .defaultClient)
         }
     }
 
@@ -91,16 +121,26 @@ final class TabTranslationController: TabController {
         guard let tab, let webView = tab.loadedWebView else { return }
         let document = tab.documents
         func stillCurrent() -> Bool {
-            translation.request == request && tab.documents == document && !Task.isCancelled
+            translation.request == request && tab.documents == document && tab.loadedWebView === webView
+                && !Task.isCancelled && canTranslate
         }
+        guard stillCurrent() else { return }
+        let (changes, sender) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        updates?.finish()
+        updates = sender
+        defer { sender.finish() }
+        var iterator = changes.makeAsyncIterator()
+        resumeCleanup()
         await translationCleanup?.value
+        await PageScripts.load()
         do {
             while stillCurrent() {
-                let texts = await tab.run(PageTools.textsToTranslate) as? [[String]] ?? []
+                let texts = (try? await webView.evaluateJavaScript(PageTools.textsToTranslate,
+                                                                   contentWorld: .defaultClient)) as? [[String]] ?? []
                 guard stillCurrent() else { return }
                 if texts.isEmpty {
                     if case .translating = translation { throw TranslationError.nothingToTranslate }
-                    try await Task.sleep(for: .seconds(1))
+                    guard await iterator.next() != nil else { return }
                     continue
                 }
                 let translated = try await answers(texts, stillCurrent)

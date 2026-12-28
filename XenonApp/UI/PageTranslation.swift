@@ -8,11 +8,16 @@ struct PageTranslation: ViewModifier {
     let into: String
     @State private var configuration: TranslationSession.Configuration?
 
+    @Environment(\.scenePhase) private var scenePhase
+    private var activeRequest: UUID? {
+        scenePhase == .active && tab.translator.canTranslate ? tab.translator.translation.request : nil
+    }
+
     func body(content: Content) -> some View {
         #if DEBUG && targetEnvironment(simulator)
         if UserDefaults.standard.bool(forKey: TabTranslationController.simulatedTranslationKey) {
-            content.task(id: tab.translator.translation.request) {
-                guard let request = tab.translator.translation.request else { return }
+            content.task(id: activeRequest) {
+                guard let request = activeRequest else { return }
                 await tab.translator.simulateTranslation(request: request)
             }
         } else {
@@ -27,8 +32,8 @@ struct PageTranslation: ViewModifier {
         content
             // The session lasts as long as the page is shown translated, for the text the page adds, and
             // starts over for another tab that is shown translated.
-            .onChange(of: tab.translator.translation.request, initial: true) {
-                if tab.translator.translation.request == nil {
+            .onChange(of: activeRequest, initial: true) {
+                if activeRequest == nil {
                     configuration = nil
                 } else if configuration == nil {
                     configuration = TranslationSession.Configuration(target: TabTranslationController.translationTarget(into))
@@ -36,7 +41,7 @@ struct PageTranslation: ViewModifier {
                     configuration?.invalidate()
                 }
             }
-            .translationTask(configuration) { [request = tab.translator.translation.request] session in
+            .translationTask(configuration) { [request = activeRequest] session in
                 guard let request else { return }
                 await tab.translator.translate(with: session, request: request)
             }

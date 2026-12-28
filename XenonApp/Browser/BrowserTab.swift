@@ -382,6 +382,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // This also covers script opens from frames and leaves tapped POST windows intact.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(PopUpObserver(), name: "xenonBlockedPopUp")
+        configuration.userContentController.add(TabTranslationController.Observer(), contentWorld: .defaultClient,
+                                                name: "xenonTranslation")
         configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration) { [weak self] address, frame, view in
             try await self?.host?.allowsStylesheet(address, in: frame, of: view) == true
@@ -584,6 +586,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
+        translator.resumeCleanup()
         // Unlock and selecting a previously hidden tab both resume here.
         if isPrivate && reader.isReader { reader.refreshReaderAppearance() }
         // Repair only the system's reset to zero, once, on the same document.
