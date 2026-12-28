@@ -132,6 +132,18 @@ extension BrowserStore.Profile {
 }
 
 extension BrowserSessionTestCase {
+    @MainActor func assertPageTools(_ tab: BrowserTab, for page: URL,
+                                    file: StaticString = #filePath, line: UInt = #line) async throws {
+        XCTAssertTrue(tab.canCaptureScreenshot, "Full Page Screenshot", file: file, line: line)
+        XCTAssertEqual(tab.continuationURL, page, "Share Web Page and Handoff", file: file, line: line)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        _ = try await view.evaluateJavaScript(
+            "void window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(new URL('/receipt', location.href).href)"
+        )
+        XCTAssertEqual(tab.popUps.blockedPopUps.recent.first?.url, page.appending(path: "receipt"),
+                       "Blocked pop-up recovery", file: file, line: line)
+    }
+
     /// Use the real chrome, with the same window and defaults for its sheets. Never leave
     /// accessibility automation on or a presented controller in front of the next test.
     func withBrowserWindow(buttons: String = "handle,tabs", privateTab: Bool = false,

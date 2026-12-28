@@ -1206,15 +1206,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             failedNavigation = nil
         }
         guard let previousPage else { return pick(webView.goBack()) }
-        url = previousPage
-        restoreTitle()
         guard hasRenderedDocument else {
+            url = previousPage
+            restoreTitle()
             guard !holdsCallback else { return showEndedProcess(of: previousPage) }
             track(webView.reload(), restoring: true, picked: previousPage)
             reloadsByAddress = true
             return
         }
-        // The page is whole again for everything that asks what the tab shows.
+        resumeDisplayedDocument(at: previousPage)
+    }
+
+    /// The provisional load ended without replacing the page. Restore its tools without recording another visit.
+    private func resumeDisplayedDocument(at page: URL) {
+        pickedAddress = nil
+        url = page
+        restoreTitle()
+        reconstruction = nil
+        recovering = false
+        addressInput = nil
+        pendingSearchQuery = nil
         committed = true
         allowedResponse = true
         finished = true
@@ -1701,13 +1712,16 @@ extension BrowserTab: WKNavigationDelegate {
         guard accepts(webView, navigation) else { return }
         snapshots.releaseHeldPage()
         restoreDisplayedPage(in: webView)
-        // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
         if restoring { recovering = true }
         let error = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFailProvisional domain=\(error.domain) code=\(error.code) msg=\(error.localizedDescription)")
         let failedURL = failingURL(from: error)
+        // Downloads and HTTP 204 both interrupt the provisional load with WebKit error 102.
         if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) {
+            if !committed, snapshots.hasDrawn, hasRenderedDocument, let displayedPage {
+                return resumeDisplayedDocument(at: displayedPage)
+            }
             if error.code == NSURLErrorCancelled, !hasRenderedDocument,
                deferOrRecoverBackgroundFailure(error, destination: failedURL, restoring: restoring) {
                 return
