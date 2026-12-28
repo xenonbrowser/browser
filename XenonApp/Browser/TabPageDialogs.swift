@@ -2,6 +2,18 @@ import UIKit
 import WebKit
 import XenonCore
 
+extension WKSecurityOrigin {
+    var serialized: String { Self.serialize(self.protocol, host, port) }
+
+    static func serialize(_ scheme: String, _ host: String, _ port: Int) -> String {
+        let implied = port == 0 || port == defaultPort(scheme)
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(scheme)://\(name)\(implied ? "" : ":\(port)")"
+    }
+
+    static func defaultPort(_ scheme: String?) -> Int { scheme == "https" ? 443 : 80 }
+}
+
 /// The questions a tab's page asks: sign-in, JavaScript panels and permissions.
 @MainActor
 final class TabPageDialogs: TabController {
@@ -94,15 +106,6 @@ final class TabPageDialogs: TabController {
         }
     }
 
-    /// An origin as a panel names it, without the port its scheme implies.
-    private static func originTitle(_ scheme: String, _ host: String, _ port: Int) -> String {
-        let implied = port == 0 || port == defaultPort(scheme)
-        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        return "\(scheme)://\(name)\(implied ? "" : ":\(port)")"
-    }
-
-    private static func defaultPort(_ scheme: String?) -> Int { scheme == "https" ? 443 : 80 }
-
     private static let passwordMethods = [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest,
                                           NSURLAuthenticationMethodNTLM]
 
@@ -118,13 +121,13 @@ final class TabPageDialogs: TabController {
         let page = tab.committed ? webView.url ?? tab.url : destination ?? tab.url ?? webView.url
         guard let page, let scheme = page.scheme?.lowercased(), page.isHTTPOrHTTPS,
               scheme == space.protocol?.lowercased(), page.host?.lowercased() == space.host.lowercased(),
-              (page.port ?? Self.defaultPort(scheme)) == space.port else {
+              (page.port ?? WKSecurityOrigin.defaultPort(scheme)) == space.port else {
             return completionHandler(.performDefaultHandling, nil)
         }
         let refused = challenge.previousFailureCount > 0
         let message = [refused ? "The user name or password is incorrect." : nil,
                        scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
-        ask(webView, title: Self.originTitle(scheme, space.host, space.port),
+        ask(webView, title: WKSecurityOrigin.serialize(scheme, space.host, space.port),
             message: message.isEmpty ? nil : message.joined(separator: " "),
             choices: [("Cancel", .cancel, nil), ("Sign In", .default, "")],
             fields: [
@@ -155,7 +158,7 @@ final class TabPageDialogs: TabController {
     func ask(_ view: WKWebView, frame: WKFrameInfo, message: String, cancel: Bool,
              input: String? = nil, completion: @escaping (String?) -> Void) {
         let origin = frame.securityOrigin
-        let title = origin.host.isEmpty ? "This page" : Self.originTitle(origin.protocol, origin.host, origin.port)
+        let title = origin.host.isEmpty ? "This page" : origin.serialized
         ask(view, title: title, message: message, choices: (cancel ? [("Cancel", .cancel, nil)] : []) + [("OK", .default, "")],
             fields: input.map { text in [{ $0.text = text }] } ?? []) { completion($0?.first) }
     }
