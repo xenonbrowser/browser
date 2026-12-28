@@ -263,12 +263,13 @@ final class FilterLists: ObservableObject {
         }
         guard !Task.isCancelled else { return nil }
         let old = snapshot
+        let hasLiveCoverage = !liveOwners.isEmpty && liveOwners == Set(old.selection).subtracting(old.missing)
         let date = now()
         var rejected: [String: Set<String>] = [:]
         while !Task.isCancelled {
             let prepared = await Self.prepare(selection, downloaded: downloads, bundled: bundled,
                                               directory: directory, previous: old, date: date,
-                                              downloading: downloading, excluding: rejected)
+                                              downloading: downloading, excluding: rejected, hasLiveCoverage: hasLiveCoverage)
             guard !Task.isCancelled else { return nil }
             let next = prepared.snapshot
             // Missing contains only selected sources that exhausted every fallback.
@@ -364,7 +365,7 @@ final class FilterLists: ObservableObject {
     @concurrent private static func prepare(
         _ selection: [Source], downloaded: [String: Data], bundled: [String: URL]?,
         directory: URL, previous: Snapshot, date: Date,
-        downloading: Set<String>, excluding rejected: [String: Set<String>]
+        downloading: Set<String>, excluding rejected: [String: Set<String>], hasLiveCoverage: Bool
     ) async -> Prepared {
         var result = Prepared(snapshot: Snapshot(editions: previous.editions, selection: selection.map(\.id)))
         var failures = (previous.rejected ?? []).intersection(result.snapshot.selection).subtracting(downloading)
@@ -395,7 +396,7 @@ final class FilterLists: ObservableObject {
         }
         result.snapshot.identifier = identifierPrefix + SHA256.hash(data: Data(identities.joined(separator: ",").utf8)).hexString
         result.snapshot.rejected = failures
-        if !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
+        if hasLiveCoverage, !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
            result.snapshot.selection == previous.selection {
             result.unchanged = true
             result.snapshot.owners = previous.owners

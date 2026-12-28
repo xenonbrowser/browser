@@ -1387,6 +1387,35 @@ final class BrowserPrivacyTests: XCTestCase {
         try await checkBlockedImage(adsEnabled ? "optional" : "ad", in: [browser.tabManager.newTab()])
     }
 
+    func testUnchangedDownloadRebuildsEvictedRulesOnlyUntilTheyAreLive() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        let data = edition("1", rule: "/ad.png$image")
+        try data.write(to: ads)
+        let directory = fixture.directory.appending(path: "Fetched")
+        let first = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": ads],
+                                store: fixture.ruleStore)
+        let original = await first.load()
+        let id = try XCTUnwrap(original.first?.list.identifier)
+        try await fixture.ruleStore.removeContentRuleList(forIdentifier: id)
+
+        var compiled: [String] = []
+        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": ads],
+                                store: fixture.ruleStore, fetch: { _ in data }, compiler: { store, id, json in
+            compiled.append(id)
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        var activated: [String] = []
+        lists.didCommit = { activated += $0.compactMap { $0.list.identifier } }
+        let cached = await lists.load(compiling: false)
+        XCTAssertTrue(cached.isEmpty)
+        _ = await lists.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(activated, [id])
+        _ = await lists.rebuild(.init(), downloading: ["easylist"]).value
+        XCTAssertEqual(compiled, [id])
+    }
+
     func testUnchangedRefreshDuringCleanupKeepsCommittedRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
