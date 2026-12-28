@@ -227,19 +227,6 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         // Settle the last partial chunk even if the download failed or its frame went away.
         if reserved > delivered { _ = await reserve(delivered - reserved) }
         let (data, response) = try answer.get()
-        // A byte-order mark wins over the HTTP charset, then CSS's leading @charset.
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
-        if data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xFF, 0xFE]),
-           let text = String(data: data, encoding: .utf16) { return text }
-        let prefix = String(decoding: data.prefix(1024), as: UTF8.self)
-        let declaration = prefix.hasPrefix("@charset \"") ? prefix.dropFirst(10).components(separatedBy: "\";").first : nil
-        if let charset = response.textEncodingName ?? declaration {
-            let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
-            if encoding != kCFStringEncodingInvalidId,
-               let text = String(data: data, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))) {
-                return text
-            }
-        }
-        return String(decoding: data, as: UTF8.self)
+        return response.decodedWebText(data)
     }
 }

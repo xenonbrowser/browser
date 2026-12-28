@@ -390,6 +390,37 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertEqual(original as? String, "Long article")
     }
 
+    func testOfflineCopiesPreserveThePageEncoding() async throws {
+        let host = try await HostedBrowser(in: self)
+        let browser = host.browser
+        let articles = browser.profile.articles
+        let cases: [(header: String?, markup: String, bytes: [UInt8], expected: String)] = [
+            ("ISO-8859-1", "<meta charset=utf-8>", [0x80, 0xE9], "€é"),
+            (nil, "<META CHARSET = 'ISO-8859-1'>", [0x80, 0xE9], "€é"),
+            ("windows-1251", "", [0xCC, 0xE8, 0xF0], "Мир"),
+            (nil, #"<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">"#, [0xCC, 0xE8, 0xF0], "Мир"),
+            ("Shift_JIS", "", [0x93, 0xFA, 0x96, 0x7B], "日本"),
+            (nil, "<meta charset=Shift_JIS>", [0x93, 0xFA, 0x96, 0x7B], "日本"),
+            ("windows-1251", "\u{FEFF}", Array("café".utf8), "café"),
+            ("utf-8", "", [65, 0xFF, 66], "A�B"),
+            ("unknown-charset", "", Array("café".utf8), "café"),
+            (nil, String(repeating: " ", count: 1024) + "<meta charset=windows-1251>", Array("café".utf8), "café")
+        ]
+        for (index, sample) in cases.enumerated() {
+            let site = try LocalPageFixture { _ in
+                let type = "text/html" + (sample.header.map { "; charset=\($0)" } ?? "")
+                return (type, Data((sample.markup + "<p>").utf8) + sample.bytes + Data("</p>".utf8))
+            }
+            let page = Bookmark(title: "Article", url: try site.url())
+            browser.profile.readingList = [page]
+            await articles.save(page, for: browser)
+            withExtendedLifetime(site) {}
+            let saved = try XCTUnwrap(browser.profile.readingList.first)
+            let text = await articles.text(saved, for: browser)
+            XCTAssertEqual(text, sample.expected, "Encoding sample \(index)")
+        }
+    }
+
     func testReadingOfflineAfterOriginStops() async throws {
         let host = try await HostedBrowser(in: self)
         host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
