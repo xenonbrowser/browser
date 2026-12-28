@@ -4,15 +4,15 @@
 // does not change as the page is ended above the controls. A bar can overflow a pinned wrapper of no height,
 // so what shows is measured too.
 (bottom, pane) => {
-  const tall = element => element.getBoundingClientRect().height;
+  const maxHeight = (pane || innerHeight) / 2;
+  const isBar = element => ['fixed', 'sticky'].includes(getComputedStyle(element).position);
   const pinned = hits => {
     for (const hit of hits) {
       let element = hit;
-      while (element && element !== document.documentElement
-             && !['fixed', 'sticky'].includes(getComputedStyle(element).position)) element = element.parentElement;
-      if (element && element !== document.documentElement && tall(element) < (pane || innerHeight) / 2) {
-        return Math.max(tall(element), tall(hit)) / innerWidth;
-      }
+      while (element && element !== document.documentElement && !isBar(element)) element = element.parentElement;
+      if (!element || element === document.documentElement) continue;
+      const height = element.getBoundingClientRect().height;
+      if (height < maxHeight) return Math.max(height, hit.getBoundingClientRect().height) / innerWidth;
     }
     return -1;
   };
@@ -26,7 +26,34 @@
     }
     return result;
   };
-  const height = Math.min(innerHeight, document.documentElement.clientHeight || innerHeight);
-  return [edge(Math.max(0, -scrollY) + 1, globalThis.__xenonReportBackground?.()),
-          bottom ? edge(height - 1) : -1];
+  const bottomBar = () => {
+    const height = document.documentElement.clientHeight || innerHeight;
+    const y = Math.min(innerHeight, height) - 1;
+    const hits = document.elementsFromPoint(innerWidth / 2, y);
+    const visible = edge(y, hits);
+    if (visible >= 0 || innerHeight >= height) return visible;
+
+    // Before obscured insets, the status band can push a whole footer below WebKit's last
+    // hit-testable row. Look for bars at the ends of the containers under that row, including
+    // the body. Bound the work even if the container is an article with thousands of children.
+    const candidates = new Set();
+    for (const parent of [document.body, ...hits.slice(0, 3)]) {
+      if (!parent || parent === document.documentElement) continue;
+      let first = parent.firstElementChild, last = parent.lastElementChild;
+      for (let i = 0; i < 4 && first && last; i++) {
+        candidates.add(last);
+        candidates.add(first);
+        first = first.nextElementSibling;
+        last = last.previousElementSibling;
+      }
+    }
+    for (const element of candidates) {
+      if (!isBar(element)) continue;
+      const box = element.getBoundingClientRect();
+      if (box.top <= height - 1 && box.bottom > height - 1 && box.right > 0 && box.left < innerWidth
+          && box.height < maxHeight) return box.height / innerWidth;
+    }
+    return -1;
+  };
+  return [edge(Math.max(0, -scrollY) + 1, globalThis.__xenonReportBackground?.()), bottom ? bottomBar() : -1];
 }

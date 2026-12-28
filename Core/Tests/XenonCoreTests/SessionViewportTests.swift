@@ -722,7 +722,10 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let result = try await pane.view.callAsyncJavaScript("""
             const rect = Element.prototype.getBoundingClientRect;
             const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: document.documentElement.clientHeight - 1 });
+            // The status band clips the whole footer out of the hit-testable viewport.
+            const hits = document.elementsFromPoint.bind(document);
+            Object.defineProperty(window, 'innerHeight', { configurable: true, value: document.documentElement.clientHeight - 82 });
+            document.elementsFromPoint = (x, y) => y >= innerHeight ? [] : hits(x, y);
             let reads = 0;
             Element.prototype.getBoundingClientRect = function() {
               if (this.tagName === 'P') reads++;
@@ -733,6 +736,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
               return [Math.round(bars[1] * innerWidth), reads];
             } finally {
               Element.prototype.getBoundingClientRect = rect;
+              delete document.elementsFromPoint;
               if (height) Object.defineProperty(window, 'innerHeight', height);
               else delete window.innerHeight;
             }

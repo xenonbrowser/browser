@@ -8,6 +8,7 @@
     nodes.delete(node);
   }
   function enqueue(root) {
+    if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.TEXT_NODE) return;
     if (!root.isConnected || (root !== document.body && !root.parentElement?.closest('body'))) return;
     roots.add(root);
     // Coalesce bursts without starving a page that is constantly changing.
@@ -26,12 +27,12 @@
       } else {
         for (const root of change.removedNodes) {
           if (root.isConnected) continue;
-          roots.delete(root);
           if (walker && !walker.root.isConnected) walker = null;
-          const removed = document.createNodeIterator(root, NodeFilter.SHOW_TEXT);
+          // An added element can still be queued when an ancestor disappears between batches.
+          const removed = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
           for (let node; (node = removed.nextNode());) {
             roots.delete(node);
-            forget(node);
+            if (node.nodeType === Node.TEXT_NODE) forget(node);
           }
         }
         for (const root of change.addedNodes) enqueue(root);

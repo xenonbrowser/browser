@@ -428,6 +428,21 @@ struct PageToolsTests {
         #expect(try await run(paragraph("last-child"), in: view) as? String == "ADDED")
 
         #expect(try await run("visits", in: view) as? Int == 0)
+
+        // While translation is paused, a live page can add text inside a panel and then remove the panel.
+        // Resuming must not visit the queued descendants of discarded panels.
+        _ = try await view.callAsyncJavaScript("""
+            const panel = document.body.appendChild(document.createElement('section'));
+            const child = panel.appendChild(document.createElement('p'));
+            child.textContent = 'temporary';
+            await Promise.resolve();
+            panel.remove();
+            await Promise.resolve();
+            globalThis.detachedReads = 0;
+            Object.defineProperty(child, 'isConnected', { get() { detachedReads++; return false; } });
+            """, contentWorld: .defaultClient)
+        try await translate()
+        #expect(try await run("detachedReads", in: view) as? Int == 0)
         let edit = "document.querySelector('p:first-child').firstChild.nodeValue"
         try await run(edit + " = 'second'", in: view)
         let delayed = try await run(PageTools.textsToTranslate, in: view) as? [[String]] ?? []
