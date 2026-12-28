@@ -590,6 +590,7 @@
       "XenonTests/BrowserSessionTests/testScreenshotOfAPanelThatCannotOpenUpSaysOnlyTheVisibleAreaWasCaptured",
       "XenonTests/BrowserSessionTests/testASmallScrollingBoxDoesNotInterruptAScreenshot",
       "XenonTests/BrowserSessionTests/testPrivateLockCancelsPendingScreenshotEvenAfterUnlock",
+      "XenonTests/BrowserSessionTests/testPrivateLockKeepsTheBitmapReservedUntilTheScreenshotWorkerExits",
       "XenonTests/BrowserSessionTests/testOversizedPageRefusesScreenshotWithoutSharingAPartialImage",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkup",
       "XenonTests/BrowserSessionTests/testPrivateLockDismissesMarkupThatIsStillOpening",
