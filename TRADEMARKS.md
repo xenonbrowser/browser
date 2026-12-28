@@ -6,11 +6,11 @@ and link to [the project](https://xenonbrowser.com).
 
 ## What we reserve
 
-We claim **Xenon**, **Xenon Browser**, **Xenon Sync**, the faceted **X**, the Sync orbit mark and our
-distinctive app icons as trademarks for our products and services. We reserve all trademark rights
-from each mark’s first use, including rights in earlier designs and names. This covers confusingly
-similar branding as well as exact copies. Under GPLv3 §7(e), we decline to grant trademark rights
-in these marks through the software license.
+We claim **Xenon**, **Xenon Browser**, **Xenon Accounts**, **Xenon Account**, **Xenon Sync**,
+the faceted **X**, the Sync orbit mark and our distinctive app icons as trademarks for our products
+and services. We reserve all trademark rights from each mark’s first use, including rights in
+earlier designs and names. This covers confusingly similar branding as well as exact copies.
+Under GPLv3 §7(e), we decline to grant trademark rights in these marks through the software license.
 
 We reserve all copyrights we hold in the separate Xenon brand artwork. This includes logo and glyph
 files, wordmark artwork, primary and alternate app icons, their layers and exports, the stars and warp designs, and
