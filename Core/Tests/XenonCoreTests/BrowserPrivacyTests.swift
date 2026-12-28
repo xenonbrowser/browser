@@ -2134,6 +2134,14 @@ final class BrowserPrivacyTests: XCTestCase {
         try await checkMixedRefresh(badRule: "example.org##+js(noop)")
     }
 
+    func testTruncatedExceptionsKeepTheWorkingEditionWhileSiblingAdvances() async throws {
+        // The sibling also declares the first exception, so it needs no new slot.
+        var rules = "@@/needed.png$image\n"
+        for index in 1..<200_000 { rules += "news.example#@#.ad\(index)\n" }
+        rules += "/partial.png$image\n@@/partial.png$image"
+        try await checkMixedRefresh(badRule: rules)
+    }
+
     func testRejectedDownloadKeepsPriorEditionWhileSiblingAdvances() async throws {
         try await checkMixedRefresh(badRule: "/partial.png$image\n##.rejected")
     }

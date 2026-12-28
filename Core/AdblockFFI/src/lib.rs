@@ -48,6 +48,7 @@ pub struct XenonRuleLists {
     exception_source_count: usize,
     skipped: usize,
     failed: bool,
+    exceptions_truncated: bool,
 }
 
 // WebKit now distinguishes fetch, ping and websocket loads, and can scope a
@@ -772,6 +773,7 @@ pub unsafe extern "C" fn xenon_convert_filters(
                     exception_source_count: made.exception_sources.len(),
                     skipped: made.skipped + skipped,
                     failed: false,
+                    exceptions_truncated: *skipped > 0,
                 },
             );
         }
@@ -803,6 +805,7 @@ pub unsafe extern "C" fn xenon_convert_filters(
                 exception_source_count: 0,
                 skipped,
                 failed: true,
+                exceptions_truncated: false,
             },
         );
     }

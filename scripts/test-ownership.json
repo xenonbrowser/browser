@@ -662,6 +662,7 @@
     "Browser/FilterLists": [
       "@filters",
       "@filterDownloads",
+      "XenonTests/BrowserPrivacyTests/testTruncatedExceptionsKeepTheWorkingEditionWhileSiblingAdvances",
       "XenonTests/BrowserPrivacyTests/testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances"
     ],
     "Browser/AppLinks": [

@@ -461,6 +461,10 @@ final class FilterLists: ObservableObject {
         var working = Set<String>()
         for converted in FilterListConverter.ruleLists(from: texts) {
             let ids = converted.owners.map { owners[$0].id }
+            if converted.exceptionsTruncated {
+                result.unsupported.formUnion(ids)
+                continue
+            }
             result.rules.append(contentsOf: converted.lists)
             result.snapshot.owners.append(contentsOf: repeatElement(ids, count: converted.lists.count))
             let exceptionSources = converted.exceptionSources.map { owners[$0].id }
@@ -468,7 +472,7 @@ final class FilterLists: ObservableObject {
             // A source can consist of exceptions for the others, and they can leave another without any rule.
             if !converted.lists.isEmpty || !exceptionSources.isEmpty { working.formUnion(ids + exceptionSources) }
         }
-        result.unsupported = Set(owners.map(\.id)).subtracting(working)
+        result.unsupported.formUnion(Set(owners.map(\.id)).subtracting(working))
         return result
     }
 
