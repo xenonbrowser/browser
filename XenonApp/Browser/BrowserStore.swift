@@ -369,8 +369,9 @@ final class BrowserStore {
                 followThemeAccess()
             }
             restoreSettings = Task { [weak self] in
-                let saved = await SnapshotReader(defaults: defaults).offPool { $0.settings() }
+                let (saved, reader) = await SnapshotReader(defaults: defaults).readLists { $0.settings() }
                 guard let self, !disposed else { return }
+                reader.reportDamage(excluding: clearedHistory ? Keys.searches : nil)
                 apply(saved)
                 restoreSettings = nil
                 for window in windows.allObjects { window.resumeSearches() }
@@ -498,10 +499,17 @@ final class BrowserStore {
             snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
         }
 
+        // A damaged list cannot be filtered reliably when the user asks to forget activity.
+        func forgetBackup(for key: String) {
+            let backup = SnapshotReader.backupKey(key)
+            if defaults.object(forKey: backup) != nil { defaults.removeObject(forKey: backup) }
+        }
+
         // A rule can reach disk before a window's cleanup. Enforce it at restore too.
         func closedTabs(for key: String, restoring saved: [TabManager.ClosedTab]) -> [TabManager.ClosedTab] {
             let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
             guard !unrecordedSites.isEmpty || excludeAdult else { return saved }
+            forgetBackup(for: key)
             let kept = saved.filter {
                 !PrivacyController.isUnrecorded($0.url?.host, manual: unrecordedSites, excludeAdultSites: excludeAdult)
             }
@@ -511,10 +519,12 @@ final class BrowserStore {
 
         // Include scenes UIKit hasn't reconnected yet, even if a rule is about to be removed.
         func purgeClosedTabs() {
+            forgetBackup(for: Keys.history)
             var keys = Set(sceneIDs.map { session(for: $0).closed })
             for window in windows.allObjects {
                 let key = window.session.closed
                 keys.remove(key)
+                forgetBackup(for: key)
                 if let kept = window.tabManager.forgetUnrecorded() { snapshots.save(kept, key: key) }
             }
             for key in keys {
@@ -583,6 +593,7 @@ final class BrowserStore {
         }
 
         func invalidateHistory() {
+            forgetBackup(for: Keys.history)
             for window in windows.allObjects {
                 window.tabManager.cancelLaunchPicture()
                 for tab in window.tabManager.tabs { tab.snapshots.clearLaunchPicture() }
@@ -1272,9 +1283,67 @@ final class BrowserStore {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    /// UserDefaults supports concurrent reads. Only immutable values leave this reader.
+    /// A bad row must not discard its neighbors. Scalar settings still decode atomically.
+    static func read<Element: Decodable>(_ defaults: UserDefaults, _ type: [Element].Type, key: String) -> [Element]? {
+        var reader = SnapshotReader(defaults: defaults)
+        let values = reader.read(type, key: key)
+        reader.reportDamage()
+        return values
+    }
+
+    private struct SavedList<Element: Decodable>: Decodable {
+        var values: [Element] = []
+        var skipped = 0
+
+        init(from decoder: any Decoder) throws {
+            var rows = try decoder.unkeyedContainer()
+            if let count = rows.count { values.reserveCapacity(count) }
+            while !rows.isAtEnd {
+                let index = rows.currentIndex
+                do {
+                    values.append(try rows.decode(Element.self))
+                } catch {
+                    // JSONDecoder leaves a failed value at the cursor. Advance past the entire value.
+                    if rows.currentIndex == index { _ = try rows.superDecoder() }
+                    skipped += 1
+                }
+            }
+        }
+    }
+
+    /// One read batch. Workers return damage alongside decoded values so defaults observers run
+    /// on main before restoration can save over an unreadable list.
     struct SnapshotReader: @unchecked Sendable {
         let defaults: UserDefaults
+        private var damage: [(key: String, skipped: Int, unreadable: Data?)] = []
+
+        init(defaults: UserDefaults) { self.defaults = defaults }
+
+        mutating func read<Element: Decodable>(_ type: [Element].Type, key: String) -> [Element]? {
+            guard let data = defaults.data(forKey: key) else { return nil }
+            let list = try? JSONDecoder().decode(SavedList<Element>.self, from: data)
+            if let list, list.skipped == 0 { return list.values }
+            let recovered = list.flatMap { $0.values.isEmpty ? nil : $0.values }
+            damage.append((key, list?.skipped ?? 0, recovered == nil ? data : nil))
+            return recovered
+        }
+
+        func hasDamage(for key: String) -> Bool { damage.contains { $0.key == key } }
+
+        static func backupKey(_ key: String) -> String { key + ".unreadable" }
+
+        @MainActor func reportDamage(excluding excludedKey: String? = nil) {
+            for issue in damage {
+                if issue.skipped > 0 {
+                    DiagnosticLog.record("Skipped \(issue.skipped) unreadable entries in a saved list")
+                } else {
+                    DiagnosticLog.record("Could not decode a saved list")
+                }
+                guard let data = issue.unreadable, issue.key != excludedKey else { continue }
+                let backup = Self.backupKey(issue.key)
+                if defaults.object(forKey: backup) == nil { defaults.set(data, forKey: backup) }
+            }
+        }
 
         struct Settings: Sendable {
             var preferences: BrowserPreferences
@@ -1285,15 +1354,23 @@ final class BrowserStore {
             var links: LinkRules
         }
 
-        func settings() -> Settings {
+        mutating func settings() -> Settings {
             Settings(
                 preferences: BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? .init(),
-                exclusions: BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [],
-                exceptions: BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [],
-                searches: BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? [],
+                exclusions: read([String].self, key: Keys.unrecordedSites) ?? [],
+                exceptions: read([String].self, key: Keys.shieldExceptions) ?? [],
+                searches: read([String].self, key: Keys.searches) ?? [],
                 sites: BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:],
                 links: BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? .init()
             )
+        }
+
+        func readLists<T: Sendable>(_ work: @escaping @Sendable (inout Self) -> T) async -> (T, Self) {
+            await offPool { source in
+                var reader = source
+                let value = work(&reader)
+                return (value, reader)
+            }
         }
 
         /// Storage can stall. A read waits on a dispatch thread, never on one Swift concurrency's

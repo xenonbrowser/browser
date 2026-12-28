@@ -183,12 +183,81 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: key).last?.url, last)
     }
 
+    func testDamagedRowsLeaveTheRestOfEachSavedListInOrder() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let urls = try ["first", "last"].map { try XCTUnwrap(URL(string: "https://\($0).example/")) }
+        func damage<T: Encodable>(_ rows: [T], key: String) throws {
+            let data = try JSONEncoder().encode(rows)
+            var objects = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Any])
+            objects.insert(["title": "sensitive marker", "url": 4], at: 1)
+            fixture.defaults.set(try JSONSerialization.data(withJSONObject: objects), forKey: key)
+        }
+        try damage(urls.map { BrowserFixture.Tab(title: "Page", url: $0, group: nil, selected: nil) }, key: "browser.session.v1")
+        let now = Date()
+        let pages = urls.map { Bookmark(title: "Page", url: $0, createdAt: now) }
+        for key in ["browser.bookmarks.v1", "browser.readingList.v1", "browser.recentlyClosed.v1"] {
+            try damage(pages, key: key)
+        }
+        try damage(urls.map { QuickLink(title: "Page", address: $0.absoluteString) }, key: "browser.shortcuts.v1")
+        try damage(urls.map { HistoryEntry(title: "Page", url: $0, lastVisitedAt: now) }, key: "browser.history.v1")
+        DiagnosticLog.clear()
+        defer { DiagnosticLog.clear() }
+        let browser = await fixture.browser()
+        XCTAssertEqual(browser.tabManager.tabs.compactMap(\.url), urls)
+        XCTAssertEqual(browser.tabManager.recentlyClosed.compactMap(\.url), urls)
+        XCTAssertEqual(browser.profile.bookmarks, pages)
+        XCTAssertEqual(browser.profile.readingList, pages)
+        XCTAssertEqual(browser.profile.shortcuts.map(\.address), urls.map(\.absoluteString))
+        XCTAssertEqual(browser.profile.history.map(\.url), urls)
+        XCTAssertTrue(DiagnosticLog.text.contains("Skipped 1 unreadable"))
+        XCTAssertFalse(DiagnosticLog.text.contains("sensitive marker"))
+    }
+
+    func testUnreadableSessionKeepsOneRecoveryCopyAcrossSaves() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let key = "browser.session.v1"
+        let corrupt = Data("[{".utf8)
+        fixture.defaults.set(corrupt, forKey: key)
+        let browser = await fixture.browser()
+        XCTAssertEqual(fixture.defaults.data(forKey: key), corrupt)
+        await browser.tabManager.noteLeaving().value
+        XCTAssertEqual(fixture.defaults.data(forKey: key + ".unreadable"), corrupt)
+        XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: key).count, 1)
+        fixture.defaults.set(Data("[null]".utf8), forKey: key)
+        let next = await fixture.browser()
+        await next.tabManager.noteLeaving().value
+        XCTAssertEqual(fixture.defaults.data(forKey: key + ".unreadable"), corrupt)
+        XCTAssertEqual(fixture.defaults.writeCount(key + ".unreadable"), 1)
+    }
+
+    func testEmptyWindowAddressRestoresAsABlankTabBesideItsOpener() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try XCTUnwrap(URL(string: "about:blank#opener"))
+        try fixture.write([BrowserFixture.Tab(title: "Opener", url: page, group: nil, selected: true)], key: "browser.session.v1")
+        let browser = await fixture.browser()
+        let opener = try XCTUnwrap(browser.tabManager.selectedTab)
+        let empty = try XCTUnwrap(URLComponents().url)
+        XCTAssertTrue(empty.absoluteString.isEmpty)
+        _ = try XCTUnwrap(browser.tabManager.openWindow(opener.displayWebView().configuration, url: empty, prompt: nil, from: opener))
+        await browser.tabManager.noteLeaving().value
+        let restored = await fixture.browser()
+        XCTAssertEqual(restored.tabManager.tabs.map(\.url), [page, nil])
+    }
+
     func testLaunchDoesNotReadTheLibraryOnMain() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        let page = try XCTUnwrap(URL(string: "https://history.example/"))
+        let entry = HistoryEntry(title: "Visit", url: page)
+        try fixture.write(Array(repeating: entry, count: 1_000), key: "browser.history.v1")
         let browser = fixture.launch()
         XCTAssertNotNil(browser.tabManager.selectedTab)
         await browser.tabManager.finishRestoration()
+        XCTAssertEqual(browser.profile.history.count, 1_000)
+        XCTAssertEqual(fixture.defaults.historyReads, 1)
         XCTAssertFalse(fixture.defaults.readLibraryOnMain)
         XCTAssertEqual(fixture.defaults.launchReadsOnMain, [])
     }

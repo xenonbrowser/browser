@@ -525,12 +525,17 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     var beforeSessionRead: (@Sendable () -> Void)?
     private(set) var readLibraryOnMain = false
     private(set) var launchReadsOnMain: Set<String> = []
+    private(set) var historyReads = 0
 
     override func data(forKey key: String) -> Data? {
         if Thread.isMainThread, [BrowserStore.Keys.preferences, BrowserStore.Keys.unrecordedSites,
             BrowserStore.Keys.shieldExceptions, BrowserStore.Keys.searches, BrowserStore.Keys.sites,
             BrowserStore.Keys.links, BrowserStore.Keys.groups, BrowserStore.Keys.recentlyClosed,
             "xenon.filters.snapshot"].contains(key) { launchReadsOnMain.insert(key) }
+        if key == "browser.history.v1" {
+            lock.withLock { historyReads += 1 }
+            if Thread.isMainThread { readLibraryOnMain = true }
+        }
         if key == "browser.bookmarks.v1" {
             if Thread.isMainThread { readLibraryOnMain = true }
             else { beforeLibraryRead?() }
