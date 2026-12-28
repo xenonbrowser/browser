@@ -295,6 +295,10 @@
     "contextual": "XenonTests/BrowserSessionTests/testDisablingContextualButtonsLeavesListeningInThePageMenu",
     "editingInReader": "XenonTests/EdgeToolbarHostedTests/testEditingInReaderShowsTheUsualButtonsAndMore",
     "manageProfiles": "XenonTests/ProfileHostedTests/testManageProfilesFromSettings",
+    "profileLockRemoval": [
+      "XenonTests/ProfileHostedTests/testPendingLinkBeforeParentAppearanceWhenAnotherWindowRemovesLock",
+      "XenonTests/ProfileHostedTests/testDeferredLinkWhenAnotherWindowRemovesLock"
+    ],
     "quickProfiles": [
       "@profileSwitch",
       "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
@@ -539,6 +543,7 @@
   },
   "app": {
     "XenonApp": [
+      "@profileLockRemoval",
       "XenonTests/ProfileHostedTests/testLeavingALockedProfileShowsTheOtherProfilesTheme",
       "XenonTests/ProfileHostedTests/testLockedProfileKeepsItsThemeAndAppearance",
       "@hostedSmoke",
@@ -679,6 +684,7 @@
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "Browser/BrowserProfiles": [
+      "@profileLockRemoval",
       "@profilePages",
       "@websiteProfile",
       "XenonTests/SettingsHostedTests/testOpeningAnAssignedLinkHerePreservesBackHistory",

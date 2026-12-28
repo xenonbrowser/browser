@@ -28,7 +28,8 @@ final class HostedBrowser {
     private static let purchases = Result { try SKTestSession(configurationFileNamed: "Support") }
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
-         prepare: (BrowserFixture) throws -> Void = { _ in }) async throws {
+         prepare: (BrowserFixture) throws -> Void = { _ in },
+         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }) async throws {
         // XCTest can start the first test before UIKit activates the host window.
         try await test.awaitCondition("Foreground browser scene") { HostedScene.foreground != nil }
         _ = try Self.purchases.get()
@@ -57,7 +58,8 @@ final class HostedBrowser {
         feedback = try Self.composer(feedbackPreview, fixture: fixture, following: following)
         let updates = UpdateNotices(defaults: defaults, reports: feedback.reports, preview: feedbackPreview != nil)
         let browser = fixture.launch(updates: updates, downloads: DownloadStore(directory: folder, journal: defaults),
-                                     support: SupportStore(defaults: defaults, application: { icons }))
+                                     support: SupportStore(defaults: defaults, application: { icons }),
+                                     authenticateOwner: authenticateOwner)
         profiles = BrowserProfiles(original: browser.profile, support: fixture.directory,
                                    credentials: { _ in KagiSession(read: { nil }, write: { _ in }) })
         test.addTeardownBlock { @MainActor [profiles] in

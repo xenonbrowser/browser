@@ -189,6 +189,14 @@ final class BrowserProfiles: ObservableObject {
             }
         }
         catalog.identities = (catalog.identities ?? []).filter { $0.id != draft.id } + [draft]
+        if changingLock, !draft.locked {
+            // The active scene's entry and foreground observers can run before
+            // its parent appears. Uncover only live windows of this profile now.
+            let profile: BrowserStore.Profile? = if let id = draft.id { loaded[id] } else { original }
+            for window in profile?.windows.allObjects ?? [] where window.covered && !window.retired {
+                window.uncoverProfile()
+            }
+        }
         theme?.apply(in: preferences(for: draft.id))
         return true
     }
