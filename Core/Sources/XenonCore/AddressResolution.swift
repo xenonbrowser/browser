@@ -13,8 +13,10 @@ private func address(_ template: String, for text: String) -> URL? {
     // including explicit searches and suggestions. A plain email address is still searchable.
     if text.contains("@") {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard URLComponents(string: input)?.user == nil,
-              URLComponents(string: "https://" + input)?.password == nil else { return nil }
+        guard URLComponents(string: input)?.user == nil else { return nil }
+        // Only infer an authority for a single address, never for prose like "contact: a@b".
+        if !input.contains(where: \.isWhitespace),
+           URLComponents(string: "https://" + input)?.password != nil { return nil }
     }
     let value = formValue(text)
     return URL(string: template.replacingOccurrences(of: "%s", with: value).replacingOccurrences(of: "{query}", with: value))

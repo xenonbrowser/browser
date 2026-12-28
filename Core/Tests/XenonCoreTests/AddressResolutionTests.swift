@@ -268,6 +268,8 @@ struct AddressResolutionTests {
                 == "xenon browser ios"
         )
         #expect(email?.kind == .search(query: "hello@example.com", engine: .duckDuckGo))
+        let contact = "contact: alice@example.com"
+        #expect(resolver.resolveDetailed(contact)?.kind == .search(query: contact, engine: .duckDuckGo))
     }
 
     @Test(arguments: ["javascript:alert(1)", "https://", "http:///test", "https://:8080"])
