@@ -1810,13 +1810,6 @@ extension BrowserTab: WKNavigationDelegate {
         let httpsFirst = privacySettings?.upgradeConnections == true
             && privacySettings?.shieldLevel != .off && usesFilters(for: page)
         preferences.preferredHTTPSNavigationPolicy = httpsFirst ? .automaticFallbackToHTTP : .keepAsRequested
-        if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
-            // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
-            // ponytail: WebKit's frozen desktop prefix, written out; revisit if WebKit changes it.
-            let agent = desktop ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-                + "(KHTML, like Gecko) \(Self.safariVersion) Safari/605.1.15" : nil
-            if webView.customUserAgent != agent { webView.customUserAgent = agent }
-        }
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
@@ -1875,8 +1868,8 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
-        if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS,
-           url.host != webView.url?.host, !navigationAction.shouldPerformDownload {
+        if navigationAction.targetFrame == nil, url.isHTTPOrHTTPS, !navigationAction.shouldPerformDownload,
+           Self.changesHost(url, from: webView.url) {
             guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
         }
         if navigationAction.targetFrame?.isMainFrame == true, url.isHTTPOrHTTPS {
@@ -1895,7 +1888,7 @@ extension BrowserTab: WKNavigationDelegate {
             let isOwnLoad = url == ownLoad
             if isOwnLoad { ownLoad = nil }
             let handoff = !isOwnLoad && followsTap && !navigationAction.shouldPerformDownload
-                && url.host != webView.url?.host
+                && Self.changesHost(url, from: webView.url)
             if handoff {
                 guard let result = await route(destination, in: webView), !result.handed else { return (.cancel, preferences) }
                 linkPrompt = result.prompt
@@ -1911,7 +1904,8 @@ extension BrowserTab: WKNavigationDelegate {
                 return (.cancel, preferences)
             }
         }
-        if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
+        if navigationAction.shouldPerformDownload { return (.download, preferences) }
+        if navigationAction.targetFrame?.isMainFrame == true {
             traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView, while: current)
             guard current() else { return (.cancel, preferences) }
@@ -1920,7 +1914,18 @@ extension BrowserTab: WKNavigationDelegate {
             allowedNavigation = true
             traceNavigation("policy allowed", in: webView)
         }
-        return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
+        if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
+            // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
+            // ponytail: WebKit's frozen desktop prefix, written out; revisit if WebKit changes it.
+            let agent = desktop ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+                + "(KHTML, like Gecko) \(Self.safariVersion) Safari/605.1.15" : nil
+            if webView.customUserAgent != agent { webView.customUserAgent = agent }
+        }
+        return (.allow, preferences)
+    }
+
+    static func changesHost(_ destination: URL, from source: URL?) -> Bool {
+        destination.host?.lowercased() != source?.host?.lowercased()
     }
 
     static func canDisplay(_ url: URL) -> Bool {
