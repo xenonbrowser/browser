@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Dark Page and zoom changes now apply to the page you’re reading while another site loads."},
+  {"category": "Fixed", "summary": "Requesting the desktop version while a site loads no longer sends you back to the previous page."}
+]}

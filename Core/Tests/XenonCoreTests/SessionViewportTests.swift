@@ -89,6 +89,60 @@ final class SessionViewportTests: BrowserSessionTestCase {
         }
     }
 
+    func testSiteAppearanceFollowsTheDisplayedPageUntilCommit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let requested = expectation(description: "The other site is loading")
+        let release = DispatchGroup()
+        release.enter()
+        let local = try LocalPageFixture { path in
+            if path == "/next", release.wait(timeout: .now()) == .timedOut {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Destination never released") }
+            }
+            return ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <body style="margin:0;height:300vh;background:white;font:24px system-ui">
+                <h1>\(path == "/" ? "Current page" : "Next page")</h1>Reading preferences
+                """.utf8))
+        }
+        let page = try local.url()
+        var address = try XCTUnwrap(URLComponents(url: local.url("/next"), resolvingAgainstBaseURL: false))
+        address.host = "localhost"
+        let next = try XCTUnwrap(address.url)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        try await completedNavigation(of: tab, action: { tab.load(next) }) {
+            defer { release.leave() }
+            await fulfillment(of: [requested], timeout: 15)
+            XCTAssertEqual(tab.displayedPage, page)
+            XCTAssertEqual(tab.url, next)
+            let navigation = try XCTUnwrap(tab.currentNavigation)
+            browser.privacy.updateSite(for: next) { $0.darkPage = true; $0.zoom = 1.5 }
+            XCTAssertFalse(tab.isDarkPage)
+            XCTAssertEqual(tab.effectiveZoom, 1)
+            browser.privacy.updateSite(for: page) { $0.darkPage = true; $0.zoom = 1.25; $0.desktop = true }
+            XCTAssertTrue(tab.currentNavigation === navigation)
+            XCTAssertTrue(tab.isDarkPage)
+            XCTAssertEqual(tab.effectiveZoom, 1.25)
+            try await assertViewport(view, in: window, zoom: 125)
+            let centre = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+            let colour = try shownColours(in: window, at: [centre], attachment: "Current site during navigation")[0]
+            XCTAssertTrue(matches(colour, [24, 26, 27]), "Current page background: \(colour)")
+            browser.privacy.forgetSite(try XCTUnwrap(page.host))
+            XCTAssertFalse(tab.isDarkPage)
+        }
+        XCTAssertEqual(tab.displayedPage, next)
+        XCTAssertTrue(tab.isDarkPage)
+        try await assertViewport(view, in: window, zoom: 150)
+    }
+
     func testSiteZoomFitsAtTheLargestTextSize() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

@@ -13,7 +13,6 @@ final class StandInHost: BrowserTabHost {
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     var linkVerdict: ((URL) -> LinkVerdict)?
     var handLink: ((URL, LinkApp?) async -> Bool)?
-    var siteSettings: ((URL?) -> SiteSettings)?
     var isExcepted: ((URL) -> Bool)?
     var isSceneBackgrounded: (() -> Bool)?
     var stylesheetPolicy: ((String, WKFrameInfo?, WKWebView) async throws -> Bool)?
@@ -45,7 +44,7 @@ final class StandInHost: BrowserTabHost {
     }
     func noteAppFound(for url: URL, from tab: BrowserTab) { window?.noteAppFound(for: url, from: tab) }
     func siteSettings(for page: URL?) -> SiteSettings {
-        siteSettings?(page) ?? window?.siteSettings(for: page) ?? SiteSettings()
+        window?.siteSettings(for: page) ?? SiteSettings()
     }
     func rememberDarkPage(_ choice: Bool?, for page: URL?) { window?.rememberDarkPage(choice, for: page) }
     func rememberLocation(_ allowed: Bool, for page: URL?) { window?.rememberLocation(allowed, for: page) }
