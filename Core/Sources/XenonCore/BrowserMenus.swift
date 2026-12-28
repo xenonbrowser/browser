@@ -220,6 +220,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let unrecordedSites = "Unrecorded Sites"
         public static let excludeAdultSites = "Automatically Exclude Adult Sites"
         public static let lockHistory = "Lock History"
+        public static let browsingTotals = "Local Browsing Stats"
         public static let websiteData = "Website Data"
         public static let clearHistoryAndWebsiteData = "Clear History and Website Data"
         public static let privateTheme = "Private Theme"
@@ -289,6 +290,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         (Control.unrecordedSites, ["don’t record", "history", "recently closed", "adult"]),
                         (Control.excludeAdultSites, ["adult", "nsfw", "unrecorded", "history"]),
                         (Control.lockHistory, ["history", "face id", "touch id", "passcode"]),
+                        (Control.browsingTotals, ["history", "statistics", "usage", "totals"]),
                         (Control.websiteData, ["cookies", "storage"]), (Control.clearHistoryAndWebsiteData, [])]
         #if XENON_FEATURE_SYNC
         case .sync: [(Control.setUpSync, ["create account", "sign up", "bookmarks", "encryption"]),

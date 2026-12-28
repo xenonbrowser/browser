@@ -330,6 +330,7 @@ final class PrivacyController {
         browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
         // A launch read may finish even after the user removes the new rule.
         if profile.hydrateLibrary != nil { profile.removedHosts.insert(host) }
+        profile.forgetTotals { Self.matches($0, in: [host]) }
         profile.history.removeAll { Self.matches($0.url.host, in: [host]) }
         browser.persist(profile.history, key: Keys.history)
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }

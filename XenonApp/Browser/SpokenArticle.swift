@@ -27,6 +27,8 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var needsActivation = false
     private var resumeAttempt: UUID?
     private var title = ""
+    /// When the reading now heard started or went on.
+    private var heardSince: ContinuousClock.Instant?
     @Published private(set) var tabID: UUID?
     @Published private(set) var paused = false
     @Published private(set) var previewing = false
@@ -197,7 +199,15 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if source?.isPrivateLocked() == true { stop() }
     }
 
+    private func countHeard() {
+        guard let since = heardSince else { return }
+        heardSince = nil
+        let seconds = Int(since.duration(to: .now).components.seconds)
+        if seconds > 0 { source?.count(.tally(.secondsListened, seconds)) }
+    }
+
     func stop(haptics: BrowserHaptics? = nil) {
+        countHeard()
         request = UUID()
         source = nil
         resumeAttempt = nil
@@ -224,6 +234,8 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func publish() {
+        countHeard()
+        if !paused { heardSince = .now }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: title, MPNowPlayingInfoPropertyPlaybackRate: paused ? 0.0 : 1.0
         ]
