@@ -1888,15 +1888,20 @@ extension BrowserTab: WKNavigationDelegate {
             // one navigation we started, never just its type or the provisional URL.
             let requested = bundledLoad?.navigation === currentNavigation && bundledLoad?.url == url
                 && navigationAction.navigationType == .other
-            let picked = navigationAction.navigationType == .backForward && historyPick?.address == Self.publicURL(url)
+            // Native Back/Forward bypasses pick(_:) but WebKit has already selected
+            // the entry and its URL. A scripted history traversal still names the
+            // website here, even though both actions have type .backForward.
+            let history = webView.backForwardList
+            let returning = navigationAction.navigationType == .backForward &&
+                (historyPick?.address == Self.publicURL(url) || (webView.url == url && history.currentItem?.url == url))
             let source = navigationAction.sourceFrame as WKFrameInfo?
             // The frame request can be empty for custom schemes. Use the current
             // history item, which still belongs to the committed document.
             let internalLink = displayedScheme == ReleaseNotes.bundledScheme &&
-                webView.backForwardList.currentItem?.url.scheme == ReleaseNotes.bundledScheme &&
+                history.currentItem?.url.scheme == ReleaseNotes.bundledScheme &&
                 (navigationAction.navigationType == .reload ||
                  (source?.webView === webView && source?.isMainFrame == true))
-            guard requested || picked || internalLink else { return (.cancel, preferences) }
+            guard requested || returning || internalLink else { return (.cancel, preferences) }
             bundledLoad = nil
         }
         if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
