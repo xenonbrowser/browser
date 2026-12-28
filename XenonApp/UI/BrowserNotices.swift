@@ -52,6 +52,7 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.loadCutShort)
+        .animation(noticeMotion, value: tab.deferredSettingsNotice)
         .animation(noticeMotion, value: tab.reader.readerUnavailable)
         .animation(noticeMotion, value: tab.popUps.blockedPopUps.count)
         .animation(noticeMotion, value: tab.popUps.blockedPopUps.noticeID)
@@ -107,6 +108,16 @@ struct BrowserNotices: View {
                 BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
             }
             .noticeLifetime(.popUps, id: id, says: message, action: action, dismiss: dismiss)
+        } else if let id = tab.deferredSettingsNotice {
+            let dismiss: @MainActor () -> Void = {
+                if tab.deferredSettingsNotice == id { tab.deferredSettingsNotice = nil }
+            }
+            let message = "Changes apply the next time this page loads."
+            NoticePill(symbol: "gearshape", trigger: id, dismiss: dismiss) {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                BrowserControl(dismissing: "Dismiss settings notice", action: dismiss)
+            }
+            .noticeLifetime(.changesSaved, id: id, says: message, dismiss: dismiss)
         } else if let id = tab.loadCutShort {
             let dismiss: @MainActor () -> Void = { if tab.loadCutShort == id { tab.loadCutShort = nil } }
             let message = "This page didn’t finish loading.", action = tab.holdsCallback ? nil : "Reload"

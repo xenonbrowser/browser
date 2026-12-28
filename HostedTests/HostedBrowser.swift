@@ -29,6 +29,8 @@ final class HostedBrowser {
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
          prepare: (BrowserFixture) throws -> Void = { _ in }) async throws {
+        // XCTest can start the first test before UIKit activates the host window.
+        try await test.awaitCondition("Foreground browser scene") { HostedScene.foreground != nil }
         _ = try Self.purchases.get()
         #if XENON_FEATURE_SYNC
         let device = SyncProfileTests.Device()

@@ -58,6 +58,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let willOpenPage = PassthroughSubject<Void, Never>()
     /// One time the connection dropped while the page on screen was still arriving.
     @Published var loadCutShort: UUID?
+    @Published private(set) var formReload: UUID?
+    @Published var deferredSettingsNotice: UUID?
     @Published var offersVoiceDownload = false
     private var readerEngine: WKUserScript?
     @Published private(set) var isDarkPage = false
@@ -412,6 +414,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
+        let refresh = UIRefreshControl()
+        refresh.addAction(UIAction { [weak self, weak webView, weak refresh] _ in
+            refresh?.endRefreshing()
+            guard let self, let webView, loadedWebView === webView, !webView.isLoading,
+                  !isPrivateLocked(), failedNavigation == nil else { return }
+            reload()
+        }, for: .valueChanged)
+        webView.scrollView.refreshControl = refresh
         observeWebView(webView)
         scriptDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
             .receive(on: DispatchQueue.main)
@@ -838,8 +848,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
 
-    /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
-    func reload(countsAsVisit: Bool = true) {
+    func reload() {
+        // An interrupted response already retries by address, without replaying the request.
+        if loadedFromForm, failedNavigation == nil, loadCutShort == nil {
+            guard formReload == nil, !isPrivateLocked(), loadedWebView != nil else { return }
+            formReload = UUID()
+            return
+        }
+        performReload(countsAsVisit: true)
+    }
+
+    func answerFormReload(_ id: UUID, send: Bool) {
+        guard formReload == id else { return }
+        formReload = nil
+        guard send, loadedFromForm, !isPrivateLocked(), failedNavigation == nil,
+              loadedWebView?.isLoading == false else { return }
+        performReload(countsAsVisit: true)
+    }
+
+    /// Let WebKit replay its own entry. Xenon never copies the form data.
+    private func performReload(countsAsVisit: Bool) {
         guard let webView = loadedWebView else { return }
         // Settings can replace a committed page before didFinish records its first visit.
         let countsAsVisit = countsAsVisit || (committed && !finished && currentNavigation != nil && reconstruction == nil)
@@ -890,22 +918,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         case page(navigation: WKNavigation, url: URL?)
     }
 
-    func applySettingsReload(_ request: SettingsReload) {
+    func applySettingsReload(_ request: SettingsReload, countsAsVisit: Bool = false) {
         // Changing settings never requests a retry of a failed destination.
         guard failedNavigation == nil else { return }
         if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
-            return reloadForSiteChange(countsAsVisit: false)
         }
-        reload(countsAsVisit: false)
-    }
-
-    private func reloadForSiteChange(countsAsVisit: Bool) {
-        guard !committed, failedNavigation == nil, let target = url, let currentNavigation else {
-            return reload(countsAsVisit: countsAsVisit)
+        guard !loadedFromForm, !submittingForm else {
+            deferredSettingsNotice = UUID()
+            return
         }
-        guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !loadedFromForm, !holdsCallback else { return }
+        guard case .page = request, !committed, let target = url, let currentNavigation else {
+            return performReload(countsAsVisit: countsAsVisit)
+        }
+        guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !holdsCallback else { return }
         // A fresh load would replace Back or Forward. Let WebKit select its history
         // item first, then reload only if that navigation committed at the same URL.
         if historyDestination == target {
@@ -915,7 +942,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
                       picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
         } else {
-            reload(countsAsVisit: countsAsVisit)
+            performReload(countsAsVisit: countsAsVisit)
         }
     }
 
@@ -945,7 +972,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
-        reloadForSiteChange(countsAsVisit: true)
+        if let currentNavigation {
+            applySettingsReload(.page(navigation: currentNavigation, url: url), countsAsVisit: true)
+        }
     }
 
     func findOnPage() {
@@ -1840,8 +1869,6 @@ extension BrowserTab: WKNavigationDelegate {
             case .linkActivated:
                 followsTap = true
                 cleanedLoads = []
-            case .backForward, .formSubmitted, .formResubmitted:
-                followsTap = false
             case .other: break // a redirect of the tap, or a load Xenon started
             default: followsTap = false
             }
@@ -1976,6 +2003,8 @@ extension BrowserTab: WKNavigationDelegate {
 
     /// The document is going away or behind a lock, so nothing it asked for stays on offer.
     private func endDocumentPrompts() {
+        if formReload != nil { formReload = nil }
+        if deferredSettingsNotice != nil { deferredSettingsNotice = nil }
         clearPopUps()
         dialogs.cancelPanel()
     }

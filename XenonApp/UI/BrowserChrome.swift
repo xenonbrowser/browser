@@ -322,6 +322,7 @@ struct BrowserChrome: View {
     }
 
     var body: some View {
+        let hasPrompt = profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil || tab.formReload != nil
         let (controls, buttons) = placement
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
         let atTop = controls.addressAtTop
@@ -452,7 +453,7 @@ struct BrowserChrome: View {
             // Classic Browser's row shares the address's edge, across the pane from a prompt.
             let obstacle = hidden || buttonSlots == 0 || controls.trailing != nil ? nil : pill.offsetBy(dx: 0, dy: band)
             PagePromptLayout(atBottom: atTop, toolbar: obstacle, bar: controls.bar) {
-                if !isEditing && (profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil) {
+                if !isEditing && hasPrompt {
                     PagePromptCard(tab: tab)
                         .id(tab.linkPrompt?.id)
                         .id(profileQuestion)
@@ -464,9 +465,10 @@ struct BrowserChrome: View {
             .animation(motion, value: profileQuestion)
             .animation(motion, value: tab.linkPrompt)
             .animation(motion, value: tab.offeredTheme)
+            .animation(motion, value: tab.formReload)
         }
         .overlay {
-            if showsNotices, !isEditing, profileQuestion == nil, tab.linkPrompt == nil, tab.offeredTheme == nil {
+            if showsNotices, !isEditing, !hasPrompt {
                 // Clip the slide at the inner edge of the address, including when it sits in the status band.
                 // Keep the same notice and expiry task while the toolbar animation moves it.
                 // The hidden page already reserves space for the optional recall pill.

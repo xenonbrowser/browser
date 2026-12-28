@@ -32,9 +32,13 @@ final class HostedScene {
     private var cleanups: [() -> Void] = []
     private static let localKeyboards = NSHashTable<UIWindow>.weakObjects()
 
+    static var foreground: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+    }
+
     func mount(_ view: some View, variant: HostedVariant, test: BrowserSessionTestCase) throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }, "No foreground test scene")
+        let scene = try XCTUnwrap(Self.foreground, "No foreground test scene")
         let restoreAutomation = try HostedAccessibility.publishAccessibility()
         let window = UIWindow(windowScene: scene)
         // Match BrowserFixture.withPublishedView for end-state checks. Keep the app window,
