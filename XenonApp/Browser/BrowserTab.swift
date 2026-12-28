@@ -890,13 +890,27 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
             guard currentNavigation === navigation, url == target else { return }
+            // Before commit WebKit reloads the previous history item. Restart the pending
+            // address instead, preserving whether this navigation records a visit.
+            if !committed, let target, target != displayedPage {
+                guard loadedWebView?.isLoading == true, target.isHTTPOrHTTPS, !loadedFromForm, !holdsCallback else { return }
+                return queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
+                                 picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+            }
         }
         reload(countsAsVisit: false)
     }
 
-    /// A site's stored choice changed while this tab shows it.
-    func siteSettingsChanged(from old: SiteSettings, reload: (SettingsReload) -> Void) {
-        let new = siteSettings(url)
+    /// Appearance belongs to the document on screen. A reload belongs to the navigation in progress.
+    func siteSettingsChanged(for host: String, from old: SiteSettings, to new: SiteSettings, reload: (SettingsReload) -> Void) {
+        if DomainName.normalize(displayedPage?.host) == host {
+            if new.zoom != old.zoom { applyZoom() }
+            if new.darkPage != old.darkPage { applyDarkPagesSetting() }
+        }
+        guard DomainName.normalize(url?.host) == host else { return }
+        if new.darkPage != old.darkPage, !committed, let view = loadedWebView, view.isLoading {
+            stageTheme(wantsDarkPage(url, in: view), in: view)
+        }
         if new.popUpBanners != old.popUpBanners { popUps.refreshPopUpBanner() }
         let desktopChanged = new.desktop != old.desktop
         if desktopChanged { desktopRequest = nil }
@@ -906,10 +920,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let locationChanged = !isPrivate && new.location != old.location && heardAnother
         if desktopChanged || locationChanged, let currentNavigation {
             reload(.page(navigation: currentNavigation, url: url))
-        }
-        if new.zoom != old.zoom { applyZoom() }
-        if new.darkPage != old.darkPage {
-            applyDarkPagesSetting()
         }
     }
 
@@ -938,11 +948,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
     /// so text wraps and `vh` still measures the screen. CSS `zoom` and `WKWebView.pageZoom` both leave a
     /// `100vh` page taller than the screen.
-    var effectiveZoom: Double { zoom ?? siteSettings(url).zoom ?? defaultZoom }
+    var effectiveZoom: Double { zoom ?? siteSettings(displayedPage ?? url).zoom ?? defaultZoom }
 
     private func applyZoom() {
-        let zoom = effectiveZoom
-        Task { _ = await run(PageScripts.app.call("PageZoom", "\(zoom)")) }
+        Task { _ = await run(PageScripts.app.call("PageZoom", "\(effectiveZoom)")) }
     }
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
@@ -969,8 +978,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             applyDarkPagesSetting()
         } else {
             host?.rememberDarkPage(choice, for: page)
-            // Site notifications follow the address, which may already name the next site.
-            if page != url { applyDarkPagesSetting(ifChanged: true) }
         }
     }
 

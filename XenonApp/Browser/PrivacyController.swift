@@ -134,8 +134,10 @@ final class PrivacyController {
         profile.siteSettings[host] = settings == SiteSettings() ? nil : settings
         browser.persist(profile.siteSettings, key: Keys.sites)
         for window in profile.windows.allObjects {
-            for tab in window.tabManager.tabs where DomainName.normalize(tab.url?.host) == host {
-                tab.siteSettingsChanged(from: before) { window.privacy.reloadForSettings(tab, request: $0) }
+            for tab in window.tabManager.tabs {
+                tab.siteSettingsChanged(for: host, from: before, to: settings) {
+                    window.privacy.reloadForSettings(tab, request: $0)
+                }
             }
         }
     }

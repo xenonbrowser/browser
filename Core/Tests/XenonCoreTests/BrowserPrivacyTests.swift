@@ -337,25 +337,25 @@ final class BrowserPrivacyTests: XCTestCase {
         let tab = browser.tabManager.newTab(url: page), view = tab.displayWebView()
         await completedNavigation(of: tab) { view.loadHTMLString("Maps", baseURL: page) }
         var reloads = 0
-        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
-        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        func denyLocation() {
+            tab.siteSettingsChanged(for: "maps.example", from: SiteSettings(), to: SiteSettings(location: false)) { _ in
+                reloads += 1
+            }
+        }
+        denyLocation()
         XCTAssertEqual(reloads, 0, "The page never asked")
-        tab.standIn.siteSettings = { _ in SiteSettings() }
         // No window shows this view, so WebKit asks the question and Xenon never learns the answer.
         let decision = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         XCTAssertEqual(decision, .prompt)
-        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
-        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        denyLocation()
         XCTAssertEqual(reloads, 1)
 
         // A question from the page being left says nothing about the one replacing it.
-        tab.standIn.siteSettings = { _ in SiteSettings() }
         let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
         tab.webView(view, didStartProvisionalNavigation: next)
         _ = await tab.dialogs.locationPermission(in: view, host: "maps.example")
         tab.webView(view, didCommit: next)
-        tab.standIn.siteSettings = { _ in SiteSettings(location: false) }
-        tab.siteSettingsChanged(from: SiteSettings()) { _ in reloads += 1 }
+        denyLocation()
         XCTAssertEqual(reloads, 1)
     }
 
@@ -1030,6 +1030,28 @@ final class BrowserPrivacyTests: XCTestCase {
         guard loads == 1 else { return XCTFail("Expected one reload after unlock, got \(loads)") }
         await fulfillment(of: [sent], timeout: 15)
         XCTAssertEqual(local.count("/"), 2)
+    }
+
+    func testDesktopChangeReloadsThePendingSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Article</title>".utf8)) }
+        let page = try local.url()
+        let next = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(page.port))/next"))
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        _ = tab.displayWebView()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        try await completedNavigation(of: tab) {
+            tab.load(next)
+            let pending = try XCTUnwrap(tab.currentNavigation)
+            browser.privacy.updateSite(for: next) { $0.desktop = true }
+            XCTAssertNotNil(tab.currentNavigation)
+            XCTAssertFalse(tab.currentNavigation === pending)
+        }
+        XCTAssertEqual(tab.displayedPage, next)
+        XCTAssertTrue(tab.isDesktopSite)
     }
 
     func testDeferredDesktopReloadBelongsToTheOriginalDocument() async throws {
