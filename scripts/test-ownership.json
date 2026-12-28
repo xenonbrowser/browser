@@ -745,6 +745,7 @@
       "XenonTests/SyncProfileTests"
     ],
     "Browser/DiagnosticLog": [
+      "XenonTests/BrowserSessionTests/testFeedbackTraceNeverStartsInsideAnAddress",
       "XenonTests/BrowserSessionTests/testDiagnosticTraceLeavesOutSessionTokensAndPrivateAddresses",
       "XenonTests/BrowserSessionTests/testDiagnosticTraceKeepsItsNewest400Entries"
     ],
@@ -814,6 +815,7 @@
       "@serverSignIn"
     ],
     "Browser/TabSnapshotController": [
+      "XenonTests/BrowserSessionTests/testPostUncoverDiagnosticsOnlyDescribeXenonPagesWithoutSignInDetails",
       "@tabs",
       "@pageAttachment",
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection",

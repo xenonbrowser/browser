@@ -261,7 +261,7 @@ extension XenonDiagnosticsSnapshot {
             siteOverridesSummary: siteOverrides,
             activePageModes: activeModes,
             lastPageError: tab?.lastError,
-            devDiagnosticLogTail: DiagnosticLog.isEnabled ? String(DiagnosticLog.text.suffix(4_000)) : nil
+            devDiagnosticLogTail: DiagnosticLog.isEnabled ? DiagnosticLog.feedbackTail : nil
         )
     }
 

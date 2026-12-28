@@ -366,9 +366,17 @@ final class FeedbackTests: XCTestCase {
         let raw = """
         [  0.102s] tab[abc] didStartProvisional url=https://secret.example.com/private/path?token=123
         [  0.450s] tab[abc] didFinish url=http://intranet.local/admin theme=rgba(0,0,0,1.00)
+        [  0.500s] schemeHandler url=xenon-bundled://xenonbrowser.com/secret,part
+        [  0.610s] didStartProvisional url=file:///Users/secret/report
+        [  0.700s] didFinish url=data:text/plain,secret%20message
+        [  0.800s] postUncover dom={"href":"relative/secret","title":"A \\"quoted\\" secret","ready":"complete"}
+        [  0.900s] didFail domain=NSURLErrorDomain code=-1202 msg=The server “secret.example.org” could not be verified.
+        [  1.000s] Error connecting to secret.example.net.
         """
         let sanitized = XenonDiagnosticsSnapshot.sanitizeDevLog(raw)
-        XCTAssertFalse(sanitized.contains("secret.example.com"))
+        XCTAssertFalse(sanitized.contains("secret"), sanitized)
+        XCTAssertTrue(sanitized.contains(#""ready":"complete""#))
+        XCTAssertTrue(sanitized.contains("didFail domain=NSURLErrorDomain code=-1202"))
         XCTAssertFalse(sanitized.contains("token=123"))
         XCTAssertFalse(sanitized.contains("intranet.local"))
         XCTAssertTrue(sanitized.contains("url=<redacted-url>"))

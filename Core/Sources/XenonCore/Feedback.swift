@@ -511,13 +511,20 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         return lines.joined(separator: "\n").utf16Prefix(Self.characterLimit)
     }
 
-    /// Redacts any HTTP(S) URLs from `XENON_DEV` navigation traces so dev diagnostics never leak
-    /// browsing paths, query strings, or other tabs' hosts even when "Omit site" or Private mode is active.
+    /// Remove page data before attaching the Dev trace. Preserve timings and error codes.
     public static func sanitizeDevLog(_ raw: String) -> String {
+        // Localized errors can name a host without a scheme, including single-label intranet names.
         raw.replacingOccurrences(
-            of: #"https?://[^\s\)\]\>,\"']+"#,
-            with: "<redacted-url>",
-            options: .regularExpression
+            of: #"(?i)("(?:href|title)"\s*:\s*)"(?:[^"\\]|\\.)*""#,
+            with: #"$1"<redacted>""#, options: .regularExpression
+        ).replacingOccurrences(
+            of: #"\bmsg=.*"#, with: "msg=<redacted>", options: .regularExpression
+        ).replacingOccurrences(
+            of: #"(?i)\b(?:data:.*|[a-z][a-z0-9+.-]*://[^\s"]+)"#,
+            with: "<redacted-url>", options: .regularExpression
+        ).replacingOccurrences(
+            of: #"\b(?:[\p{L}\p{N}-]+\.)+[\p{L}][\p{L}\p{N}-]*\b"#,
+            with: "<redacted-host>", options: .regularExpression
         )
     }
 }

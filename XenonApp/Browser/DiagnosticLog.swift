@@ -21,10 +21,22 @@ enum DiagnosticLog {
 
     static var count: Int { entries.count }
 
+    /// Never cut off the scheme or field name the report needs to recognize sensitive text.
+    static var feedbackTail: String {
+        var remaining = 4_000
+        let recent = entries.reversed().prefix { entry in
+            let count = entry.count
+            guard count <= remaining else { return false }
+            remaining -= count + 1 // Include the newline before the next entry.
+            return true
+        }
+        return recent.reversed().joined(separator: "\n")
+    }
+
     static func record(_ message: @autoclosure () -> String) {
         let elapsed = String(format: "%7.3fs", Date().timeIntervalSince(start))
         let line = "[\(elapsed)] \(message())"
-        logger.notice("\(line, privacy: .public)")
+        logger.notice("\(line, privacy: .private)")
         entries.append(line)
         if entries.count > maxEntries {
             entries.removeFirst(entries.count - maxEntries)
@@ -63,6 +75,7 @@ enum DiagnosticLog {
     }
     #else
     static var count: Int { 0 }
+    static var feedbackTail: String { "" }
     static var text: String { "" }
 
     @inlinable

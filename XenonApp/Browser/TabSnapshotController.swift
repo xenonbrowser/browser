@@ -319,21 +319,24 @@ final class TabSnapshotController: TabController {
         return nil
     }
 
-    #if XENON_DEV
-    private func recordPostUncoverSnapshot() async {
-        guard let tab, let webView = tab.loadedWebView else { return }
-        guard !tab.isPrivate, tab.url?.host?.lowercased().contains("xenonbrowser.com") == true else { return }
+    #if XENON_DEV || DEBUG
+    func recordPostUncoverSnapshot() async {
+        guard let tab, !tab.isPrivate, let webView = tab.loadedWebView,
+              let host = tab.url?.host?.lowercased(), DomainName.matches(host, in: ["xenonbrowser.com"]),
+              webView.url?.host?.lowercased() == host else { return }
+        let document = tab.documents
         let dom = await diagDOMSnapshot(of: webView)
-        DiagnosticLog.record("tab[\(tab.shortID)] postUncover+500ms url=\(DiagnosticLog.redacted(webView.url, isPrivate: tab.isPrivate)) isLoading=\(webView.isLoading) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor)) dom=\(dom)")
+        guard tab.loadedWebView === webView, tab.documents == document, webView.url?.host?.lowercased() == host else { return }
+        DiagnosticLog.record("tab[\(tab.shortID)] postUncover+500ms isLoading=\(webView.isLoading) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor)) dom=\(dom)")
     }
 
     private func diagDOMSnapshot(of webView: WKWebView) async -> String {
         await PageScripts.load()
         do {
             let value = try await webView.evaluateJavaScript(PageScripts.app.call("PageDiagnostics"), contentWorld: .defaultClient)
-            return (value as? String) ?? "non-string:\(String(describing: value))"
+            return (value as? String) ?? "non-string"
         } catch {
-            return "JS_ERR:\(error)"
+            return "JS_ERR"
         }
     }
     #endif
