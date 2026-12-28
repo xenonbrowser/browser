@@ -193,6 +193,47 @@ extension BrowserSessionTests {
         XCTAssertEqual(fixture.defaults.launchReadsOnMain, [])
     }
 
+    func testColdSearchOnlySubmitsToTheSavedProvider() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        try fixture.write(BrowserPreferences(searchEngine: .brave), key: BrowserStore.Keys.preferences)
+        let browser = fixture.launch()
+        let typed = try XCTUnwrap(browser.tabManager.selectedTab)
+        let explicit = browser.tabManager.newTab(select: false)
+        let replaced = browser.tabManager.newTab(select: false)
+        let direct = try XCTUnwrap(URL(string: "https://example.org/"))
+        // No suspension before these submissions. The settings task cannot publish yet.
+        browser.navigate("first query", in: typed)
+        browser.search("example.com", in: explicit)
+        browser.search("superseded", in: replaced)
+        browser.navigate(direct.absoluteString, in: replaced)
+        XCTAssertEqual(replaced.url, direct)
+        XCTAssertNil(typed.url, "Return chose a provider before settings arrived")
+        XCTAssertNil(explicit.url, "Explicit search chose a provider before settings arrived")
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(typed.url, SearchEngine.brave.searchURL(for: "first query"))
+        XCTAssertEqual(explicit.url, SearchEngine.brave.searchURL(for: "example.com"))
+        XCTAssertEqual(replaced.url, direct)
+        XCTAssertFalse(browser.profile.pastSearches.contains("superseded"))
+    }
+
+    func testPrivacyEditDuringLaunchPreservesUnrelatedPreferences() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let engine = try XCTUnwrap(SearchEngine(name: "Custom", searchTemplate: "https://example.org/find?q=%s"))
+        var expected = BrowserPreferences(searchEngine: engine)
+        expected.privacy.blockAds = false
+        expected.privacy.blockScripts = true
+        try fixture.write(expected, key: BrowserStore.Keys.preferences)
+        let browser = fixture.launch()
+        browser[editing: \.preferences].privacy.sendGlobalPrivacyControl = false
+        expected.privacy.sendGlobalPrivacyControl = false
+        await browser.tabManager.finishRestoration()
+        await browser.profile.snapshots.finish()
+        XCTAssertEqual(browser.profile.preferences, expected)
+        XCTAssertEqual(try fixture.read(BrowserPreferences.self, key: BrowserStore.Keys.preferences), expected)
+    }
+
     func testAddressAndSplitRemainUsableWhileTheLibraryIsHeld() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

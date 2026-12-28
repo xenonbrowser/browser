@@ -40,7 +40,8 @@ struct AddressSuggestionsPage: View {
 
     private var providerURL: URL? {
         AddressSuggestions.ProviderResults.request(for: typed, engine: browser.profile.preferences.searchEngine,
-                                                   enabled: searchSuggestions, isPrivate: tab.isPrivate)
+                                                   enabled: searchSuggestions && browser.profile.restoreSettings == nil,
+                                                   isPrivate: tab.isPrivate)
     }
 
     var body: some View {

@@ -580,7 +580,7 @@ public struct BrowserAddressResolver: Sendable {
         BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true).resolve(input)
     }
 
-    public func resolveDetailed(_ input: String) -> ResolvedAddress? {
+    public func resolveDetailed(_ input: String, allowSearch: Bool = true) -> ResolvedAddress? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -595,7 +595,7 @@ public struct BrowserAddressResolver: Sendable {
             return ResolvedAddress(url: url, kind: .direct)
         }
 
-        guard let url = searchEngine.searchURL(for: trimmed) else { return nil }
+        guard allowSearch, let url = searchEngine.searchURL(for: trimmed) else { return nil }
         return ResolvedAddress(
             url: url,
             kind: .search(query: trimmed, engine: searchEngine)

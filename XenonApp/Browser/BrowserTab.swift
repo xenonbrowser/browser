@@ -50,9 +50,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var lastError: String? { failedNavigation?.error.rawMessage }
     private var addressInput: String?
     private var pendingSearchQuery: String?
+    // Only the latest submission may outlive the initial settings read.
+    var pendingProviderSearch: (input: String, query: String, savedLink: Bool, prefersBundled: Bool)?
     @Published var faviconURL: URL?
     /// Set while the address field is focused for this tab.
-    @Published var editingAddress = false
+    @Published var editingAddress = false {
+        didSet { if editingAddress { pendingProviderSearch = nil } }
+    }
     @Published var wantsAddressFocus = false
     /// An explicit request to open a destination, before any wait for WebKit or blocking rules.
     let willOpenPage = PassthroughSubject<Void, Never>()
@@ -642,6 +646,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
               routed: Bool = false) {
+        pendingProviderSearch = nil
         if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
@@ -2041,6 +2046,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     /// The document is going away or behind a lock, so nothing it asked for stays on offer.
     private func endDocumentPrompts() {
+        pendingProviderSearch = nil
         if formReload != nil { formReload = nil }
         if deferredSettingsNotice != nil { deferredSettingsNotice = nil }
         clearPopUps()

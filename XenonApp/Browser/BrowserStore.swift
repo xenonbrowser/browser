@@ -167,7 +167,10 @@ final class BrowserStore {
 
         var preferences: BrowserPreferences {
             didSet {
-                if !applyingSettings { save(preferences, key: Keys.preferences) }
+                if !applyingSettings {
+                    if restoreSettings != nil { preferenceEdits.append((oldValue, preferences)) }
+                    save(preferences, key: Keys.preferences)
+                }
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
@@ -360,6 +363,7 @@ final class BrowserStore {
                 guard let self, !disposed else { return }
                 apply(saved)
                 restoreSettings = nil
+                for window in windows.allObjects { window.resumeSearches() }
             }
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
@@ -367,7 +371,8 @@ final class BrowserStore {
             }
         }
 
-        @ObservationIgnored private(set) var restoreSettings: Task<Void, Never>?
+        private(set) var restoreSettings: Task<Void, Never>?
+        @ObservationIgnored private var preferenceEdits: [(BrowserPreferences, BrowserPreferences)] = []
         @ObservationIgnored private var applyingSettings = false
         var pendingSettings = Set<String>()
 
@@ -376,7 +381,10 @@ final class BrowserStore {
         private func apply(_ saved: SnapshotReader.Settings) {
             applyingSettings = true
             defer { applyingSettings = false }
-            if !pendingSettings.contains(Keys.preferences) { preferences = saved.preferences }
+            var restored = saved.preferences
+            for (before, after) in preferenceEdits { restored.applyEdit(from: before, to: after) }
+            preferenceEdits.removeAll()
+            preferences = restored
             if !pendingSettings.contains(Keys.links) { linkRules = saved.links }
             unrecordedSites.formUnion(saved.exclusions)
             removedHosts.formUnion(unrecordedSites)
@@ -740,30 +748,53 @@ final class BrowserStore {
 
     var interruptedSession: UUID?
 
-    func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
-        guard let (url, query) = resolve(input, savedLink: savedLink) else { return }
-        submit(url, input: input, query: query, in: tab, prefersBundled: true)
-    }
-
-    /// The address `input` leads to, and what it searches for when it is not an address itself.
-    private func resolve(_ input: String, savedLink: Bool) -> (url: URL, query: String?)? {
-        let resolver = BrowserAddressResolver(searchEngine: profile.preferences.searchEngine, savedLink: savedLink)
-        guard let resolved = resolver.resolveDetailed(input) else { return nil }
-        let query: String? = if case .search(let query, _) = resolved.kind { query } else { nil }
-        return (resolved.url, query)
+    func navigate(_ input: String, in tab: BrowserTab) {
+        openInput(input, in: tab)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
-        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, let url = profile.preferences.searchEngine.searchURL(for: query) else { return }
-        submit(url, input: query, query: query, in: tab, prefersBundled: false)
+        openInput(input, in: tab, searchOnly: true)
+    }
+
+    func openSavedLink(_ input: String, in tab: BrowserTab) {
+        openInput(input, in: tab, savedLink: true)
+    }
+
+    /// Addresses and bangs never wait for preferences. For searches, do not
+    /// construct, route or remember a provider URL until its owner is known.
+    private func openInput(_ input: String, in tab: BrowserTab, savedLink: Bool = false, searchOnly: Bool = false) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        tab.pendingProviderSearch = nil
+        let destination = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
+            .resolveDetailed(text, allowSearch: false)?.url
+        let query = destination == nil ? text : nil
+        let address = searchOnly ? text : input
+        if let query, profile.restoreSettings != nil {
+            tab.pendingProviderSearch = (address, query, savedLink, !searchOnly)
+            return
+        }
+        guard let url = destination ?? profile.preferences.searchEngine.searchURL(for: text) else { return }
+        submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
+    }
+
+    private func resumeSearches() {
+        for tab in tabManager.tabs {
+            guard let pending = tab.pendingProviderSearch else { continue }
+            tab.pendingProviderSearch = nil
+            guard !retired, !covered, !privacy.isLocked(tab),
+                  let url = profile.preferences.searchEngine.searchURL(for: pending.query) else { continue }
+            submit(url, input: pending.input, query: pending.query, in: tab,
+                   prefersBundled: pending.prefersBundled, savedLink: pending.savedLink)
+        }
     }
 
     private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
-                        prefersBundled: Bool, routed: Bool = false) {
+                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false) {
         if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled) {
             return
         }
+        let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
         if let query { library.rememberSearch(query, in: tab) }
         tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
     }
@@ -915,13 +946,6 @@ final class BrowserStore {
         let target = resolveTargetTab(preferring: tab, routed: url)
         target.load(url, prefersBundled: prefersBundled, routed: true)
         return target
-    }
-
-    func openSavedLink(_ input: String, in tab: BrowserTab? = nil) {
-        guard let (url, query) = resolve(input, savedLink: true),
-              !requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: true) else { return }
-        submit(url, input: input, query: query, in: resolveTargetTab(preferring: tab, routed: url),
-               prefersBundled: true, routed: true)
     }
 
     /// The tab a link opens in: `tab` while it can take one, else the empty start tab in front, else a new tab.
