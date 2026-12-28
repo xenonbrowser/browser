@@ -707,17 +707,31 @@ final class LinkConsentTests: XCTestCase {
     func testALinkMeantForSafariLoadsInTheTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let (tab, view, page) = try await openedPage(fixture.browser())
+        let browser = await fixture.browser()
+        let (tab, view, page) = try await openedPage(browser)
         let next = try page.url("/next")
         await completedNavigation(of: tab) {
             view.evaluateJavaScript("location.href = 'x-safari-\(next.absoluteString)'")
         }
         XCTAssertEqual(tab.url, next)
         XCTAssertNil(tab.linkPrompt)
+
+        let receipt = try page.url("/receipt")
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = try await view.evaluateJavaScript("window.open('x-safari-\(receipt.absoluteString)?utm_source=shop') !== null")
+        XCTAssertEqual(opened as? Bool, true, "The Safari link should open a browser window")
+        let child = try XCTUnwrap(browser.tabManager.tabs.first { $0 !== tab })
+        try await rendered("The child loaded the cleaned web address") {
+            child.committed && child.loadedWebView?.url == receipt && child.loadedWebView?.isLoading == false
+        }
+        XCTAssertEqual(page.count("/receipt"), 1)
+        XCTAssertEqual(view.url, next)
+        XCTAssertNil(tab.linkPrompt)
+        XCTAssertNil(child.linkPrompt)
     }
 
     func testAFrameCannotMoveTheTabWithALinkMeantForSafari() async throws {
-        // A frame opening the link itself, and a frame's link aimed at the whole tab.
+        // A frame opening the link itself, targeting the whole tab or asking for a new window.
         let frames = [
             "const frame = document.createElement('iframe'); frame.src = link; document.body.append(frame);",
             """
@@ -726,11 +740,18 @@ final class LinkConsentTests: XCTestCase {
             frame.onload = () => frame.contentDocument.querySelector('a').click();
             document.body.append(frame);
             """,
+            """
+            const frame = document.createElement('iframe');
+            frame.srcdoc = `<script>window.open('${link}')</script>`;
+            document.body.append(frame);
+            """,
         ]
         for script in frames {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
-            let (tab, view, page) = try await openedPage(fixture.browser())
+            let browser = await fixture.browser()
+            let (tab, view, page) = try await openedPage(browser)
+            view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
             let start = try page.url()
             // The frame's link reaches the tab's own decision, which keeps the page.
             let asked = expectation(description: "The frame's link was decided")
@@ -744,6 +765,7 @@ final class LinkConsentTests: XCTestCase {
             await fulfillment(of: [asked], timeout: 15)
             XCTAssertEqual(tab.url, start, script)
             XCTAssertEqual(view.url, start, script)
+            XCTAssertEqual(browser.tabManager.tabs.count, 1, script)
         }
     }
 

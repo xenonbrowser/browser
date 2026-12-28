@@ -140,7 +140,9 @@ final class TabPopUpController: TabController {
     func openWindow(_ configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                     from webView: WKWebView) -> WKWebView? {
         guard let tab, navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
-        guard BrowserTab.canDisplay(url) else {
+        let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
+        // The child's navigation delegate unwraps a Safari link and cleans the web address.
+        guard BrowserTab.canDisplay(url) || (mainFrame && LinkRules.webAddress(leavingForSafari: url) != nil) else {
             // A new window has no page on which to ask. Keep the decision with its opener.
             let departure = tab.departures
             Task { [weak tab, weak webView] in
@@ -161,7 +163,6 @@ final class TabPopUpController: TabController {
            case .ask(let question) = tab.linkVerdict(destination) { prompt = question }
         // WebKit carries an opener's sandbox into the auxiliary window across navigations.
         // A subframe can add restrictions we cannot establish from the main response.
-        let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
         let restricted = webView !== tab.loadedWebView || !tab.committed || !allowsPopUpRecovery || !mainFrame
         let child = tab.host?.openWindow(configuration, url: url, prompt: prompt, from: tab)
         let opened = child?.uiDelegate as? BrowserTab
