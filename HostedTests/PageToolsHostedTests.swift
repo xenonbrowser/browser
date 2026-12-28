@@ -206,10 +206,10 @@ final class PageToolsHostedTests: HostedView {
         await postAudioEvent(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
     }
 
-    private func playArticle(_ speech: SpokenArticle) async throws {
-        let host = try await toolbarBrowser {
-            $0.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
-        }
+    private func playArticle(_ speech: SpokenArticle, in fixture: HostedBrowser? = nil) async throws {
+        let host: HostedBrowser
+        if let fixture { host = fixture } else { host = try await toolbarBrowser() }
+        host.defaults.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
         try await host.load(article(), path: "/reader-auto")
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
         await speech.play(tab)
@@ -220,6 +220,48 @@ final class PageToolsHostedTests: HostedView {
         speech.$paused.dropFirst().sink { @Sendable _ in
             XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
         }
+    }
+
+    func testProfileLockStopsTheReadingBeforeTheLockViewAppears() async throws {
+        let host = try await HostedBrowser(in: self, authenticateOwner: { _ in true })
+        let current = host.profiles.identity(nil)
+        var protected = current
+        protected.locked = true
+        let saved = await host.profiles.save(protected, replacing: current, in: "single")
+        XCTAssertTrue(saved)
+        let speech = SpokenArticle.shared
+        defer { speech.stop() }
+        try await playArticle(speech, in: host)
+        let center = MPNowPlayingInfoCenter.default()
+        XCTAssertNotNil(center.nowPlayingInfo)
+        let other = await host.profiles.select(nil, in: "other")
+        XCTAssertNotNil(other)
+        XCTAssertFalse(host.profiles.isLocked("other"))
+        host.profiles.background("other")
+        XCTAssertTrue(host.profiles.isLocked("other"))
+        XCTAssertNotNil(speech.tabID, "Another window must not interrupt this reading")
+        host.profiles.background("single")
+        XCTAssertTrue(host.profiles.isLocked("single"))
+        XCTAssertNil(speech.tabID, "The profile locked but the article is still playing")
+        XCTAssertNil(center.nowPlayingInfo)
+        XCTAssertFalse(MPRemoteCommandCenter.shared().playCommand.isEnabled)
+        XCTAssertFalse(MPRemoteCommandCenter.shared().togglePlayPauseCommand.isEnabled)
+    }
+
+    func testAQueuedPlayCannotResumeALockedPage() async throws {
+        let host = try await HostedBrowser(in: self)
+        await host.browser.privacy.setPrivateLock(true)
+        host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        try await playArticle(speech, in: host)
+        speech.pause()
+        XCTAssertTrue(voice.speechPaused)
+        host.browser.privacy.relock()
+        speech.resume()
+        XCTAssertNil(voice.utterance, "Play resumed a private reading after relock")
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
     }
 
     func testBackgroundInterruptionPausesAndResumesSpeechOnMain() async throws {

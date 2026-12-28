@@ -219,6 +219,7 @@ final class PrivacyController {
         privateUnlocked = false
         unlockedPrivateTabIDs.removeAll()
         if privateIsLocked {
+            SpokenArticle.shared.stopIfLocked()
             for tab in browser.tabManager.tabs where tab.isPrivate {
                 tab.endPageInteraction()
                 tab.snapshots.clearPagePreview()

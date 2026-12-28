@@ -1484,7 +1484,9 @@ extension BrowserStore: BrowserTabHost {
 
     func pageAccess(for tab: BrowserTab) -> BrowserTab.PageAccess {
         guard !discarded, !covered, !privacy.isLocked(tab) else { return .locked }
-        return parked ? .parked : .available
+        // A parked tab still belongs to the previous profile, not the scene's new assignment.
+        if parked { return .parked }
+        return profiles?.isLocked(profileScene) == true ? .locked : .available
     }
 
     func isExcepted(_ page: URL, in tab: BrowserTab) -> Bool {
