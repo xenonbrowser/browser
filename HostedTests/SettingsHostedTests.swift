@@ -74,6 +74,19 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    /// SwiftUI can redraw while it is being told of the change, and is not told a second time.
+    func testSettingsIsAlreadyOpenWhenItsPresenterHearsOfTheChange() {
+        let settings = SettingsView.Presentation()
+        for open in [true, false] {
+            var heard: Bool?
+            withObservationTracking { _ = settings.isPresented } onChange: {
+                MainActor.assumeIsolated { heard = settings.isPresented }
+            }
+            settings.isPresented = open
+            XCTAssertEqual(heard, open)
+        }
+    }
+
     func testDeletingAGroupCountsPinnedTabsInTheCloseAction() async throws {
         let host = try await HostedBrowser(in: self)
         let manager = host.browser.tabManager
