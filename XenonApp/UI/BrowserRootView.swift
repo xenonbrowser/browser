@@ -136,7 +136,7 @@ struct BrowserRootView: View {
             if phase == .background {
                 feedbackStore?.flushEdits()
                 if !browser.isBackgrounded { browser.noteBackgrounding() }
-                if let sheet, [.feedback, .crashReport].contains(sheet.destination), sheet.tab.map(browser.privacy.isLocked) == true { self.sheet = nil }
+                dismissLockedSheet()
             } else if phase == .active {
                 browser.returnToForeground()
                 browser.activate()
@@ -302,6 +302,11 @@ struct BrowserRootView: View {
         }
     }
 
+    private func dismissLockedSheet() {
+        guard let tab = sheet?.tab, browser.privacy.isLocked(tab) else { return }
+        withTransaction(\.disablesAnimations, true) { sheet = nil }
+    }
+
     private func sheetContent(_ presentation: BrowserSheet.Presentation) -> some View {
         let tab = presentation.tab
         // General feedback has no tab to take a palette from, so it keeps that of the Settings it opened from.
@@ -368,6 +373,7 @@ struct BrowserRootView: View {
                 StartPageSheet { sheet = nil }
             }
         }
+        .modifier(BrowserSheet.PrivateLockGuard(tab: tab))
         .browserPalette(palette)
     }
 
@@ -823,6 +829,25 @@ struct BrowserWindow: Equatable {
 }
 
 enum BrowserSheet: String, Identifiable {
+    /// Observe the lock inside the presentation. Another window can enable it without
+    /// backgrounding this one. Remove even a pushed page before dismissing the sheet.
+    struct PrivateLockGuard: ViewModifier {
+        @Environment(BrowserStore.self) private var browser
+        @Environment(\.browserTheme) private var theme
+        @Environment(\.dismiss) private var dismiss
+        let tab: BrowserTab?
+
+        func body(content: Content) -> some View {
+            if let tab, browser.privacy.isLocked(tab) {
+                theme.canvas.ignoresSafeArea().onAppear {
+                    withTransaction(\.disablesAnimations, true) { dismiss() }
+                }
+            } else {
+                content
+            }
+        }
+    }
+
     struct Presentation: Identifiable {
         /// Kept to change what the sheet shows without closing it.
         var id = UUID()

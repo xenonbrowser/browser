@@ -32,13 +32,7 @@ struct FeedbackModalView: View {
     }
 
     var body: some View {
-        // A different window can enable the private lock without this scene backgrounding.
-        // Remove the entire report, including any pushed page, before dismissing its container.
-        if let tab, browser.privacy.isLocked(tab) {
-            theme.canvas.ignoresSafeArea().onAppear { dismiss() }
-        } else {
-            presentation
-        }
+        presentation.modifier(BrowserSheet.PrivateLockGuard(tab: tab))
     }
 
     private var presentation: some View {
