@@ -234,7 +234,7 @@ final class TabSnapshotController: TabController {
         // A launch capture also supplies the thumbnail. A load or teardown must not replace it.
         let fullSize = shown != nil
         if !fullSize, previewRequest?.fullSize == true { return }
-        guard let tab, tab.canKeepPage, let webView = tab.loadedWebView else {
+        guard let tab, tab.canKeepPage, let webView = tab.displayedWebView else {
             shown?(nil)
             return
         }
@@ -243,7 +243,7 @@ final class TabSnapshotController: TabController {
         let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
         // A whole page screenshot holds the page taller than its pane for a moment. Keep the last preview.
         guard previewsEnabled, (webView.superview as? BrowserWebView.PageHost)?.isPageCovered != true,
-              let rawURL = webView.url, BrowserTab.publicURL(rawURL) == tab.url, webView.window != nil,
+              let rawURL = tab.loadedWebView?.url, BrowserTab.publicURL(rawURL) == tab.url, webView.window != nil,
               shown != nil || !webView.isLoading, pane.width > 1, pane.height > 1 else {
             shown?(nil)
             return
@@ -278,7 +278,7 @@ final class TabSnapshotController: TabController {
                     return
                 }
                 self.previewRequest = nil
-                guard let tab = self.tab, let webView, tab.loadedWebView === webView,
+                guard let tab = self.tab, let webView, tab.displayedWebView === webView,
                       tab.url == expectedURL, tab.canKeepPage, self.previewsEnabled else {
                     shown?(nil)
                     return
@@ -298,7 +298,7 @@ final class TabSnapshotController: TabController {
     /// Captures a PNG snapshot of the current regular tab for feedback attachment.
     /// Private tabs and start pages return `nil`.
     func captureFeedbackSnapshot() async -> Data? {
-        guard let tab, !tab.isPrivate, tab.canKeepPage, let url = tab.url, let webView = tab.loadedWebView else { return nil }
+        guard let tab, !tab.isPrivate, tab.canKeepPage, let url = tab.url, let webView = tab.displayedWebView else { return nil }
         let document = tab.documents
         let generation = previewGeneration
         let pair = AsyncStream<UIImage>.makeStream(bufferingPolicy: .bufferingOldest(1))
@@ -313,7 +313,7 @@ final class TabSnapshotController: TabController {
         }
         for await image in pair.stream {
             let data = await Task.detached { image.pngData() }.value
-            guard tab.documents == document, previewGeneration == generation, tab.url == url, tab.canKeepPage else { return nil }
+            guard tab.displayedWebView === webView, tab.documents == document, previewGeneration == generation, tab.url == url, tab.canKeepPage else { return nil }
             return data
         }
         return nil

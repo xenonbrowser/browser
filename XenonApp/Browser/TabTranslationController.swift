@@ -94,7 +94,7 @@ final class TabTranslationController: TabController {
             await PageScripts.load()
             guard !Task.isCancelled, let self, needsRestore, canTranslate else { return }
             needsRestore = false
-            _ = try? await tab?.loadedWebView?.evaluateJavaScript(PageTools.endTranslation, contentWorld: .defaultClient)
+            _ = try? await tab?.displayedWebView?.evaluateJavaScript(PageTools.endTranslation, contentWorld: .defaultClient)
         }
     }
 
@@ -124,10 +124,10 @@ final class TabTranslationController: TabController {
     /// `answers` turns `[id, text]` pairs into translated pairs and may stop early once `stillCurrent` is false.
     private func translate(request: UUID,
                            answers: ([[String]], @MainActor () -> Bool) async throws -> [[String]]) async {
-        guard let tab, let webView = tab.loadedWebView else { return }
+        guard let tab, let webView = tab.displayedWebView else { return }
         let document = tab.documents
         func stillCurrent() -> Bool {
-            translation.request == request && tab.documents == document && tab.loadedWebView === webView
+            translation.request == request && tab.documents == document && tab.displayedWebView === webView
                 && !Task.isCancelled && canTranslate
         }
         guard stillCurrent() else { return }

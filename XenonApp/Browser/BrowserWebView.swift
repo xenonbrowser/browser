@@ -31,12 +31,11 @@ struct BrowserWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> PageHost {
         let webView = tab.displayWebView()
         DiagnosticLog.record("tab[\(tab.shortID)] BrowserWebView.makeUIView webView.superview=\(webView.superview != nil) win=\(webView.window != nil)")
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.scrollView.delegate = context.coordinator
         let host = PageHost()
         host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
+        host.show(tab.displayedWebView ?? webView, over: webView, coordinator: context.coordinator)
         host.addSubview(host.cover)
         host.cover.isUserInteractionEnabled = host.usesObscuredInsets
         if #available(iOS 26, *) {
@@ -55,13 +54,16 @@ struct BrowserWebView: UIViewRepresentable {
         coordinator.stopBandAnimation()
         coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
-        guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.snapshots.capturePagePreview()
-        if webView.scrollView.delegate === coordinator { webView.scrollView.delegate = nil }
+        if let page = host.page, page.scrollView.delegate === coordinator { page.scrollView.delegate = nil }
     }
 
     func updateUIView(_ host: PageHost, context: Context) {
-        guard let webView = tab.loadedWebView else { return }
+        guard let source = tab.loadedWebView, let webView = tab.displayedWebView else { return }
+        if host.page !== webView {
+            context.coordinator.stopBandAnimation()
+            host.show(webView, over: source, coordinator: context.coordinator)
+        }
         context.coordinator.onPinchClosed = onPinchClosed
         let choice = layouts.hiding(folded ? .compact : .wide).wrappedValue
         context.coordinator.hiding = ToolbarHiding(rawValue: choice) ?? .onScroll
@@ -148,6 +150,27 @@ struct BrowserWebView: UIViewRepresentable {
     /// bottom bars held clear of the controls on the bottom edge: by WebKit where it takes obscured insets,
     /// and otherwise by ending the web view above them.
     final class PageHost: UIView {
+        private weak var reader: WKWebView?
+        var page: WKWebView? { reader ?? subviews.first as? WKWebView }
+
+        /// Keep the live document mounted at its own scroll position under Reader.
+        func show(_ view: WKWebView, over source: WKWebView, coordinator: Coordinator) {
+            if let page, page !== view {
+                page.findInteraction?.dismissFindNavigator()
+                page.scrollView.delegate = nil
+                if page !== source { page.removeFromSuperview() }
+            }
+            source.isHidden = view !== source
+            if view !== source {
+                source.endEditing(true)
+                insertSubview(view, aboveSubview: source)
+            }
+            reader = view === source ? nil : view
+            view.scrollView.contentInsetAdjustmentBehavior = .never
+            view.scrollView.delegate = coordinator
+            setNeedsLayout()
+        }
+
         var tabShortID = ""
         var usesObscuredInsets: Bool {
             if #available(iOS 26, *) { return true }
@@ -177,7 +200,7 @@ struct BrowserWebView: UIViewRepresentable {
 
         /// Lays the page out as on a taller screen, behind a picture of how it looks now.
         func lengthenPage(by height: CGFloat) -> Bool {
-            guard let page = subviews.first as? WKWebView else { return false }
+            guard let page else { return false }
             if still == nil {
                 guard let picture = page.snapshotView(afterScreenUpdates: false) else { return false }
                 picture.frame = page.frame
@@ -220,13 +243,13 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         private func holdBottom() {
-            guard revealsInside, typedBottom == nil, (subviews.first as? WKWebView)?.isTyping == true else { return }
+            guard revealsInside, typedBottom == nil, page?.isTyping == true else { return }
             typedBottom = shownBottom
             layoutPageIfReady()
         }
 
         private func revealField(rising: Bool) {
-            guard let page = subviews.first as? WKWebView, page.isTyping, revealsInside || !rising else { return }
+            guard let page, page.isTyping, revealsInside || !rising else { return }
             let insets = page.scrollView.contentInset
             let visible = (bounds.height - insets.top - insets.bottom) / max(page.pageZoom, 0.1)
             page.callAsyncJavaScript(PageTools.revealField, arguments: ["rising": rising, "visible": visible], in: nil,
@@ -254,15 +277,14 @@ struct BrowserWebView: UIViewRepresentable {
             if up {
                 revealField(rising: true)
             } else if held {
-                (subviews.first as? WKWebView)?.callAsyncJavaScript(PageTools.lowerField, in: nil, in: .defaultClient,
-                                                                   completionHandler: nil)
+                page?.callAsyncJavaScript(PageTools.lowerField, in: nil, in: .defaultClient, completionHandler: nil)
             }
         }
 
         /// The keyboard's frame with the Done bar over its keys. iOS counts the bar in, but can announce another frame
         /// without it right after its first keyboard is up, while the bar stays on screen.
         private func withBar(_ frame: CGRect, on screen: UIScreen) -> CGRect {
-            guard let bar = (subviews.first as? WKWebView)?.typingView?.inputAccessoryView, let window = bar.window,
+            guard let bar = page?.typingView?.inputAccessoryView, let window = bar.window,
                   window.windowScene?.screen === screen else { return frame }
             let shown = window.convert(bar.convert(bar.bounds, to: window), to: screen.coordinateSpace)
             return shown.minY < frame.minY && shown.maxY >= frame.minY ? frame.union(shown) : frame
@@ -298,7 +320,7 @@ struct BrowserWebView: UIViewRepresentable {
             if !scroll.isDecelerating { seating = false }
             // WebKit slides the page up under a rising keyboard, and the field is already on its way up inside it.
             // A page it zooms into for small text is its to place, and so is one that has come to scroll.
-            if revealsInside, keyboard?.hiding == false, (subviews.first as? WKWebView)?.isTyping == true,
+            if revealsInside, keyboard?.hiding == false, page?.isTyping == true,
                scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1,
                scroll.contentOffset.y != -scroll.contentInset.top, scroll.zoomScale == scroll.minimumZoomScale,
                !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
@@ -338,7 +360,7 @@ struct BrowserWebView: UIViewRepresentable {
 
         private func layoutPageIfReady() {
             guard bounds.width > 0, bounds.height > band else { return }
-            if #available(iOS 26, *), let page = subviews.first as? WKWebView {
+            if #available(iOS 26, *), let page {
                 // WebKit keeps sticky elements below the cover without moving
                 // the scroll view or taking over an in-flight gesture.
                 let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + extraHeight)
@@ -411,7 +433,7 @@ struct BrowserWebView: UIViewRepresentable {
                 DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
                 page.frame = frame
             }
-            if let scroll = (subviews.first as? WKWebView)?.scrollView, scroll.contentInset.bottom != place.inset {
+            if let scroll = page?.scrollView, scroll.contentInset.bottom != place.inset {
                 scroll.contentInset.bottom = place.inset
                 scroll.verticalScrollIndicatorInsets.bottom = place.inset
             }
@@ -420,7 +442,7 @@ struct BrowserWebView: UIViewRepresentable {
         /// A page that shows through the band takes the touches that land on it there.
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
             let hit = super.hitTest(point, with: event)
-            guard hit === self, let scroll = (subviews.first as? WKWebView)?.scrollView, !scroll.clipsToBounds else {
+            guard hit === self, let scroll = page?.scrollView, !scroll.clipsToBounds else {
                 return hit
             }
             return scroll.subviews.lazy.compactMap { $0.hitTest(self.convert(point, to: $0), with: event) }.first ?? hit
@@ -482,7 +504,7 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         @objc private func stepBand() {
-            guard let slide, let host = slidingHost, let view = tab.loadedWebView,
+            guard let slide, let host = slidingHost, let view = tab.displayedWebView,
                   view.superview === host else { return stopBandAnimation() }
             // The edges move on the controls' own curve, so a site's bar keeps pace with them. That curve starts
             // with the first frame drawn after the change, however late a busy main thread lets it come: timed
@@ -552,7 +574,7 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func scrollViewDidEndDecelerating(_ scroll: UIScrollView) {
-            (tab.loadedWebView?.superview as? PageHost)?.setNeedsLayout()
+            (tab.displayedWebView?.superview as? PageHost)?.setNeedsLayout()
         }
 
         func scrollViewDidZoom(_ scroll: UIScrollView) {
@@ -566,7 +588,7 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scroll: UIScrollView) {
-            (tab.loadedWebView?.superview as? PageHost)?.pageScrolled(scroll)
+            (tab.displayedWebView?.superview as? PageHost)?.pageScrolled(scroll)
             tab.notePinnedTop()
             // A flung page still reports a drag while it coasts. The coast goes on with what its drag did to
             // the controls, and leaves alone what a tap has done to them since, until the next drag.

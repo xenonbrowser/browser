@@ -2003,7 +2003,7 @@ extension BrowserSessionTests {
             defer { observer.cancel() }
             guard await self.completedNavigation(of: next, action: { _ = next.displayWebView() }) else { return }
             await self.fulfillment(of: [shown], timeout: 15)
-            let view = try XCTUnwrap(next.loadedWebView)
+            let view = try XCTUnwrap(next.reader.webView)
             let body = try await view.evaluateJavaScript("document.body.innerText")
             XCTAssertTrue(try XCTUnwrap(body as? String).contains("3 min read"))
         }

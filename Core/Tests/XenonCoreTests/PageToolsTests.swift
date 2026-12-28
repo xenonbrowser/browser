@@ -30,6 +30,14 @@ struct PageToolsTests {
         try await view.callAsyncJavaScript("return " + script, arguments: arguments, contentWorld: .defaultClient)
     }
 
+    private func reader(in source: WKWebView, appearance: [String: String] = [:]) async throws -> WKWebView {
+        let article = try #require(try await run(PageTools.reader, in: source) as? [String: String])
+        let html = try #require(article["html"])
+        let view = await page(html)
+        try await run(PageTools.readerAppearance, in: view, with: ["appearance": appearance])
+        return view
+    }
+
     @Test func theReaderShowsAnArticleSplitAcrossBlocksWithItsHeadlineAndWithoutWhatHangsAroundIt() async throws {
         let prose = "A sentence of the story, long enough to count, with a comma or two, and a little more after. "
         let view = await page("""
@@ -51,8 +59,8 @@ struct PageToolsTests {
         let speech = try #require(try await run(PageTools.articleText, in: view) as? String)
         #expect(speech.contains("First part.") && speech.contains("Second part."))
         #expect(try await run("document.querySelector('nav') !== null", in: view) as? Bool == true)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
-        let shown = try #require(try await run("document.body.innerText", in: view) as? String)
+        let rendered = try await reader(in: view)
+        let shown = try #require(try await run("document.body.innerText", in: rendered) as? String)
         for kept in ["The headline", "A. Writer", "First part.", "Second part."] { #expect(shown.contains(kept)) }
         for detail in ["The Review", "2024", "1 min read"] { #expect(shown.contains(detail)) }
         for gone in ["Share this story", "Another story to read", "Home", "Save", "Latest news", "First comment"] {
@@ -103,27 +111,27 @@ struct PageToolsTests {
         Five miles
         """
         #expect(try await run(PageTools.articleText, in: view) as? String == expected)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
-        #expect(try await run(PageTools.articleText, in: view) as? String == expected)
+        let article = try #require(try await run(PageTools.reader, in: view) as? [String: String])
+        #expect(article["speech"] == expected)
     }
 
     @Test func readerTreatsAnInstalledFamilyAsOneNameAndRestoresThePreset() async throws {
-        let view = await page("""
+        let source = await page("""
         <article><h1>Crossing the pass</h1>
         <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p></article>
         """)
-        try await installReader(in: view)
+        try await installReader(in: source)
         let appearance = ["family": "Ink, Paper"]
-        #expect(try await run(PageTools.reader, in: view, with: ["appearance": appearance]) as? Bool == true)
+        let view = try await reader(in: source, appearance: appearance)
         let face = "getComputedStyle(document.body).fontFamily"
         let installed = try #require(try await run(face, in: view) as? String)
         #expect(installed.hasPrefix(#""Ink, Paper", ui-serif"#))
-        try await run("globalThis.__xenonReader.apply({face:'ui-monospace, monospace'})", in: view)
+        try await run(PageTools.readerAppearance, in: view, with: ["appearance": ["face": "ui-monospace, monospace"]])
         #expect(try await run(face, in: view) as? String == "ui-monospace, monospace")
     }
 
     @Test func readerPreservesNumberingAndMergedCells() async throws {
-        let view = await page("""
+        let source = await page("""
         <article><h1>Crossing the pass</h1>
         <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p>
         <ol start="4"><li>Cross the river.</li><li value="8">Turn at the gate.</li></ol>
@@ -131,8 +139,8 @@ struct PageToolsTests {
         <tr><th rowspan="2">North</th><th colspan="2">Distance</th></tr>
         <tr><td>Five miles</td><td>Eight kilometers</td></tr></table></article>
         """)
-        try await installReader(in: view)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
+        try await installReader(in: source)
+        let view = try await reader(in: source)
         let structure = """
         [document.querySelector('ol').start, document.querySelector('li:last-child').value,
          document.querySelector('th').rowSpan, document.querySelector('th:last-child').colSpan]
@@ -140,8 +148,8 @@ struct PageToolsTests {
         #expect(try await run(structure, in: view) as? [Int] == [4, 8, 2, 2])
     }
 
-    @Test func readerKeepsResponsiveImagesPassiveAndRestoresTheArticle() async throws {
-        let view = await page("""
+    @Test func readerKeepsResponsiveImagesPassiveAndLeavesTheArticleIntact() async throws {
+        let source = await page("""
         <meta http-equiv="Content-Security-Policy" content="img-src 'none'">
         <base href="https://example.test/trail/">
         <article><h1>Crossing the pass</h1>
@@ -154,9 +162,9 @@ struct PageToolsTests {
         <img srcset="file:///private.png 1x" alt="Blocked">
         </article>
         """)
-        try await installReader(in: view)
-        let original = try #require(try await run("document.body.innerHTML", in: view) as? String)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
+        try await installReader(in: source)
+        let original = try #require(try await run("document.body.innerHTML", in: source) as? String)
+        let view = try await reader(in: source)
         let images = try await run("[...document.images].map(img => [img.alt, img.src])", in: view) as? [[String]]
         #expect(images == [
             ["River", "https://example.test/trail/river.jpg"], ["Pass", "https://example.test/pass.jpg"],
@@ -166,8 +174,7 @@ struct PageToolsTests {
         #expect(try await run("document.images[1].referrerPolicy", in: view) as? String == "no-referrer")
         let active = "!!document.body.querySelector('picture, source, [srcset], [onload], [onerror]')"
         #expect(try await run(active, in: view) as? Bool == false)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == false)
-        #expect(try await run("document.body.innerHTML", in: view) as? String == original)
+        #expect(try await run("document.body.innerHTML", in: source) as? String == original)
     }
 
     private func installReader(in view: WKWebView) async throws {

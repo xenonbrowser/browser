@@ -27,7 +27,7 @@ extension UIPasteboard {
 extension BrowserTab {
     private var outputView: WKWebView? {
         guard isDisplayedInWindow(), !isPrivateLocked(), pageError == nil,
-              let view = loadedWebView, view.window != nil else { return nil }
+              let view = displayedWebView, view.window != nil else { return nil }
         return view
     }
 

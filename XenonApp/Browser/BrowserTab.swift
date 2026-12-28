@@ -13,6 +13,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var group: UUID?
     @Published var isPinned = false
     private(set) var loadedWebView: WKWebView?
+    /// Page tools target what the person sees. Navigation and history stay on the original view.
+    var displayedWebView: WKWebView? { reader.webView ?? loadedWebView }
     let defaults: UserDefaults
     private let regularWebsiteDataStore: WKWebsiteDataStore
 
@@ -1024,7 +1026,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func findOnPage() {
-        loadedWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
+        displayedWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
     var readingVoice: String { defaults.string(forKey: AVSpeechSynthesisVoice.readingVoiceKey) ?? "" }
@@ -1044,6 +1046,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var effectiveZoom: Double { zoom ?? siteSettings(displayedPage ?? url).zoom ?? defaultZoom }
 
     private func applyZoom() {
+        reader.refreshReaderAppearance()
         Task { _ = await run(PageScripts.app.call("PageZoom", "\(effectiveZoom)")) }
     }
 
@@ -1371,7 +1374,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         filtersOn = usesFilters(for: page)
         let differs = displayedPage != nil && usesFilters(for: displayedPage) != filtersOn
         darkPages?.setPolicyTransition(differs && (!filters.isEmpty || (isPrivate && ruleList != nil)), in: webView)
-        let controller = webView.configuration.userContentController
+        installContentRules(on: webView.configuration.userContentController, for: page)
+    }
+
+    func installContentRules(on controller: WKUserContentController, for page: URL?) {
+        let filtersOn = usesFilters(for: page)
         controller.removeAllContentRuleLists()
         if let ruleList, !isPrivate || filtersOn { controller.add(ruleList) }
         if filtersOn { filters.forEach(controller.add) }
@@ -1382,6 +1389,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.filters = filters
         privacySettings = settings
         if let webView = loadedWebView { applyPrivacy(to: webView) }
+        if let view = reader.webView { installContentRules(on: view.configuration.userContentController, for: displayedPage) }
         guard heldForRules else { return }
         heldForRules = false
         // A restored page stays a restored page here: the retry keeps it from counting as a new visit.

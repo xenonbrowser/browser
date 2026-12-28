@@ -1281,12 +1281,12 @@ extension BrowserSessionTests {
         defer { withExtendedLifetime(article) {} }
         let tab = browser.tabManager.newTab(isPrivate: true, url: try article.url())
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
-        let view = try XCTUnwrap(tab.loadedWebView)
         let shown = expectation(description: "Reader opened the private article")
         let reader = tab.reader.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
         defer { reader.cancel() }
         tab.reader.toggleReader()
         await fulfillment(of: [shown], timeout: 15)
+        let view = try XCTUnwrap(tab.reader.webView)
         let face = "getComputedStyle(document.body).fontFamily"
         let original = try await view.evaluateJavaScript(face) as? String
         XCTAssertEqual(original, "ui-monospace, monospace")
@@ -1328,12 +1328,13 @@ extension BrowserSessionTests {
         let base = try receiver.url().absoluteString
         let restriction = automatic ? "rel='external NoReferrer'" : "referrerpolicy='no-referrer'"
         let prose = String(repeating: "The river winds past the village, then turns towards the mountains. ", count: 10)
-        // Only Readability promotes data-src to src. Neither image can be served from the original page's cache.
+        // Check the live page can send a referrer. Only Reader requests the two lazy images.
         let article = try LocalPageFixture { _ in
             ("text/html", Data("""
                 <!doctype html><meta name="referrer" content="origin">
+                <nav><img src="\(base)control.png"></nav>
                 <article><h1>Crossing the pass</h1><p>\(prose)</p>
-                <img data-src="\(base)control.png" alt="River">
+                <img data-src="\(base)river.png" alt="River">
                 <img data-src="\(base)pass.png" alt="Pass" referrerpolicy="no-referrer">
                 <p><a href="\(base)link" \(restriction)>Map of the pass</a></p></article>
                 """.utf8))
@@ -1344,21 +1345,24 @@ extension BrowserSessionTests {
         let shown = expectation(description: "Reader opened the article")
         let observer = tab.reader.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
         defer { observer.cancel() }
-        let images = ["/control.png", "/pass.png"].map { receiver.nextResponse(for: $0) }
+        let images = ["/control.png", "/river.png", "/pass.png"].map { receiver.nextResponse(for: $0) }
         await completedNavigation(of: tab) { _ = tab.displayWebView() }
         if !automatic { tab.reader.toggleReader() }
         await fulfillment(of: [shown], timeout: 15)
-        let view = try XCTUnwrap(tab.loadedWebView)
+        let view = try XCTUnwrap(tab.reader.webView)
         let attributes = try await view.evaluateJavaScript("""
             [document.images[1].referrerPolicy, document.links[0].referrerPolicy, document.links[0].rel]
             """) as? [String]
         await fulfillment(of: images, timeout: 15)
         XCTAssertTrue(receiver.sentReferrer("/control.png"), "WebKit must send a permitted referrer")
+        XCTAssertFalse(receiver.sentReferrer("/river.png"))
         XCTAssertFalse(receiver.sentCookieOrReferrer("/pass.png"), "Reader image disclosed the article")
         XCTAssertEqual(attributes, automatic ? ["no-referrer", "", "noreferrer"] : ["no-referrer", "no-referrer", ""])
-        let linked = receiver.nextResponse(for: "/link")
-        _ = try await view.evaluateJavaScript("document.links[0].click()")
-        await fulfillment(of: [linked], timeout: 15)
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("document.links[0].click()", completionHandler: nil)
+        }) else { return }
+        XCTAssertEqual(tab.loadedWebView?.url, try receiver.url("/link"))
+        XCTAssertFalse(tab.reader.isReader)
         XCTAssertFalse(receiver.sentCookieOrReferrer("/link"), "Reader link disclosed the article")
     }
 

@@ -410,8 +410,12 @@ final class PageToolsHostedTests: HostedView {
         defer { SpokenArticle.shared.stop() }
         try choose("Show Reader", from: await menu("Xenon menu", in: window))
         try await control("Hide Reader", in: window, matching: { self.isHittable($0, in: window) })
-        let content = try await web.evaluateJavaScript("document.body.innerText") as? String
+        let tab = try XCTUnwrap(web.uiDelegate as? BrowserTab)
+        let reader = try XCTUnwrap(tab.reader.webView)
+        let content = try await reader.evaluateJavaScript("document.body.innerText") as? String
         XCTAssertTrue(try XCTUnwrap(content).contains("3 min read"))
+        // Listen must use the displayed article even if the original page has changed.
+        _ = try await web.evaluateJavaScript("document.body.replaceChildren()")
         try await listen(in: window)
         for name in ["Pause Listening", "Reader Appearance"] {
             try await control(name, in: window, matching: { self.isHittable($0, in: window) })
@@ -420,6 +424,20 @@ final class PageToolsHostedTests: HostedView {
         try await press("Reader Appearance", in: window)
         try await awaitElement("Sepia", in: window)
         try await control("Increase text size", in: window, matching: { self.isHittable($0, in: window) })
+    }
+
+    func testFindOnPageSearchesTheDisplayedReader() async throws {
+        let (window, web) = try await page(article(), path: "/reader-auto")
+        let tab = try XCTUnwrap(web.uiDelegate as? BrowserTab)
+        try choose("Show Reader", from: await menu("Xenon menu", in: window))
+        try await awaitElement("Reader Appearance", in: window)
+        let reader = try XCTUnwrap(tab.reader.webView)
+        defer { reader.findInteraction?.dismissFindNavigator() }
+        tab.findOnPage()
+        try await awaitCondition("Find opened on the Reader article") {
+            reader.findInteraction?.isFindNavigatorVisible == true
+        }
+        XCTAssertFalse(web.findInteraction?.isFindNavigatorVisible == true)
     }
 
     func testListenRetryClearsTheUnavailableNoticeOnTheSamePage() async throws {
@@ -467,8 +485,17 @@ final class PageToolsHostedTests: HostedView {
     func testLeavingReaderRestoresTheOriginalPageScrollPosition() async throws {
         let fixture = try LocalPageFixture { _ in
             ("text/html", Data("""
+                <title>Following the river</title>
                 <meta name="viewport" content="width=device-width"><main style="height:400vh">
                 \(LocalPageFixture.readerArticle)</main>
+                <script>
+                const original = document.body;
+                new MutationObserver(() => {
+                  window.observedBody = document.body === original;
+                  const heading = document.querySelector('body > header h1');
+                  if (heading) heading.replaceWith('Changed by page');
+                }).observe(document.documentElement, {childList:true, attributes:true, subtree:true});
+                </script>
                 """.utf8))
         }
         let (window, web) = try await page(fixture, privateTab: true)
@@ -476,12 +503,25 @@ final class PageToolsHostedTests: HostedView {
         try await scrollArticle(in: web)
         try choose("Show Reader", from: await menu("Xenon menu", in: window))
         try await awaitElement("Reader Appearance", in: window)
+        // Force delivery even when Reader made no mutations in the original document.
+        _ = try await web.evaluateJavaScript("document.body.dataset.check = 'reading'")
+        let unchanged = try await web.evaluateJavaScript("window.observedBody") as? Bool
+        XCTAssertEqual(unchanged, true, "The live page observer saw Reader replace the original body")
+        let host = try XCTUnwrap(web.superview)
+        let hit = host.hitTest(CGPoint(x: host.bounds.midX, y: host.bounds.midY), with: nil)
+        let reader = try XCTUnwrap(host.subviews.compactMap { $0 as? WKWebView }.first { hit?.isDescendant(of: $0) == true })
+        let intact = try await reader.evaluateJavaScript("!!document.querySelector('body > header h1')") as? Bool
+        XCTAssertEqual(intact, true, "The page observer changed the displayed Reader headline")
+        XCTAssertFalse(reader.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        XCTAssertTrue(reader.configuration.websiteDataStore === web.configuration.websiteDataStore)
+        XCTAssertFalse(reader.configuration.websiteDataStore.isPersistent)
         try await press("Hide Reader", in: window)
         try await awaitNoElement("Hide Reader", in: window)
         try await awaitNoElement("Reader Appearance", in: window)
         try await commitDisplay(of: window)
         let restored = try await web.evaluateJavaScript("scrollY") as? Int
         XCTAssertEqual(restored, 320)
+        XCTAssertEqual(fixture.count("/"), 1)
     }
 
     private func simulateTranslation() {
