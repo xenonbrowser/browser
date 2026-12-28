@@ -200,23 +200,89 @@ final class ProfileHostedTests: HostedView {
         guard !receiver.covered, !receiver.isBackgrounded else {
             return XCTFail("The active receiving window stayed covered or backgrounded after lock removal")
         }
-        try await awaitCondition("Queued link loaded in the receiving window") {
-            guard let tab = receiver.tabManager.selectedTab else { return false }
-            return tab.url == url && tab.title == "Inbox" && !tab.isLoading
-        }
+        try await checkQueuedLink(url, in: receiver)
         XCTAssertTrue(host.scene.browser === receiver)
         XCTAssertTrue(receiver.profile === profiles.original)
-        XCTAssertNil(receiver.pendingEntry)
-        XCTAssertEqual(receiver.tabManager.tabs.compactMap(\.url), [url])
         XCTAssertTrue(other.tabManager.tabs.allSatisfy { $0.url == nil })
         XCTAssertEqual(page.count("/queued"), 1)
     }
 
+    private func checkQueuedLink(_ url: URL, in receiver: BrowserStore) async throws {
+        // WebKit can report navigation completion before publishing the document title.
+        try await awaitCondition("Queued link loaded in the receiving window") {
+            guard let tab = receiver.tabManager.selectedTab else { return false }
+            return tab.url == url && tab.title == "Inbox" && !tab.isLoading
+        }
+        XCTAssertNil(receiver.pendingEntry)
+        XCTAssertEqual(receiver.tabManager.tabs.compactMap(\.url), [url])
+    }
+
+    private func lockDefaultProfile(_ fixture: BrowserFixture) throws {
+        var catalog = ProfileCatalog()
+        catalog.identities = [ProfileIdentity(id: nil, name: "Default", locked: true)]
+        try fixture.write(catalog, key: "browser.profiles.v1")
+    }
+
+    func testSwitchingFromLockOpensTheIncomingLinkOnlyInTheChosenProfile() async throws {
+        let page = try LocalPageFixture.panel(fixed: false)
+        addTeardownBlock { withExtendedLifetime(page) {} }
+        let url = try page.url("/switch")
+        var decisions = [false, true, true].makeIterator()
+        let host = try await HostedBrowser(in: self, prepare: lockDefaultProfile,
+                                           authenticateOwner: { _ in decisions.next() ?? false })
+        let work = host.profiles.create(name: "Work", locked: true)
+        let original = host.browser
+        original.coverProfile()
+        host.scene.receive(url)
+        await host.scene.select(work)
+        XCTAssertTrue(host.browser === original)
+        XCTAssertTrue(host.profiles.isLocked("single"))
+        XCTAssertNil(original.pendingEntry)
+        XCTAssertEqual(page.count("/switch"), 0)
+
+        await host.scene.select(work)
+        let chosen = host.browser
+        XCTAssertEqual(chosen.profile.id, work)
+        XCTAssertFalse(host.profiles.isLocked("single"))
+        let entry = try XCTUnwrap(chosen.pendingEntry, "The link must survive cancellation and reach Work after unlock")
+        XCTAssertEqual(entry.url, url)
+        XCTAssertTrue(entry.incoming)
+        await chosen.tabManager.finishRestoration()
+        let tab = try XCTUnwrap(chosen.tabManager.selectedTab)
+        guard try await completedNavigation(of: tab, action: { _ = try self.mountScene(host) }) else { return }
+        try await checkQueuedLink(url, in: chosen)
+        hostedScene.dismantleWindows()
+        await host.scene.select(nil)
+        XCTAssertTrue(host.browser === original)
+        original.returnToForeground()
+        XCTAssertNil(original.pendingEntry)
+        XCTAssertNil(original.profilePrompt)
+        XCTAssertEqual(page.count("/switch"), 1)
+    }
+
+    func testLinkArrivingDuringProfileUnlockFollowsTheSwitchWithoutASignInToken() async throws {
+        let url = try XCTUnwrap(URL(string: "https://kagi.com/search?q=hello"))
+        let incoming = Kagi.signedIn(url, token: "fixture")
+        XCTAssertNotEqual(incoming, url)
+        weak var scene: BrowserScene?
+        let host = try await HostedBrowser(in: self, prepare: lockDefaultProfile, authenticateOwner: { _ in
+            scene?.receive(incoming)
+            return true
+        })
+        scene = host.scene
+        let work = host.profiles.create(name: "Work", locked: true)
+        host.browser.privacy.setAlwaysOpenPrivateTabs(true)
+        host.browser.coverProfile()
+        await host.scene.select(work)
+        XCTAssertEqual(host.browser.profile.id, work)
+        let entry = try XCTUnwrap(host.browser.pendingEntry, "Work must receive the link that arrived during unlock")
+        XCTAssertEqual(entry.url, url)
+        XCTAssertTrue(entry.incoming)
+    }
+
     private func lockedBrowser() async throws -> (HostedBrowser, UIWindow) {
         let host = try await HostedBrowser(in: self) { fixture in
-            var catalog = ProfileCatalog()
-            catalog.identities = [ProfileIdentity(id: nil, name: "Default", locked: true)]
-            try fixture.write(catalog, key: "browser.profiles.v1")
+            try self.lockDefaultProfile(fixture)
             fixture.defaults.set(true, forKey: "xenon.appearance.t3Unlocked")
             fixture.defaults.set("T3 Code", forKey: XenonTheme.Collection.themeKey)
             fixture.defaults.set("Dark", forKey: SettingsView.appearanceKey)

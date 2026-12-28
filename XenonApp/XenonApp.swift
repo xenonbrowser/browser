@@ -487,9 +487,12 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     /// Only a switch the person asked for confirms with a tap. An incoming system action stays silent.
     func select(_ id: UUID?, opening entry: BrowserStore.Entry? = nil, suggested: Bool = false,
                 feedback: BrowserHaptics.Feedback = .automatic) async {
-        guard let sessionID, let before = browser,
-              let next = await profiles.select(id, in: sessionID, suggested: suggested),
-              self.sessionID == sessionID, browser === before else { return }
+        guard let sessionID, let before = browser else { return }
+        var entry = entry
+        let next = await profiles.select(id, in: sessionID, suggested: suggested) {
+            if entry == nil { entry = before.linkForProfileSwitch }
+        }
+        guard let next, self.sessionID == sessionID, browser === before else { return }
         next.haptics.connect(to: windowScene)
         if feedback == .automatic { next.haptics.play(.tap) }
         next.uncoverProfile()
