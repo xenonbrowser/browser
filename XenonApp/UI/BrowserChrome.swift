@@ -1077,8 +1077,10 @@ struct SharePageButton: View {
     var body: some View {
         if browser.profile.defaultBrowser.eligible, tab.continuationURL != nil {
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
-        } else if closesItsMenu {
+        } else if closesItsMenu || tab.isPrivate {
+            // The tab must be able to dismiss a private share even after its controls disappear.
             Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareAddress)
+                .disabled(tab.url == nil)
         } else {
             // A failed or still loading page can share its address without a rendered document.
             ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {

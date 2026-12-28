@@ -224,6 +224,7 @@
       "XenonTests/ViewportHostedTests/testTappingToolbarZoomAgainDismissesThePopover"
     ],
     "connectionShare": "XenonTests/PageToolsHostedTests/testConnectionSharesThePageWhenThePageMenuHidesShare",
+    "privateShare": "XenonTests/PageToolsHostedTests/testPrivateShareSheetDisappearsOnLock",
     "connectionZoom": "XenonTests/ViewportHostedTests/testConnectionZoomReplacesTheTabsOwnZoom",
     "lockedFeedback": "XenonTests/EdgeToolbarHostedTests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
@@ -582,6 +583,7 @@
       "@reader"
     ],
     "Browser/PageOutput": [
+      "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@connectionShare",
@@ -686,6 +688,7 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@privateShare",
       "@privateSites",
       "@privateChoices",
       "@formSignIn",
@@ -850,6 +853,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/ViewportHostedTests/testTappingTheButtonPillsHandleHidesTheToolbars",
       "XenonTests/ViewportHostedTests/testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace",

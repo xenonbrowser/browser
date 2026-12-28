@@ -129,12 +129,43 @@ final class PageToolsHostedTests: HostedView {
         }
     }
 
+    func testPrivateShareSheetDisappearsOnLock() async throws {
+        let host = try await toolbarBrowser("tabs,handle,share")
+        await host.browser.privacy.setPrivateLock(true)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: portrait)
+        try await press("Share", in: window)
+        let sheet = try await presentedController(UIActivityViewController.self, in: window)
+        defer { sheet.dismiss(animated: false) }
+        XCTAssertFalse(sheet.view.isHidden)
+
+        host.browser.noteBackgrounding()
+        XCTAssertTrue(host.browser.privacy.isLocked(tab))
+        XCTAssertTrue(sheet.view.isHidden || sheet.view.window == nil, "Private share sheet visible at backgrounding")
+        host.browser.returnToForeground()
+        try await commitDisplay(of: window)
+        XCTAssertNil(sheet.presentingViewController, "Share sheet still presented over the private lock")
+        try await awaitElement("Private Browsing Is Locked", in: window)
+    }
+
     func testConnectionSharesThePageWhenThePageMenuHidesShare() async throws {
-        let (window, _) = try await page(article(), buttons: "tabs") { $0.set("share", forKey: "xenon.menu.hidden") }
+        let host = try await toolbarBrowser("tabs") { $0.set("share", forKey: "xenon.menu.hidden") }
+        await host.browser.privacy.setPrivateLock(true)
+        let other = host.browser.tabManager.newTab(isPrivate: true, select: false)
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: portrait)
         let actions = try await menu("Xenon menu", in: window)
         XCTAssertFalse(actions.contains { $0.title == "Share" })
         try await press("Connection is not secure", in: window)
         try choose("Share", from: await menu("Page Tools", in: window))
+        let sheet = try await presentedController(UIActivityViewController.self, in: window)
+        host.browser.noteBackgrounding()
+        host.browser.returnToForeground()
+        XCTAssertTrue(host.browser.privacy.isLocked(other))
+        XCTAssertIdentical(sheet.view.window, window, "Locking another tab dismissed the regular share")
+        XCTAssertFalse(sheet.view.isHidden)
         try await dismissShareSheet(in: window)
         try await awaitNoElement("Page Tools", in: window)
     }
