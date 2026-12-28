@@ -1043,6 +1043,11 @@ test("shell members select their own journeys on the affected devices", t => {
     assert.ok(pad.some(id => id.endsWith("/" + journey)), member);
     assert.ok(!pad.some(id => id.endsWith("/testCustomizeToolbarFromTheHandle")), member);
   }
+  const entry = "final class BrowserStore {\n    struct Entry: Equatable {\n        let url: URL\n    }\n}";
+  const { commit, dispatch } = queueStack(t, { "XenonApp/Browser/BrowserStore.swift": entry });
+  commit("entry id", { "XenonApp/Browser/BrowserStore.swift": entry.replace("let url: URL", "let id = UUID()\n        let url: URL") });
+  const { pad } = dispatch().queue.selected;
+  assert.ok(pad.includes("XenonTests/LinkConsentTests/testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt"), "BrowserStore.Entry");
 });
 
 test("recorded failures stay selected by app owners without a test-file edit", t => {

@@ -398,7 +398,10 @@
       "XenonTests/StartPageHostedTests/testOpeningAFavoriteEndsAddressEditing"
     ],
     "link": "XenonTests/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest",
-    "incomingLink": "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
+    "incomingLink": [
+      "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
+      "XenonTests/LinkConsentTests/testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt"
+    ],
     "reader": [
       "XenonUITests/PageToolsUITests/testReaderChoosesAnInstalledFont",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
@@ -491,12 +494,14 @@
     },
     "declarations": {
       "BrowserStore": {
+        "Entry": ["@incomingLink", "@lockedProfileLinks"],
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
         "showReleaseNotes()": ["@replayHighlights", "@reportFix", "@reportNotice"],
         "linkForProfileSwitch": ["@lockedProfileLinks"],
         "requestProfile()": ["@profilePages", "@quickProfiles", "@lockedProfileLinks"],
         "openInProfile()": ["@profilePages", "@websiteProfile"],
+        "open()": ["@link", "@incomingLink", "@profilePages", "@lockedProfileLinks"],
         "rememberLocation()": ["@siteLocation"],
         "rememberDarkPage()": ["@darkPages"],
         "submit()": ["@address", "@suggestions"],
