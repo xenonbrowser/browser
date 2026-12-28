@@ -558,6 +558,7 @@
       "@panelAttachment",
       "XenonTests/PageToolsHostedTests/testScreenshotOfAPanelPageExplainsTheVisibleAreaBeforeSharing",
       "XenonTests/PageToolsHostedTests/testScreenshotOfAPanelPageSharesItAndKeepsThePlaceInThePanel",
+      "XenonTests/BrowserSessionTests/testExportAndMarkupKeepTheWholePDFAtAnyZoom",
       "XenonTests/BrowserSessionTests/testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
       "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAPanelHoldsAllOfThePanel",
       "XenonTests/BrowserSessionTests/testScreenshotOfAPageScrollingInAFrameHoldsAllOfTheFrame",

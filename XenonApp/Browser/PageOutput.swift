@@ -321,7 +321,7 @@ extension BrowserTab {
         guard let view = outputView, let root = view.window?.rootViewController else { return }
         let page = url
         let config = WKPDFConfiguration()
-        config.rect = CGRect(origin: .zero, size: view.scrollView.contentSize)
+        config.rect = CGRect(origin: .zero, size: view.documentSize)
         do {
             let data = try await view.pdf(configuration: config)
             guard outputView === view, url == page else { return }
