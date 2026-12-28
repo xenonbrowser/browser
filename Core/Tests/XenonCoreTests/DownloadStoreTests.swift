@@ -314,6 +314,30 @@ final class DownloadStoreTests: XCTestCase {
         ])
     }
 
+    func testDotfilesRemainVisibleInDownloads() async throws {
+        // URLSession can strip initial dots itself. Exercise WebKit's suggested names verbatim too.
+        XCTAssertEqual(AddableFile.name(".payload"), "payload")
+        XCTAssertEqual(AddableFile.name("..."), "Download")
+        let local = try LocalPageFixture { _ in ("application/octet-stream", Data("file".utf8)) }
+        let (store, view) = anonymousDownloads()
+        try await download("\u{200F}..payload", from: local, into: store, in: view)
+        let file = try XCTUnwrap(store.completed)
+        XCTAssertEqual(file.lastPathComponent, "payload")
+        await store.refresh()
+        XCTAssertEqual(store.files, [file])
+        if TestStorage.recordsProtection {
+            XCTAssertEqual(try TestStorage.recordedProtection(file), .completeUnlessOpen)
+        }
+    }
+
+    func testLoopbackHTTPStaysWithWebKitOutsideTheFixtureServer() async throws {
+        let (store, view) = anonymousDownloads()
+        let request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1/file")))
+        let accepted = await store.begin(request, in: view)
+        XCTAssertFalse(accepted)
+        XCTAssertTrue(store.transfers.isEmpty)
+    }
+
     func testSavedNamesExposeTheRealExtension() async throws {
         try await checkSavedNames([
             ("invoice\u{202E}fdp.exe", "invoicefdp.exe"),

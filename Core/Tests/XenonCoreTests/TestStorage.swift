@@ -11,6 +11,18 @@ final class TestStorage: Sendable {
     /// Not created yet: the code under test makes its own folder, and some tests need it missing.
     var directory: URL { .temporaryDirectory.appending(path: name) }
 
+    /// Whether this host records the class a file asks for. A Mac does. The simulator records none, and a
+    /// virtual Mac, as in CI, gives every file the same one.
+    static let recordsProtection: Bool = withExtendedLifetime(TestStorage()) { storage in
+        let probe = storage.directory
+        guard (try? Data().write(to: probe, options: .completeFileProtection)) != nil else { return false }
+        return (try? recordedProtection(probe)) == .complete
+    }
+
+    static func recordedProtection(_ file: URL) throws -> FileProtectionType? {
+        try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType
+    }
+
     func remove() {
         UserDefaults.standard.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: directory)

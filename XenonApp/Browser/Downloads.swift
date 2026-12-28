@@ -157,12 +157,20 @@ final class DownloadStore: NSObject, ObservableObject {
         journal.set(needsWebKit, forKey: webKitKey)
     }
 
+    private static func permitsBackgroundDownload(_ url: URL) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // LocalPageFixture listens on an ephemeral loopback port.
+        if url.scheme == "http", url.host == "127.0.0.1", url.port != nil { return true }
+        #endif
+        return url.scheme == "https"
+    }
+
     /// Decide before WebKit sends the request. A form, authenticated page, or response already
     /// being downloaded stays with WebKit. Never copy a tab's headers into a system session.
     func begin(_ request: URLRequest, in view: WKWebView) async -> Bool {
         guard !disk.isPrivate, request.httpMethod == "GET", request.httpBody == nil, request.httpBodyStream == nil,
               let url = request.url, BrowserEntry.web(url), url.query == nil, url.fragment == nil,
-              url.scheme == "https" || url.host == "127.0.0.1",
+              Self.permitsBackgroundDownload(url),
               request.value(forHTTPHeaderField: "Authorization") == nil,
               request.value(forHTTPHeaderField: "Cookie") == nil,
               let host = url.host?.lowercased(), !challenged.contains(host) else { return false }
@@ -212,7 +220,7 @@ final class DownloadStore: NSObject, ObservableObject {
     func retry(_ item: Transfer) {
         guard item.failure != nil, let request = item.retryRequest,
               let index = transfers.firstIndex(where: { $0.id == item.id }) else { return }
-        if let url = item.original, !item.needsWebKit {
+        if let url = item.original, !item.needsWebKit, Self.permitsBackgroundDownload(url) {
             transfers.remove(at: index)
             rememberFailures()
             start(url, request: item.pageRequest, page: item.page)
@@ -499,10 +507,12 @@ enum AddableFile: CaseIterable {
     static func name(_ suggested: String, mimeType: String? = nil) -> String {
         // Keep the visible component identical in progress and on disk. Emoji joiners are not controls.
         let component = (suggested as NSString).lastPathComponent
-        let clean = String(component.unicodeScalars.filter {
+        let scalars = component.unicodeScalars.filter {
             $0.properties.generalCategory != .control && !$0.properties.isBidiControl
-        })
-        let name = clean.isEmpty || clean == "/" || clean == "." || clean == ".." ? "Download" : clean
+        }
+        // Inventory skips hidden files. Remove dots after filtering, before type and collision suffixes.
+        let clean = String(scalars.drop(while: { $0 == "." }))
+        let name = clean.isEmpty || clean == "/" ? "Download" : clean
         guard let type = mimeType?.lowercased(), let kind = allCases.first(where: { $0.mimeTypes.contains(type) }),
               AddableFile(file: URL(filePath: name)) != kind else { return name }
         return name + "." + kind.extensions[0]
@@ -635,9 +645,8 @@ private actor DownloadFiles {
         guard !disposed else { throw CancellationError() }
         guard let temporary = reserved[destination] else { throw CocoaError(.fileNoSuchFile) }
         defer { release(destination) }
-        if isPrivate {
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
-        }
+        let protection: FileProtectionType = isPrivate ? .complete : .completeUnlessOpen
+        try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: temporary.path)
         try FileManager.default.moveItem(at: temporary, to: destination)
     }
 
