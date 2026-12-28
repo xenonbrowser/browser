@@ -29,7 +29,7 @@ final class TabSnapshotController: TabController {
     private var heldPageProbe: Task<Void, Never>?
 
     @Published private var pagePreview: UIImage?
-    private var previewRequest: UUID?
+    private var previewRequest: (id: UUID, fullSize: Bool)?
     private(set) var previewGeneration = 0
 
     deinit {
@@ -231,6 +231,9 @@ final class TabSnapshotController: TabController {
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
     /// image at full size for the launch picture. Presentation never depends on delivery.
     func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
+        // A launch capture also supplies the thumbnail. A load or teardown must not replace it.
+        let fullSize = shown != nil
+        if !fullSize, previewRequest?.fullSize == true { return }
         guard let tab, tab.canKeepPage, let webView = tab.loadedWebView else {
             shown?(nil)
             return
@@ -253,23 +256,33 @@ final class TabSnapshotController: TabController {
         configuration.snapshotWidth = shown == nil ? NSNumber(value: Double(small)) : nil
         configuration.afterScreenUpdates = false
         let request = UUID()
-        previewRequest = request
+        previewRequest = (request, fullSize)
         // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
         // screen never shows that: the band there is this colour.
         let backdrop = tab.bandColour
         let covered = (webView.superview as? BrowserWebView.PageHost)?.band ?? (tab.pinsItsTop ? band : 0)
         let card = CGSize(width: small, height: small * pane.height / pane.width)
-        let fullSize = shown != nil
         webView.takeSnapshot(with: configuration) { [weak self, weak webView] snapshot, _ in
-            guard let snapshot else { return }
+            guard let snapshot else {
+                if self?.previewRequest?.id == request { self?.previewRequest = nil }
+                shown?(nil)
+                return
+            }
             Task { @MainActor in
                 let (image, thumbnail) = await Task.detached(priority: .utility) {
                     let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
                     return (image, fullSize ? image.preparingThumbnail(of: card) ?? image : image)
                 }.value
-                guard let self, let tab = self.tab, let webView, tab.loadedWebView === webView, self.previewRequest == request,
-                      tab.url == expectedURL, tab.canKeepPage, self.previewsEnabled else { return }
+                guard let self, self.previewRequest?.id == request else {
+                    shown?(nil)
+                    return
+                }
                 self.previewRequest = nil
+                guard let tab = self.tab, let webView, tab.loadedWebView === webView,
+                      tab.url == expectedURL, tab.canKeepPage, self.previewsEnabled else {
+                    shown?(nil)
+                    return
+                }
                 self.pagePreview = thumbnail
                 shown?(image)
             }
