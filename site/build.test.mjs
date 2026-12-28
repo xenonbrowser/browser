@@ -1440,8 +1440,9 @@ for (const [how, submit] of [
 async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
   const { createHmac } = await import("node:crypto");
   const { default: webhook } = await import("./api/apple.mjs");
+  t.mock.method(Date, "now", () => eventTime);
   const env = process.env;
-  process.env = { ...env, APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
+  process.env = { ...env, XENON_PUBLIC_FEED: "", APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
   t.after(() => { process.env = env; });
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -1454,11 +1455,33 @@ async function appleWebhook(t, github = () => new Response(null, { status: 204 }
       method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
     }));
   };
-  return { calls, deliver };
+  return { calls, deliver, webhook };
 }
-const appleEvent = (type, instance) =>
-  JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
+const eventTime = Date.parse("2026-12-01T12:00:00.000Z");
+const appleEvent = (type, instance, timestamp = new Date(eventTime).toISOString()) =>
+  JSON.stringify({ data: { type, attributes: { timestamp }, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
 const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
+
+test("signed Apple events outside the five-minute window never dispatch", async t => {
+  const { calls, deliver } = await appleWebhook(t);
+  const at = offset => new Date(eventTime + offset).toISOString();
+  for (const timestamp of [at(-300_001), at(300_001), null, "invalid", [at(0)]]) {
+    const response = await deliver(appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions", timestamp));
+    assert.equal(response.status, 400, String(timestamp));
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await deliver(appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails", at(-300_000)))).status, 202);
+});
+
+test("Apple webhook responses forbid caching and advertise POST on method errors", async t => {
+  const { deliver, webhook } = await appleWebhook(t);
+  const methodError = await webhook.fetch(new Request("https://example.com/api/apple"));
+  assert.equal(methodError.status, 405);
+  assert.equal(methodError.headers.get("Allow"), "POST");
+  for (const response of [methodError, await deliver(STORE_EVENT), await deliver("{")]) {
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
+});
 
 test("only authentic Apple distribution notifications request reconciliation on main", async t => {
   const { calls, deliver } = await appleWebhook(t);
@@ -1473,6 +1496,7 @@ test("only authentic Apple distribution notifications request reconciliation on 
     assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
     // GitHub refuses a request without a User-Agent.
     assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
+    assert.equal(headers["X-GitHub-Api-Version"], "2022-11-28");
     assert.equal(headers.Accept, "application/vnd.github+json");
   }
 });
