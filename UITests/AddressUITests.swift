@@ -139,10 +139,8 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.appears())
         // Reload asks the page again.
         awaitFixtureResponse(for: "/saved") { app.typeKey("r", modifierFlags: .command) }
-        // Find on Page opens the page's find bar.
-        app.typeKey("f", modifierFlags: .command)
-        XCTAssertTrue(app.searchFields.firstMatch.appears())
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        // Find on Page opens the page's find bar, and Done closes it.
+        awaitKeyboardCommands()
         // Command-L puts the address in front, and letters typed there stay letters.
         let address = app.textFields.firstMatch
         app.typeKey("l", modifierFlags: .command)
