@@ -767,6 +767,15 @@ final class BrowserStore {
 
     var pendingEntry: Entry?
     @ObservationIgnored private var deferredEntry: Entry?
+
+    /// Always Open Private Tabs skips profile routing. Only a web link can follow a switch,
+    /// never a saved item's identifier or a share receipt.
+    var linkForProfileSwitch: Entry? {
+        let incoming = pendingEntry?.incoming == true ? pendingEntry : nil
+        guard let entry = deferredEntry ?? incoming, BrowserEntry.web(entry.url) else { return nil }
+        return Entry(url: Kagi.withoutToken(entry.url), incoming: entry.incoming)
+    }
+
     @ObservationIgnored weak var profiles: BrowserProfiles?
     @ObservationIgnored var profileScene = ""
     struct ProfilePrompt: Identifiable {

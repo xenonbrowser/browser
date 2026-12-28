@@ -301,7 +301,9 @@
     "contextual": "XenonTests/BrowserSessionTests/testDisablingContextualButtonsLeavesListeningInThePageMenu",
     "editingInReader": "XenonTests/EdgeToolbarHostedTests/testEditingInReaderShowsTheUsualButtonsAndMore",
     "manageProfiles": "XenonTests/ProfileHostedTests/testManageProfilesFromSettings",
-    "profileLockRemoval": [
+    "lockedProfileLinks": [
+      "XenonTests/ProfileHostedTests/testSwitchingFromLockOpensTheIncomingLinkOnlyInTheChosenProfile",
+      "XenonTests/ProfileHostedTests/testLinkArrivingDuringProfileUnlockFollowsTheSwitchWithoutASignInToken",
       "XenonTests/ProfileHostedTests/testPendingLinkBeforeParentAppearanceWhenAnotherWindowRemovesLock",
       "XenonTests/ProfileHostedTests/testDeferredLinkWhenAnotherWindowRemovesLock"
     ],
@@ -492,7 +494,7 @@
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
         "showReleaseNotes()": ["@replayHighlights", "@reportFix", "@reportNotice"],
-        "requestProfile()": ["@profilePages", "@quickProfiles"],
+        "requestProfile()": ["@profilePages", "@quickProfiles", "@lockedProfileLinks"],
         "openInProfile()": ["@profilePages", "@websiteProfile"],
         "rememberLocation()": ["@siteLocation"],
         "rememberDarkPage()": ["@darkPages"],
@@ -559,7 +561,7 @@
   },
   "app": {
     "XenonApp": [
-      "@profileLockRemoval",
+      "@lockedProfileLinks",
       "XenonTests/ProfileHostedTests/testLeavingALockedProfileShowsTheOtherProfilesTheme",
       "XenonTests/ProfileHostedTests/testLockedProfileKeepsItsThemeAndAppearance",
       "@hostedSmoke",
@@ -649,6 +651,7 @@
     ],
     "Browser/BrowserStore": [
       "@shared",
+      "@lockedProfileLinks",
       "@profilePages"
     ],
     "Browser/TabManager": [
@@ -709,7 +712,7 @@
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "Browser/BrowserProfiles": [
-      "@profileLockRemoval",
+      "@lockedProfileLinks",
       "@profilePages",
       "@websiteProfile",
       "XenonTests/SettingsHostedTests/testOpeningAnAssignedLinkHerePreservesBackHistory",

@@ -239,7 +239,8 @@ final class BrowserProfiles: ObservableObject {
         return accepted
     }
 
-    func select(_ id: UUID?, in scene: String, suggested: Bool = false) async -> BrowserStore? {
+    func select(_ id: UUID?, in scene: String, suggested: Bool = false,
+                leavingLockedProfile: () -> Void = {}) async -> BrowserStore? {
         let key = slot(scene)
         requests[key] = nil
         let previous = identity(catalog.assignments[key])
@@ -247,6 +248,9 @@ final class BrowserProfiles: ObservableObject {
         if identity(id).locked && (catalog.assignments[key] != id || isLocked(scene)) {
             guard await confirm(scene, "Open this profile") else { return nil }
         }
+        guard !Task.isCancelled else { return nil }
+        // A link may arrive during authentication. Read it before assign suspends the old window.
+        if previous.id != id, isLocked(scene) { leavingLockedProfile() }
         guard let store = assign(id, to: scene) else { return nil }
         // A temporary Focus switch must not replace this window's usual default.
         if temporary {
