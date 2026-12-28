@@ -45,11 +45,11 @@ final class StandInHost: BrowserTabHost {
         linkVerdict?(url) ?? window?.linkVerdict(for: url, in: tab) ?? .stay
     }
     func noteAppFound(for url: URL, from tab: BrowserTab) { window?.noteAppFound(for: url, from: tab) }
-    func siteSettings(for page: URL?) -> SiteSettings {
-        window?.siteSettings(for: page) ?? SiteSettings()
+    func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings {
+        window?.siteSettings(for: page, in: tab) ?? SiteSettings()
     }
-    func rememberDarkPage(_ choice: Bool?, for page: URL?) { window?.rememberDarkPage(choice, for: page) }
-    func rememberLocation(_ allowed: Bool, for page: URL?) { window?.rememberLocation(allowed, for: page) }
+    func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) { window?.rememberDarkPage(choice, for: page, in: tab) }
+    func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab) { window?.rememberLocation(allowed, for: page, in: tab) }
     var isWaitingForToken: Bool { window?.isWaitingForToken == true }
     var kagiToken: String? { window?.kagiToken }
     var isBackgrounded: Bool { isSceneBackgrounded?() ?? window?.isBackgrounded ?? false }
@@ -58,7 +58,7 @@ final class StandInHost: BrowserTabHost {
     func pageAccess(for tab: BrowserTab) -> BrowserTab.PageAccess {
         isAlone ? .available : window?.pageAccess(for: tab) ?? .locked
     }
-    func isExcepted(_ page: URL) -> Bool { isExcepted?(page) ?? window?.isExcepted(page) ?? false }
+    func isExcepted(_ page: URL, in tab: BrowserTab) -> Bool { isExcepted?(page) ?? window?.isExcepted(page, in: tab) ?? false }
     func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool {
         if let stylesheetPolicy { return try await stylesheetPolicy(address, frame, view) }
         return try await DarkPages.allowsStylesheet(address, in: frame, of: view)

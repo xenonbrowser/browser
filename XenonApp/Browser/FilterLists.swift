@@ -465,10 +465,12 @@ final class FilterLists: ObservableObject {
         }
     }
 
-    func builtInRules(_ json: String) async throws -> WKContentRuleList {
+    func builtInRules(_ json: String, baseOnly: Bool = false) async throws -> WKContentRuleList {
         guard !disposed, let store else { throw CocoaError(.fileWriteUnknown) }
-        let id = "dev.kil.xenon.shields." + SHA256.hash(data: Data(json.utf8)).hexString
-        shieldsRevision += 1
+        // The finite set of host-free variants must never replace or retire a profile's saved list.
+        let prefix = baseOnly ? "dev.kil.xenon.shields.base." : "dev.kil.xenon.shields."
+        let id = prefix + SHA256.hash(data: Data(json.utf8)).hexString
+        if !baseOnly { shieldsRevision += 1 }
         let request = shieldsRevision
         // A window switching back must not reuse a list while WebKit is deleting it.
         await shieldCleanup?.value
@@ -482,7 +484,7 @@ final class FilterLists: ObservableObject {
         defer { if shieldTasks[id] == task { shieldTasks[id] = nil } }
         let list = try await task.value
         guard !disposed else { throw CancellationError() }
-        guard request == shieldsRevision else { return list }
+        guard !baseOnly, request == shieldsRevision else { return list }
         let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
         guard previous != id else { return list }
         defaults.set(id, forKey: Self.shieldsKey)

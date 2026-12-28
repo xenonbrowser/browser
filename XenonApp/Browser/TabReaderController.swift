@@ -25,7 +25,6 @@ final class TabReaderController: TabController {
     private(set) var readerFailure = UUID()
     private(set) var changingReader = false
     private var manuallyChangedReader = false
-    @Published private var privateReaderSites: Set<String> = []
 
     static let readerSource = Task.detached { () -> String? in
         guard let resources = Bundle.main.resourceURL else { return nil }
@@ -49,13 +48,8 @@ final class TabReaderController: TabController {
     }
 
     var usesAutomaticReader: Bool {
-        guard let tab, let host = DomainName.normalize(tab.url?.host) else { return false }
-        return tab.isPrivate ? privateReaderSites.contains(host) : tab.siteSettings(tab.url).reader == true
-    }
-
-    func setPrivateReader(_ enabled: Bool) {
-        guard let tab, tab.isPrivate, let host = DomainName.normalize(tab.url?.host) else { return }
-        if enabled { privateReaderSites.insert(host) } else { privateReaderSites.remove(host) }
+        guard let tab else { return false }
+        return tab.siteSettings(tab.url).reader == true
     }
 
     var readerInsets = UIEdgeInsets.zero {

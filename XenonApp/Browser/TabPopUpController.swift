@@ -22,7 +22,6 @@ final class TabPopUpController: TabController {
         }
     }
     @Published private(set) var blockedPopUps = BlockedPopUps()
-    @Published private var privatePopUpBanners: [String: Bool] = [:]
     // A back/forward cache restore can commit without a response. Only remember permission
     // for the lifetime of that history item, never for a URL or across tabs.
     private let recoverablePages = NSHashTable<WKBackForwardListItem>.weakObjects()
@@ -35,18 +34,12 @@ final class TabPopUpController: TabController {
     }
 
     var popUpBannerOverride: Bool? {
-        guard let tab, let host = DomainName.normalize(tab.url?.host) else { return nil }
-        return tab.isPrivate ? privatePopUpBanners[host] : tab.siteSettings(tab.url).popUpBanners
+        guard let tab else { return nil }
+        return tab.siteSettings(tab.url).popUpBanners
     }
 
     var allowsPopUpBanners: Bool {
         popUpBannerOverride ?? tab.map { NoticeKind.popUps.enabled(in: $0.defaults) } ?? false
-    }
-
-    func setPrivatePopUpBanners(_ value: Bool?) {
-        guard let tab, tab.isPrivate, let host = DomainName.normalize(tab.url?.host) else { return }
-        privatePopUpBanners[host] = value
-        refreshPopUpBanner()
     }
 
     func refreshPopUpBanner() {

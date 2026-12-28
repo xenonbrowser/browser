@@ -75,7 +75,7 @@ final class TabPageDialogs: TabController {
         // Leaving the page or locking it dismisses the question unanswered.
         guard let answer, let tab else { return .deny }
         unsavedLocationPage = nil
-        tab.host?.rememberLocation(answer == "allow", for: site)
+        tab.host?.rememberLocation(answer == "allow", for: site, in: tab)
         return answer == "allow" && permission(in: view, host: host) == .prompt ? .grant : .deny
     }
 

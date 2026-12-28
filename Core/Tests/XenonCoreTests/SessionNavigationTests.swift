@@ -1362,7 +1362,7 @@ extension BrowserSessionTests {
         XCTAssertFalse(receiver.sentCookieOrReferrer("/link"), "Reader link disclosed the article")
     }
 
-    func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {
+    func testPrivateReaderAndBannerChoicesStayInThePrivateSession() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -1372,6 +1372,7 @@ extension BrowserSessionTests {
         let page = try XCTUnwrap(URL(string: "https://journal.test/story"))
         regular.url = page
         secret.url = page
+        let peer = browser.tabManager.newTab(isPrivate: true, select: false, url: page)
         fixture.defaults.set(false, forKey: BrowserTab.popUpBannersKey)
         XCTAssertFalse(regular.popUps.allowsPopUpBanners)
         browser.privacy.setPopUpBanners(true, for: secret)
@@ -1379,6 +1380,8 @@ extension BrowserSessionTests {
         XCTAssertFalse(regular.popUps.allowsPopUpBanners)
         browser.privacy.setAutomaticReader(true, for: secret)
         XCTAssertTrue(secret.reader.usesAutomaticReader)
+        XCTAssertTrue(peer.reader.usesAutomaticReader)
+        XCTAssertTrue(peer.popUps.allowsPopUpBanners)
         XCTAssertFalse(browser.privacy.siteHasOwnSettings(page))
         browser.privacy.setAutomaticReader(true, for: regular)
         browser.privacy.setPopUpBanners(true, for: regular)
@@ -1386,6 +1389,8 @@ extension BrowserSessionTests {
         XCTAssertFalse(secret.popUps.allowsPopUpBanners)
         XCTAssertTrue(regular.popUps.allowsPopUpBanners)
         XCTAssertFalse(secret.reader.usesAutomaticReader)
+        XCTAssertFalse(peer.reader.usesAutomaticReader)
+        XCTAssertFalse(peer.popUps.allowsPopUpBanners)
         XCTAssertFalse(browser.privacy.siteHasOwnSettings(page, in: secret))
         XCTAssertTrue(regular.reader.usesAutomaticReader)
         browser.privacy.resetSite(for: regular)

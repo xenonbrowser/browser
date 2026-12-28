@@ -153,6 +153,12 @@
       "XenonTests/FeedbackTests/testFollowOnceResetsAndAlwaysSkipsOnlyOneRegularReport",
       "XenonTests/FeedbackTests/testReportPushFollowsReportAlertsUntilTurnedOffOrNothingIsFollowed"
     ],
+    "privateSites": [
+      "XenonTests/BrowserPrivacyTests/testPrivateWebsiteChangesNeverSaveTheHost",
+      "XenonTests/BrowserPrivacyTests/testPrivateWebsiteChoicesLastUntilTheProfilesLastPrivateTabCloses",
+      "XenonTests/BrowserSessionTests/testPrivateReaderAndBannerChoicesStayInThePrivateSession",
+      "XenonTests/SettingsHostedTests/testPrivateWebsiteLayoutChoicesStayOutOfSavedSettings"
+    ],
     "privateChoices": [
       "XenonTests/BrowserSessionTests/testAlwaysOpenPrivateTabsRoutesLinksWidgetsAndSavedPagesToPrivateTabs",
       "XenonTests/BrowserSessionTests/testShowFavoritesInPrivateSearchControlsPrivateSuggestions"
@@ -655,6 +661,7 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@privateSites",
       "@privateChoices",
       "@formSignIn",
       "XenonTests/BrowserSessionTests/testLockedHistoryHidesVisitsAndToolbarActions",
@@ -755,6 +762,7 @@
       "XenonTests/BrowserSessionTests/testAPageThatStoppedRunningStillShowsThatItsConnectionDropped"
     ],
     "Browser/BrowserTabHost": [
+      "@privateSites",
       "@shared",
       "@link"
     ],
@@ -1017,6 +1025,7 @@
       "@accounts"
     ],
     "UI/ShieldsPanel": [
+      "@privateSites",
       "XenonTests/SettingsHostedTests/testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite",
       "XenonTests/BrowserSessionTests/testWebsiteReaderOpensArticlesOnTheNextVisit",
       "XenonTests/BrowserSessionTests/testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow",

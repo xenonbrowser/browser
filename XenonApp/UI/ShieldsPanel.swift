@@ -72,7 +72,7 @@ struct SiteZoomPicker: View {
 
     var body: some View {
         PageZoomPicker(title: PageMenuItem.zoom.title,
-                       selection: Binding { browser.privacy.site(for: tab.url).zoom } set: { browser.privacy.setZoom($0, for: tab) },
+                       selection: Binding { tab.siteSettings(tab.url).zoom } set: { browser.privacy.setZoom($0, for: tab) },
                        defaultZoom: layouts.zoom(window.layout).wrappedValue)
             // A page with no site has nowhere to keep the choice.
             .disabled(DomainName.normalize(tab.url?.host) == nil)
@@ -100,10 +100,10 @@ struct SiteSettingsPanel: View {
         }
     }
 
-    private var site: SiteSettings { browser.privacy.site(for: tab.url) }
+    private var site: SiteSettings { tab.siteSettings(tab.url) }
 
     private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
-        Binding { site[keyPath: key] } set: { value in browser.privacy.updateSite(for: tab.url) { $0[keyPath: key] = value } }
+        Binding { site[keyPath: key] } set: { value in browser.privacy.updateSite(for: tab.url, in: tab) { $0[keyPath: key] = value } }
     }
 
     private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, unset: Text,
@@ -124,7 +124,7 @@ struct SiteSettingsPanel: View {
                     if profiles.hasAlternatives, !tab.isPrivate, let host = BrowserProfiles.host(tab.url) {
                         WebsiteProfilePicker(host: host)
                     }
-                    Toggle(isOn: Binding(get: { browser.privacy.shieldsAreEnabled(for: tab.url) },
+                    Toggle(isOn: Binding(get: { browser.privacy.shieldsAreEnabled(for: tab.url, isPrivate: tab.isPrivate) },
                                          set: { _ in browser.privacy.toggleShields(for: tab, feedback: .silent) })) {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
@@ -178,7 +178,7 @@ struct SiteSettingsPanel: View {
                     siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
                                unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
-                        browser.privacy.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
+                        browser.privacy.updateSite(for: tab.url, in: tab) { $0.desktop = on ? true : nil }
                     }) {
                         Label("Request Desktop Website", systemImage: "desktopcomputer")
                     }
@@ -189,7 +189,7 @@ struct SiteSettingsPanel: View {
                 } header: {
                     SettingHelpLabel(title: BrowserProfiles.host(tab.url) ?? tab.displayHost ?? "This Website",
                                      explanation: "Default follows Website Settings. Request Desktop Website asks for a computer layout, which may make text smaller."
-                                        + (tab.isPrivate ? " Dark Page, Automatic Reader and pop-up banners change only for this private tab." : ""))
+                                        + (tab.isPrivate ? " Changes here apply to this site in all private tabs of this profile until you close the last one." : ""))
                 } footer: {
                     if !tab.isPrivate, browser.privacy.isAutomaticallyUnrecorded(tab.url) {
                         Text("Excluded automatically by Automatically Exclude Adult Sites in Settings.")
