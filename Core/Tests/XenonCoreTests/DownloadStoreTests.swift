@@ -86,6 +86,7 @@ final class DownloadStoreTests: XCTestCase {
         let bytes = Data("complete file".utf8)
         let local = try LocalPageFixture { path in
             if path == "/notes.txt" { return ("application/octet-stream", bytes) }
+            if path == "/search" { return ("text/html", Data("<form action='/article'><input name='q' value='cats'></form>".utf8)) }
             return ("text/html", Data("<a download href='/notes.txt'>Download</a>".utf8))
         }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
@@ -93,8 +94,11 @@ final class DownloadStoreTests: XCTestCase {
         await browser.privacy.prepareContentRules()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let page = try local.url("/article")
-        await completedNavigation(of: tab) { tab.load(page) }
+        let search = try local.url("/search"), page = try local.url("/article?q=cats")
+        await completedNavigation(of: tab) { tab.load(search) }
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        }) else { return }
         try await observeDownload(downloads, in: tab, returningTo: page, from: local, path: "/notes.txt") {
             _ = try await view.evaluateJavaScript("document.querySelector('a').click()")
         }

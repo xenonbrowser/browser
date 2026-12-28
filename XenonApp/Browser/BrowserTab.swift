@@ -251,7 +251,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     private(set) var finished = false
     private(set) var hasRenderedDocument = false
+    // A provisional link may fail or turn into a download, leaving the old document on screen.
+    private var submittingForm = false
     private var loadedFromForm = false
+    private let formPages = NSHashTable<WKBackForwardListItem>.weakObjects()
     /// Whether the reload under way is one Xenon offered, which must never send a form again.
     private var reloadsByAddress = false
     /// Shows the error when the page cannot say whether it has anything to read.
@@ -657,7 +660,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
-        loadedFromForm = false
+        submittingForm = false
         snapshots.clearLaunchPicture()
         followsTap = false
         cleanedLoads = [url]
@@ -1434,6 +1437,10 @@ extension BrowserTab: WKNavigationDelegate {
         committed = true
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
+        let item = webView.backForwardList.currentItem
+        if submittingForm, let item { formPages.add(item) }
+        loadedFromForm = submittingForm || formPages.contains(item)
+        submittingForm = false
         traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(snapshots.hasDrawn)")
         snapshots.clearPagePreview()
@@ -1555,7 +1562,7 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
         let wasRendered = hasRenderedDocument
-        let wasForm = loadedFromForm
+        let wasForm = loadedFromForm || submittingForm
         let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
         retireNavigation()
@@ -1623,7 +1630,7 @@ extension BrowserTab: WKNavigationDelegate {
     private func deferOrRecoverBackgroundFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
         guard isSceneBackgrounded() || navigationSuspendedInBackground else { return false }
         guard Self.isBackgroundTransientError(error),
-              !loadedFromForm,
+              !loadedFromForm, !submittingForm,
               !isPrivateLocked(),
               canKeepPage,
               let destination,
@@ -1768,7 +1775,6 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
             reloadsByAddress = false
-            loadedFromForm = false
             // WebKit reloads its entry as it was first sent. A form's answer is asked for by address instead, or
             // not at all once its process ended: that would leave the sent form one step behind it in history.
             if navigationAction.request.httpMethod != "GET" {
@@ -1797,9 +1803,6 @@ extension BrowserTab: WKNavigationDelegate {
             }
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
-        }
-        if navigationAction.navigationType == .formSubmitted || navigationAction.navigationType == .formResubmitted {
-            loadedFromForm = true
         }
         if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
            !navigationAction.shouldPerformDownload, BrowserEntry.web(url),
@@ -1836,14 +1839,9 @@ extension BrowserTab: WKNavigationDelegate {
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true
-                loadedFromForm = false
                 cleanedLoads = []
-            case .backForward:
+            case .backForward, .formSubmitted, .formResubmitted:
                 followsTap = false
-                loadedFromForm = false
-            case .formSubmitted, .formResubmitted:
-                followsTap = false
-                loadedFromForm = true
             case .other: break // a redirect of the tap, or a load Xenon started
             default: followsTap = false
             }
@@ -1875,6 +1873,7 @@ extension BrowserTab: WKNavigationDelegate {
             traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView)
             if loadedWebView === webView, departure == departures {
+                submittingForm = navigationAction.request.httpMethod != "GET"
                 dialogs.mainFrameDestination = url
                 allowedNavigation = true
             }
@@ -1954,7 +1953,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads?.track(download, fromForm: loadedFromForm)
+        downloads?.track(download, fromForm: loadedFromForm || submittingForm)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
