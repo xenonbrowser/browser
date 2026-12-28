@@ -764,29 +764,43 @@ fn engine(list: String) -> Engine {
 fn link_rules(text: &str) -> Option<XenonLinkRules> {
     let (mut rules, mut exceptions) = (String::new(), String::new());
     for line in text.lines().map(str::trim) {
-        if line.starts_with('!') || !line.contains("removeparam") {
+        let (rule, target, exempt) = match line.strip_prefix("@@") {
+            Some(rule) => (rule, &mut exceptions, true),
+            None => (line, &mut rules, false),
+        };
+        let (pattern, options) = split_options(rule);
+        let mut actions = options
+            .split(',')
+            .filter(|option| *option == "removeparam" || option.starts_with("removeparam="));
+        let Some(action) = actions.next() else {
+            continue;
+        };
+        if actions.next().is_some() || rule.starts_with("@@") {
             continue;
         }
-        let Some(exception) = line.strip_prefix("@@") else {
-            if parse_filter(line, false, Default::default()).is_ok() {
-                rules.push_str(line);
-                rules.push('\n');
-            }
+
+        // adblock-rust rejects @@ with removeparam. Validate the rule we actually load:
+        // a named exception removes that name in the exception engine, a bare one matches the page.
+        let page = exempt && action == "removeparam";
+        let rule = if page {
+            let options = options.split(',').map(|option| match option {
+                "removeparam" => "document",
+                _ => option,
+            });
+            Cow::Owned(format!(
+                "{pattern}${}",
+                options.collect::<Vec<_>>().join(",")
+            ))
+        } else {
+            Cow::Borrowed(rule)
+        };
+        let Ok(ParsedLine::Network(filter)) = parse_filter(&rule, false, Default::default()) else {
             continue;
         };
-        // An exception exempts what the same rule without its @@ would remove. One that names no
-        // parameter exempts the page, so match it as a rule for the page itself.
-        let Some((pattern, options)) = exception.rsplit_once('$') else {
-            continue;
-        };
-        let options = options.split(',').map(|option| match option {
-            "removeparam" => "document",
-            _ => option,
-        });
-        exceptions.push_str(pattern);
-        exceptions.push('$');
-        exceptions.push_str(&options.collect::<Vec<_>>().join(","));
-        exceptions.push('\n');
+        if filter.is_removeparam() || (page && !filter.is_redirect()) {
+            target.push_str(&rule);
+            target.push('\n');
+        }
     }
     (!rules.is_empty()).then(|| XenonLinkRules {
         rules: engine(rules),
@@ -794,26 +808,41 @@ fn link_rules(text: &str) -> Option<XenonLinkRules> {
     })
 }
 
-/// Names of the parameters `engine` removes from a page's address, or `*` when it matches the page.
-fn parameters(engine: &Engine, url: &str) -> Option<String> {
-    fn names(url: &str) -> HashSet<&str> {
-        let url = url.split('#').next().unwrap_or_default();
-        let query = url.split_once('?').map_or("", |parts| parts.1);
-        // adblock-rust leaves a parameter without a value alone.
-        query
-            .split('&')
-            .filter_map(|field| field.split_once('='))
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(name, _)| name)
-            .collect()
-    }
+/// Only the exception engine can exempt the whole page.
+fn parameters(rules: &XenonLinkRules, url: &str, exempt: bool) -> Option<String> {
+    let engine = if exempt {
+        &rules.exceptions
+    } else {
+        &rules.rules
+    };
     let result = engine.check_network_request(&Request::new(url, url, "document", "GET").ok()?);
-    if result.filter.is_some() {
+    if exempt && result.filter.is_some() {
         return Some("*".to_owned());
     }
-    let rewritten = result.rewritten_url?;
-    let removed: Vec<_> = names(url).difference(&names(&rewritten)).copied().collect();
-    Some(removed.join("\n"))
+    Some(removed_parameters(url, &result.rewritten_url?))
+}
+
+/// Report each name once, even when the rewrite keeps another occurrence of it.
+fn removed_parameters(url: &str, rewritten: &str) -> String {
+    fn names(url: &str) -> HashMap<&str, usize> {
+        let url = url.split('#').next().unwrap_or_default();
+        let query = url.split_once('?').map_or("", |parts| parts.1);
+        let mut counts = HashMap::new();
+        for field in query.split('&') {
+            if let Some((name, value)) = field.split_once('=')
+                && !value.is_empty()
+            {
+                *counts.entry(name).or_default() += 1;
+            }
+        }
+        counts
+    }
+    let kept = names(rewritten);
+    names(url)
+        .into_iter()
+        .filter_map(|(name, count)| (count > *kept.get(name).unwrap_or(&0)).then_some(name))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Null when the text has no usable `removeparam` rule.
@@ -849,12 +878,7 @@ pub unsafe extern "C" fn xenon_link_parameters(
     panic::catch_unwind(AssertUnwindSafe(|| {
         let rules = unsafe { &*rules };
         let url = str::from_utf8(unsafe { slice::from_raw_parts(url, length) }).ok()?;
-        let engine = if exempt {
-            &rules.exceptions
-        } else {
-            &rules.rules
-        };
-        CString::new(parameters(engine, url)?).ok()
+        CString::new(parameters(rules, url, exempt)?).ok()
     }))
     .ok()
     .flatten()
@@ -1086,6 +1110,43 @@ mod tests {
         assert_eq!(groups[0].2, 2);
         // Parsing and writing a rule takes 12. With a FilterSet for each line it took 22 or more.
         assert!(requests <= 15, "{requests} requests for each filter");
+    }
+
+    #[test]
+    fn only_parameter_rules_can_create_a_link_list() {
+        let list = "||example.com/removeparam.js\n||ads.example^$domain=removeparam.test";
+        assert!(link_rules(list).is_none());
+    }
+
+    #[test]
+    fn malformed_exceptions_cannot_exempt_a_page() {
+        let list = "$removeparam=ref\n@@||a.example/removeparam.js$document\n@@||a.example^$removeparam,removeparam";
+        with_link_rules(list, |rules| {
+            assert_eq!(
+                removed(rules, b"https://a.example/removeparam.js?ref=1", true),
+                None
+            );
+        });
+    }
+
+    #[test]
+    fn a_blocking_match_is_not_a_page_exemption() {
+        let rules = XenonLinkRules {
+            rules: engine("||a.example^$document".to_owned()),
+            exceptions: engine(String::new()),
+        };
+        assert_eq!(removed(&rules, b"https://a.example/?ref=1", false), None);
+    }
+
+    #[test]
+    fn a_partial_removal_reports_the_repeated_name_once() {
+        assert_eq!(
+            removed_parameters(
+                "https://a.example/?ref=keep&q=1&ref=drop&ref=drop#ref=2",
+                "https://a.example/?ref=keep&q=1#ref=2"
+            ),
+            "ref"
+        );
     }
 
     #[test]
