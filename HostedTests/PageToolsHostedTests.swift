@@ -163,26 +163,47 @@ final class PageToolsHostedTests: HostedView {
     // Hold speech until the test delivers the delegate event, independent of installed voices.
     private final class HeldSpeech: AVSpeechSynthesizer {
         private(set) var utterance: AVSpeechUtterance?
+        private(set) var speechPaused = false
 
         override func speak(_ utterance: AVSpeechUtterance) { self.utterance = utterance }
-        override func pauseSpeaking(at boundary: AVSpeechBoundary) -> Bool { utterance != nil }
-        override func continueSpeaking() -> Bool { utterance != nil }
+        override func pauseSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+            guard utterance != nil, !speechPaused else { return false }
+            speechPaused = true
+            return true
+        }
+        override func continueSpeaking() -> Bool {
+            guard speechPaused else { return false }
+            speechPaused = false
+            return true
+        }
         override func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+            speechPaused = false
             defer { utterance = nil }
             return utterance != nil
         }
     }
 
-    private func postInterruption(_ type: AVAudioSession.InterruptionType,
-                                  options: AVAudioSession.InterruptionOptions = []) async {
+    private func postAudioEvent(_ name: Notification.Name, _ info: [String: UInt]) async {
         await Task.detached {
             XCTAssertFalse(Thread.isMainThread)
-            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
-                object: AVAudioSession.sharedInstance(), userInfo: [
-                    AVAudioSessionInterruptionTypeKey: type.rawValue,
-                    AVAudioSessionInterruptionOptionKey: options.rawValue
-                ])
+            NotificationCenter.default.post(name: name, object: AVAudioSession.sharedInstance(), userInfo: info)
         }.value
+        // Drain the delivery enqueued by the notification before inspecting playback.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func postInterruption(_ type: AVAudioSession.InterruptionType,
+                                  options: AVAudioSession.InterruptionOptions = []) async {
+        await postAudioEvent(AVAudioSession.interruptionNotification, [
+            AVAudioSessionInterruptionTypeKey: type.rawValue,
+            AVAudioSessionInterruptionOptionKey: options.rawValue
+        ])
+    }
+
+    private func postRouteChange(_ reason: AVAudioSession.RouteChangeReason) async {
+        await postAudioEvent(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
     }
 
     private func playArticle(_ speech: SpokenArticle) async throws {
@@ -195,18 +216,56 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertEqual(speech.tabID, tab.id)
     }
 
+    private func observePausesOnMain(_ speech: SpokenArticle) -> AnyCancellable {
+        speech.$paused.dropFirst().sink { @Sendable _ in
+            XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
+        }
+    }
+
     func testBackgroundInterruptionPausesAndResumesSpeechOnMain() async throws {
         let speech = SpokenArticle(makeVoice: { HeldSpeech() })
         defer { speech.stop() }
         try await playArticle(speech)
-        let changes = speech.$paused.dropFirst().sink { @Sendable _ in
-            XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
-        }
+        let changes = observePausesOnMain(speech)
         defer { changes.cancel() }
         await postInterruption(.began)
         try await awaitCondition("Interrupted article paused") { speech.paused }
         await postInterruption(.ended, options: .shouldResume)
         try await awaitCondition("Interrupted article resumed") { !speech.paused && speech.tabID != nil }
+    }
+
+    func testHeadphoneDisconnectPausesInPlaceUntilPlay() async throws {
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        try await playArticle(speech)
+        let utterance = try XCTUnwrap(voice.utterance)
+        let changes = observePausesOnMain(speech)
+        defer { changes.cancel() }
+        let center = MPNowPlayingInfoCenter.default()
+        await postRouteChange(.categoryChange)
+        XCTAssertFalse(speech.paused)
+        await postRouteChange(.oldDeviceUnavailable)
+        XCTAssertTrue(speech.paused, "Article kept playing after headphones disconnected")
+        XCTAssertTrue(voice.speechPaused)
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        await postRouteChange(.newDeviceAvailable)
+        XCTAssertTrue(speech.paused)
+        speech.resume()
+        XCTAssertFalse(voice.speechPaused)
+        XCTAssertTrue(voice.utterance === utterance)
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 1)
+    }
+
+    func testHeadphoneDisconnectCancelsInterruptionResume() async throws {
+        let speech = SpokenArticle(makeVoice: { HeldSpeech() })
+        defer { speech.stop() }
+        try await playArticle(speech)
+        await postInterruption(.began)
+        XCTAssertTrue(speech.paused)
+        await postRouteChange(.oldDeviceUnavailable)
+        await postInterruption(.ended, options: .shouldResume)
+        XCTAssertTrue(speech.paused, "Interruption resumed speech on the speaker")
     }
 
     func testRemoteCommandsBelongOnlyToTheActiveArticle() async throws {
@@ -237,11 +296,19 @@ final class PageToolsHostedTests: HostedView {
         try preview(speech)
         XCTAssertNotNil(voice.utterance)
         await postInterruption(.began)
-        // Drain the delivery enqueued by the notification before inspecting playback.
-        await withCheckedContinuation { continuation in
-            DispatchQueue.main.async { continuation.resume() }
-        }
         XCTAssertFalse(speech.previewing, "First preview ignored the interruption")
+        XCTAssertNil(voice.utterance)
+    }
+
+    func testHeadphoneDisconnectStopsVoicePreview() async throws {
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        try preview(speech)
+        await postRouteChange(.newDeviceAvailable)
+        XCTAssertNotNil(voice.utterance)
+        await postRouteChange(.oldDeviceUnavailable)
+        XCTAssertFalse(speech.previewing)
         XCTAssertNil(voice.utterance)
     }
 

@@ -21,7 +21,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }()
     private var request = UUID()
     private var current: AVSpeechUtterance?
-    private var interruptions: AnyCancellable?
+    private var audioEvents: AnyCancellable?
     private var interrupted = false
     private var title = ""
     @Published private(set) var tabID: UUID?
@@ -110,10 +110,12 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     private func startSpeaking(_ text: String, using selection: AVSpeechSynthesisVoice?) {
-        interruptions = NotificationCenter.default.publisher(
-            for: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        audioEvents = center.publisher(for: AVAudioSession.interruptionNotification, object: session)
+            .merge(with: center.publisher(for: AVAudioSession.routeChangeNotification, object: session))
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.interruption($0) }
+            .sink { [weak self] in self?.audioSessionChanged($0) }
         // A short preview uses the synthesizer's managed session. It must not
         // take over the app's media controls or synchronously activate audio.
         voice.usesApplicationAudioSession = !previewing
@@ -145,7 +147,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         request = UUID()
         guard current != nil else { return }
         controls = nil
-        interruptions = nil
+        audioEvents = nil
         current = nil
         voice.stopSpeaking(at: .immediate)
         haptics?.play(.tap)
@@ -167,8 +169,16 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         ]
     }
 
-    private func interruption(_ note: Notification) {
-        guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, current != nil else { return }
+    private func audioSessionChanged(_ note: Notification) {
+        guard current != nil else { return }
+        if note.name == AVAudioSession.routeChangeNotification {
+            guard let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            // Even when already paused, cancel any pending resume from an interruption.
+            if previewing { stop() } else { pause() }
+            return
+        }
+        guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
             if previewing { stop(); return }
             guard !paused else { return }
