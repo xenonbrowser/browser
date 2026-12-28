@@ -251,10 +251,12 @@ public enum AddressSuggestions {
                 return nil
             }
             // Bare hosts can be searches. Only interpret punctuation as address parts on a direct destination.
-            if let url = BrowserAddressResolver().directURL(from: input),
-               !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil || url.user != nil {
-                return nil
-            }
+            do {
+                if let url = try BrowserAddressResolver().directURL(from: input),
+                   !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil {
+                    return nil
+                }
+            } catch { return nil }
             return engine.suggestionsURL(for: typed)
         }
 
@@ -601,9 +603,11 @@ public struct BrowserAddressResolver: Sendable {
             )
         }
 
-        if let url = directURL(from: trimmed) {
-            return ResolvedAddress(url: url, kind: .direct)
-        }
+        do {
+            if let url = try directURL(from: trimmed) {
+                return ResolvedAddress(url: url, kind: .direct)
+            }
+        } catch { return nil }
 
         guard allowSearch, let url = searchEngine.searchURL(for: trimmed) else { return nil }
         return ResolvedAddress(
@@ -612,7 +616,8 @@ public struct BrowserAddressResolver: Sendable {
         )
     }
 
-    fileprivate func directURL(from input: String) -> URL? {
+    /// Nil permits a search. Reject embedded credentials entirely so they never become a search query.
+    fileprivate func directURL(from input: String) throws -> URL? {
         guard !input.contains(where: { $0.isWhitespace }) else { return nil }
 
         if input.caseInsensitiveCompare("about:blank") == .orderedSame {
@@ -625,6 +630,7 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
+            guard components.user == nil, components.password == nil else { throw URLError(.badURL) }
             guard let url = components.url, url.isWebAddress else { return nil }
             return url
         }

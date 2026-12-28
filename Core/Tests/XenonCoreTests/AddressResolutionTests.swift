@@ -276,6 +276,15 @@ struct AddressResolutionTests {
         #expect(result?.kind == .search(query: input, engine: .standard))
     }
 
+    @Test func pastedCredentialsNeverNavigateOrReachSearch() {
+        let resolver = BrowserAddressResolver()
+        for input in ["https://bank.com@other.example/", "http://user:pass@example.com/", "https://@example.com/"] {
+            #expect(resolver.resolveDetailed(input) == nil)
+        }
+        let page = "https://example.com/@name?to=a@b"
+        #expect(resolver.resolve(page)?.absoluteString == page)
+    }
+
     @Test func aboutBlankIsAllowed() {
         #expect(BrowserAddressResolver().resolve("about:blank")?.absoluteString == "about:blank")
     }

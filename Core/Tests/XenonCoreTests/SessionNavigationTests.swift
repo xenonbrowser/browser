@@ -602,6 +602,14 @@ extension BrowserSessionTests {
         view.stopLoading()
     }
 
+    func testInternationalHostsStayInASCIIInTheAddressPill() throws {
+        for (label, ascii) in [("аpple", "xn--pple-43d"), ("аррӏе", "xn--80ak6aa92e"), ("مثال", "xn--mgbh0fb")] {
+            let url = try XCTUnwrap(URL(string: "https://\(label).example/"))
+            let tab = BrowserTab(url: url, websiteDataStore: .nonPersistent()).hosted()
+            XCTAssertEqual(tab.displayHost, ascii + ".example")
+        }
+    }
+
     func testAnAddressWithoutASiteNeverShowsTheNameWrittenInIt() throws {
         for (address, shown) in [
             ("blob:https://www.shop.example/7f1c-bank.example", "shop.example"),
