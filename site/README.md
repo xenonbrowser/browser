@@ -205,8 +205,8 @@ Changing only these variables needs a redeploy with **Use project's Ignore Build
 ## Support form
 
 Set the Vercel build environment variable `XENON_INTAKE_ORIGIN` to the HTTPS origin that receives reports from `/support`.
-Without it the form stays disabled and points to GitHub Issues. `connect-src` in `vercel.json` must allow the same
-origin, as an exact origin or `https://*.<domain>`. The build fails when it doesn't, so change both together.
+Without it the form stays disabled and points to GitHub Issues. Only `/support` allows connections. Its `connect-src`
+in `vercel.json` must match that exact origin or the build fails. Change both together.
 
 ## Website tips
 

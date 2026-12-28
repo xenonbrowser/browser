@@ -261,6 +261,28 @@ after(async () => {
   await sharedBrowser?.close();
 });
 
+const intakeOrigin = "https://cheerful-zebra-124.convex.site";
+const headerRules = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
+
+function headersFor(pathname) {
+  return Object.fromEntries(headerRules
+    .filter(({ source }) => source === "/(.*)" || source === pathname)
+    .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])));
+}
+
+test("site headers isolate pages and permit only support to contact the intake", () => {
+  const global = headersFor("/");
+  const csp = global["Content-Security-Policy"];
+  assert.match(csp, /(?:^|; )connect-src 'none';/u);
+  assert.equal(global["Strict-Transport-Security"], "max-age=63072000; includeSubDomains");
+  assert.equal(global["X-Frame-Options"], "DENY");
+  assert.equal(global["Cross-Origin-Opener-Policy"], "same-origin");
+  assert.equal(global["Cross-Origin-Resource-Policy"], "same-origin");
+  assert.deepEqual(headersFor("/support"), {
+    ...global, "Content-Security-Policy": csp.replace("connect-src 'none'", `connect-src ${intakeOrigin}`),
+  });
+});
+
 // Opens a built page as Vercel serves it, with clean URLs and the deployed content security policy. Requests to
 // another site go to `external`, and fail without one. `requests` collects the paths asked of this site, and `init`
 // runs before the page's own scripts.
@@ -268,15 +290,13 @@ async function openPage(t, root, path, { external, init, requests = [], ...optio
   const context = await sharedBrowser.browser.newContext(options);
   t.after(() => context.close());
   if (init) await context.addInitScript(init);
-  const [{ headers }] = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")).headers;
-  const served = Object.fromEntries(headers.map(({ key, value }) => [key, value]));
   await context.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== "https://site.test") return external ? external(route) : route.abort();
     requests.push(pathname);
     const file = [pathname, `${pathname}.html`, `${pathname}index.html`].map((name) => join(root, name))
       .find((name) => existsSync(name) && statSync(name).isFile());
-    return file ? route.fulfill({ path: file, headers: served }) : route.fulfill({ status: 404 });
+    return file ? route.fulfill({ path: file, headers: headersFor(pathname) }) : route.fulfill({ status: 404 });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -1247,13 +1267,13 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
   // Browsers drop a report to an origin the deployed policy leaves out, so such a build must never ship.
-  for (const origin of ["https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
+  for (const origin of ["https://other.convex.site", "https://intake.xenonbrowser.com", "https://demo.convex.site.example.com", "https://demo.convex.site:8443"]) {
     assert.throws(() => build(dir, { env: { XENON_INTAKE_ORIGIN: origin } }), /connect-src/u, origin);
   }
-  build(dir, { env: { XENON_INTAKE_ORIGIN: "https://demo-intake.convex.site" } });
+  build(dir, { env: { XENON_INTAKE_ORIGIN: intakeOrigin } });
 
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
-  assert.match(supportHtml, /data-intake="https:\/\/demo-intake\.convex\.site"/u);
+  assert.ok(supportHtml.includes(`data-intake="${intakeOrigin}"`));
   assert.match(supportHtml, /<script type="module" src="\/support\.js"><\/script>/u);
   assert.match(supportHtml, /https:\/\/github\.com\/xenonbrowser\/browser\/issues/u);
 
@@ -1370,7 +1390,7 @@ function buildSupport(t, intakeOrigin) {
 }
 
 test("without JavaScript the support page gives the email address and GitHub Issues instead of a form that can't send", async (t) => {
-  const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", { javaScriptEnabled: false });
+  const page = await openPage(t, buildSupport(t, intakeOrigin), "/support", { javaScriptEnabled: false });
   // Playwright's text locators skip everything inside <noscript>.
   const notice = page.locator("noscript p");
   assert.ok(await notice.isVisible());
@@ -1402,7 +1422,7 @@ for (const [how, submit] of [
 ]) {
   test(`a report sent with ${how} reaches the intake`, async (t) => {
     const titles = [];
-    const page = await openPage(t, buildSupport(t, "https://demo-intake.convex.site"), "/support", {
+    const page = await openPage(t, buildSupport(t, intakeOrigin), "/support", {
       external: (route) => {
         titles.push(route.request().postDataJSON().title);
         return route.fulfill({ status: 202, headers: { "access-control-allow-origin": "*" }, json: { reportId: "abcdef1234567890" } });
