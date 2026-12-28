@@ -17,9 +17,14 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let tab = webView.uiDelegate as? BrowserTab,
+              tab.allowsBundledRequest(urlSchemeTask.request, in: webView) else {
+            urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
+            return
+        }
         let id = ObjectIdentifier(urlSchemeTask)
         let url = urlSchemeTask.request.url
-        requests[id] = Task {
+        requests[id] = Task { [weak tab, weak webView] in
             defer { requests[id] = nil }
             // The distributor lookup can stall. Never hold a local page waiting for it.
             let preview = updates?.preview ?? FeedbackConfiguration.shared.preview
@@ -29,6 +34,10 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
                 return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
             }.value
             guard !Task.isCancelled else { return }
+            guard let webView, tab?.allowsBundledRequest(urlSchemeTask.request, in: webView) == true else {
+                urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
+                return
+            }
             respond(to: urlSchemeTask, with: resource)
         }
     }
@@ -42,7 +51,6 @@ final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
                   headerFields: [
                       "Content-Type": resource.mimeType,
                       "Content-Length": "\(resource.data.count)",
-                      "Access-Control-Allow-Origin": "*",
                       "Referrer-Policy": "no-referrer",
                       "Content-Security-Policy": "script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'",
                   ]

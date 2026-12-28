@@ -96,6 +96,51 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testOnlyXenonCanEnterTheBundledChangelog() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let updates = UpdateNotices(defaults: fixture.defaults, reports: nil, preview: true)
+        let browser = fixture.launch(updates: updates)
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab()
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try LocalPageFixture { _ in
+            ("text/html", Data("<a href='xenon-bundled://xenonbrowser.com/changelog'>Notes</a>".utf8))
+        }
+        let url = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let readable = try await underHostCeiling("Changelog fetch settled") {
+            let result = try await view.callAsyncJavaScript("""
+                try { return (await (await fetch(document.links[0].href)).text()).length > 0; }
+                catch { return false; }
+                """, arguments: [:], contentWorld: .page)
+            return try XCTUnwrap(result as? Bool)
+        }
+        XCTAssertEqual(readable, false, "A website read the offline changelog")
+        let capture = NavigationCapture()
+        view.navigationDelegate = capture
+        _ = try await view.evaluateJavaScript("document.links[0].click()")
+        await fulfillment(of: [capture.captured], timeout: 15)
+        view.navigationDelegate = tab
+        let action = try XCTUnwrap(capture.action)
+        let (policy, _) = await tab.webView(view, decidePolicyFor: action, preferences: WKWebpagePreferences())
+        XCTAssertEqual(policy, .cancel, "A website could open the internal scheme")
+
+        let notes = ReleaseNotes.page(BrowserStore.version)
+        guard await completedNavigation(of: tab, action: { tab.load(notes, prefersBundled: true) }) else { return }
+        XCTAssertEqual(tab.url, notes)
+        guard await completedNavigation(of: tab, action: {
+            view.evaluateJavaScript("location.href = '/changelog'", completionHandler: nil)
+        }) else { return }
+        XCTAssertEqual(view.url?.absoluteString, "xenon-bundled://xenonbrowser.com/changelog")
+        XCTAssertEqual(tab.url?.absoluteString, "https://xenonbrowser.com/changelog")
+        let body = try await view.evaluateJavaScript("document.body.innerText")
+        XCTAssertTrue(try XCTUnwrap(body as? String).contains(BrowserStore.version))
+    }
+
     func testOnlyMissingPasscodeAllowsTheUnavailableFallback() async {
         final class Unavailable: LAContext {
             var failure: NSError?

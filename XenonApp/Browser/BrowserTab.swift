@@ -209,6 +209,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var processRiskGrace: Task<Void, Never>?
     private var attemptedBundledRecovery = false
+    private var bundledLoad: (navigation: WKNavigation, url: URL)?
     private var attemptedProcessRecovery = false
     private var attemptedBackgroundRecovery = false
     private var recovering = false
@@ -737,7 +738,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func startPendingLoad(in webView: WKWebView) {
         guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
-        let url: URL
         if pendingLoad.prefersBundled, changelogIndex.pages.current == nil {
             let load = changelogIndex.load
             Task { [weak self] in
@@ -746,18 +746,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
             return
         }
-        if pendingLoad.prefersBundled, let bundled = bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
-            url = bundled
+        let navigation: WKNavigation?
+        if pendingLoad.prefersBundled,
+           let bundled = loadBundledChangelog(for: Self.publicURL(pendingLoad.url), in: webView) {
+            navigation = bundled
         } else {
             guard privacySettings != nil else { return }
             if isPrivate, pendingLoad.url.host?.lowercased() == "kagi.com", host?.isWaitingForToken == true { return }
-            url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: host?.kagiToken) : pendingLoad.url
+            let url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: host?.kagiToken) : pendingLoad.url
+            navigation = webView.load(URLRequest(url: url))
         }
         self.pendingLoad = nil
         webProcessWarmup?.cancel()
         webProcessWarmup = nil
         traceNavigation("load", in: webView)
-        let navigation = webView.load(URLRequest(url: url))
         track(navigation, restoring: !pendingLoad.countsAsVisit, picked: pickedAddress)
     }
 
@@ -772,6 +774,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func bundledChangelogURL(for url: URL) -> URL? {
         guard let pages = changelogIndex.pages.current else { return nil }
         return ReleaseNotes.bundledURL(for: url, pages: pages)
+    }
+
+    private func loadBundledChangelog(for url: URL, in view: WKWebView) -> WKNavigation? {
+        guard let bundled = bundledChangelogURL(for: url),
+              let navigation = view.load(URLRequest(url: bundled)) else { return nil }
+        bundledLoad = (navigation, bundled)
+        return navigation
+    }
+
+    /// A child window can inherit the opener's scheme handler. Check the requesting
+    /// view's own allowed destination, then the committed document for its assets.
+    func allowsBundledRequest(_ request: URLRequest, in view: WKWebView) -> Bool {
+        guard view === loadedWebView, allowedNavigation,
+              view.url?.scheme == ReleaseNotes.bundledScheme,
+              request.mainDocumentURL.map({ $0.scheme == ReleaseNotes.bundledScheme }) ?? true else { return false }
+        if let destination = dialogs.mainFrameDestination {
+            return destination.scheme == ReleaseNotes.bundledScheme &&
+                destination.absoluteString.prefix { $0 != "#" } == request.url?.absoluteString.prefix { $0 != "#" }
+        }
+        return committed && displayedScheme == ReleaseNotes.bundledScheme
     }
 
     /// Marks what this person reported on the installed release's own page.
@@ -1783,9 +1805,8 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if let failedURL,
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
-           let bundled = bundledChangelogURL(for: failedURL) {
+           let fallback = loadBundledChangelog(for: failedURL, in: webView) {
             failedNavigation = nil
-            let fallback = webView.load(URLRequest(url: bundled))
             track(fallback, restoring: restoring, picked: pickedAddress)
             return
         }
@@ -1858,6 +1879,25 @@ extension BrowserTab: WKNavigationDelegate {
         preferences.preferredHTTPSNavigationPolicy = httpsFirst ? .automaticFallbackToHTTP : .keepAsRequested
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
+        }
+        if url.scheme?.lowercased() == ReleaseNotes.bundledScheme {
+            guard navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload,
+                  navigationAction.request.httpMethod == "GET",
+                  bundledChangelogURL(for: Self.publicURL(url)) == url else { return (.cancel, preferences) }
+            // An app load can carry the previous website's frame. Match the
+            // one navigation we started, never just its type or the provisional URL.
+            let requested = bundledLoad?.navigation === currentNavigation && bundledLoad?.url == url
+                && navigationAction.navigationType == .other
+            let picked = navigationAction.navigationType == .backForward && historyPick?.address == Self.publicURL(url)
+            let source = navigationAction.sourceFrame as WKFrameInfo?
+            // The frame request can be empty for custom schemes. Use the current
+            // history item, which still belongs to the committed document.
+            let internalLink = displayedScheme == ReleaseNotes.bundledScheme &&
+                webView.backForwardList.currentItem?.url.scheme == ReleaseNotes.bundledScheme &&
+                (navigationAction.navigationType == .reload ||
+                 (source?.webView === webView && source?.isMainFrame == true))
+            guard requested || picked || internalLink else { return (.cancel, preferences) }
+            bundledLoad = nil
         }
         if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
             reloadsByAddress = false
@@ -2030,9 +2070,8 @@ extension BrowserTab: WKNavigationDelegate {
            navigationResponse.isForMainFrame,
            let responseURL = http.url,
            responseURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
-           let bundled = bundledChangelogURL(for: responseURL) {
+           let fallback = loadBundledChangelog(for: responseURL, in: webView) {
             failedNavigation = nil
-            let fallback = webView.load(URLRequest(url: bundled))
             track(fallback, restoring: reconstruction != nil, picked: pickedAddress)
             return .cancel
         }

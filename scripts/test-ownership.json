@@ -803,6 +803,7 @@
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],
     "Browser/BundledChangelogSchemeHandler": [
+      "XenonTests/BrowserPrivacyTests/testOnlyXenonCanEnterTheBundledChangelog",
       "@reportFix",
       "@replayHighlights",
       "@sampleNotes"
