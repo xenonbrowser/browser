@@ -670,7 +670,9 @@ final class LinkConsentTests: XCTestCase {
             let child = try XCTUnwrap(browser.tabManager.selectedTab)
             XCTAssertFalse(child === tab)
             if address.hasPrefix("URL.") {
-                try await rendered("Blob document") { child.loadedWebView?.title == "Blob" }
+                try await rendered("Blob document") { child.committed && child.loadedWebView?.title == "Blob" }
+                XCTAssertEqual(child.displayHost, view.url?.host)
+                XCTAssertEqual(child.connection, .none)
             }
             XCTAssertNil(child.linkPrompt)
             XCTAssertNil(tab.linkPrompt)

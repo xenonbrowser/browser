@@ -654,9 +654,6 @@ extension BrowserSessionTests {
             XCTAssertEqual(tab.connection, .http)
         }
 
-        let blob = "location.href = URL.createObjectURL(new Blob(['<title>Blob</title>'], {type: 'text/html'})); 0"
-        await completedNavigation(of: tab) { view.evaluateJavaScript(blob) }
-        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .none))
         withExtendedLifetime(local) {}
     }
 

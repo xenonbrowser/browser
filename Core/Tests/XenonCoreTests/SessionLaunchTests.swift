@@ -270,9 +270,12 @@ extension BrowserSessionTests {
         let typed = try XCTUnwrap(browser.tabManager.selectedTab)
         let explicit = browser.tabManager.newTab(select: false)
         let replaced = browser.tabManager.newTab(select: false)
+        let refused = browser.tabManager.newTab(select: false)
+        let credentials = "user:pass@example.com/"
         let direct = try XCTUnwrap(URL(string: "https://example.org/"))
         // No suspension before these submissions. The settings task cannot publish yet.
         browser.navigate("first query", in: typed)
+        browser.navigate(credentials, in: refused)
         browser.search("example.com", in: explicit)
         browser.search("superseded", in: replaced)
         browser.navigate(direct.absoluteString, in: replaced)
@@ -284,6 +287,12 @@ extension BrowserSessionTests {
         XCTAssertEqual(explicit.url, SearchEngine.brave.searchURL(for: "example.com"))
         XCTAssertEqual(replaced.url, direct)
         XCTAssertFalse(browser.profile.pastSearches.contains("superseded"))
+        XCTAssertNil(refused.url)
+        browser.navigate("https://" + credentials, in: refused)
+        XCTAssertNil(refused.url)
+        browser.search(credentials, in: refused)
+        XCTAssertNil(refused.url)
+        XCTAssertFalse(browser.profile.pastSearches.contains(credentials))
     }
 
     func testEarlyLinkChoicesPreserveUneditedSitesSchemesAndApps() async throws {

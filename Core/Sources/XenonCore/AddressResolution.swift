@@ -9,6 +9,13 @@ private func formValue(_ value: String) -> String {
 /// The address a template names for `text`, which takes the place of `%s` or `{query}`. The text is escaped
 /// whole, so it cannot add a parameter or hold a placeholder of its own.
 private func address(_ template: String, for text: String) -> URL? {
+    // Return can defer a search until preferences load. Check every provider request here,
+    // including explicit searches and suggestions. A plain email address is still searchable.
+    if text.contains("@") {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard URLComponents(string: input)?.user == nil,
+              URLComponents(string: "https://" + input)?.password == nil else { return nil }
+    }
     let value = formValue(text)
     return URL(string: template.replacingOccurrences(of: "%s", with: value).replacingOccurrences(of: "{query}", with: value))
 }
@@ -251,12 +258,10 @@ public enum AddressSuggestions {
                 return nil
             }
             // Bare hosts can be searches. Only interpret punctuation as address parts on a direct destination.
-            do {
-                if let url = try BrowserAddressResolver().directURL(from: input),
-                   !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil {
-                    return nil
-                }
-            } catch { return nil }
+            if let url = BrowserAddressResolver().directURL(from: input),
+               !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil {
+                return nil
+            }
             return engine.suggestionsURL(for: typed)
         }
 
@@ -603,11 +608,9 @@ public struct BrowserAddressResolver: Sendable {
             )
         }
 
-        do {
-            if let url = try directURL(from: trimmed) {
-                return ResolvedAddress(url: url, kind: .direct)
-            }
-        } catch { return nil }
+        if let url = directURL(from: trimmed) {
+            return ResolvedAddress(url: url, kind: .direct)
+        }
 
         guard allowSearch, let url = searchEngine.searchURL(for: trimmed) else { return nil }
         return ResolvedAddress(
@@ -616,8 +619,7 @@ public struct BrowserAddressResolver: Sendable {
         )
     }
 
-    /// Nil permits a search. Reject embedded credentials entirely so they never become a search query.
-    fileprivate func directURL(from input: String) throws -> URL? {
+    fileprivate func directURL(from input: String) -> URL? {
         guard !input.contains(where: { $0.isWhitespace }) else { return nil }
 
         if input.caseInsensitiveCompare("about:blank") == .orderedSame {
@@ -630,8 +632,8 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard components.user == nil, components.password == nil else { throw URLError(.badURL) }
-            guard let url = components.url, url.isWebAddress else { return nil }
+            guard components.user == nil, components.password == nil,
+                  let url = components.url, url.isWebAddress else { return nil }
             return url
         }
 
@@ -739,6 +741,7 @@ public struct AddressSuggestionSections {
         let listed = Set(sites.map(\.url) + tabs.compactMap(\.url) + [direct].compactMap { $0 })
         pages = local?.pages(besides: listed) ?? []
 
+        guard resolved != nil else { searches = []; return }
         let start = typed.trimmingCharacters(in: .whitespaces)
         let recalled = AddressSuggestions.matches(typed, in: pastSearches, limit: 2) { [$0] }
         var found = direct == nil ? [(query: start, past: false)] : []

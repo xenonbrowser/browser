@@ -278,8 +278,13 @@ struct AddressResolutionTests {
 
     @Test func pastedCredentialsNeverNavigateOrReachSearch() {
         let resolver = BrowserAddressResolver()
-        for input in ["https://bank.com@other.example/", "http://user:pass@example.com/", "https://@example.com/"] {
+        for input in ["https://bank.com@other.example/", "http://user:pass@example.com/", "https://@example.com/",
+                      "user:pass@example.com/", "name+tag:p%40ss@example.com/"] {
             #expect(resolver.resolveDetailed(input) == nil)
+            let sections = AddressSuggestionSections(typed: input, engine: .standard, local: nil,
+                                                     openTabs: [], pastSearches: [], provider: [])
+            #expect(sections.searches.isEmpty)
+            #expect(SearchEngine.standard.suggestionsURL(for: input) == nil)
         }
         let page = "https://example.com/@name?to=a@b"
         #expect(resolver.resolve(page)?.absoluteString == page)
