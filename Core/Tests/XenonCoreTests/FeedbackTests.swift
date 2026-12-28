@@ -403,6 +403,10 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(store.draft.images.count, 1)
         let stagedFile = store.imageURL(for: try XCTUnwrap(store.draft.images.first))
         XCTAssertTrue(FileManager.default.fileExists(atPath: stagedFile.path))
+        XCTAssertEqual(try tempDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        if TestStorage.recordsProtection {
+            XCTAssertEqual(try TestStorage.recordedProtection(stagedFile), .complete)
+        }
 
         // Unconfigured fallback URL respects domain-only sharing (never leaks /page?secret=1).
         store.edit { $0.toggle(.darkPageWrong) }
@@ -2106,21 +2110,9 @@ private struct ReportFiles {
         try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
     }
 
-    /// Whether this host records the class a file asks for. A Mac does. The simulator records none, and a
-    /// virtual Mac, as in CI, gives every file the same one.
-    private static let recordsProtection: Bool = withExtendedLifetime(TestStorage()) { storage in
-        let probe = storage.directory
-        guard (try? Data().write(to: probe, options: .completeFileProtection)) != nil else { return false }
-        return (try? recorded(probe)) == .complete
-    }
-
-    private static func recorded(_ file: URL) throws -> FileProtectionType? {
-        try FileManager.default.attributesOfItem(atPath: file.path)[.protectionKey] as? FileProtectionType
-    }
-
     /// The recorded class, or the one the file's format calls for where the host can't tell them apart.
     func protection(_ file: URL) throws -> FileProtectionType? {
-        if Self.recordsProtection { return try Self.recorded(file) }
+        if TestStorage.recordsProtection { return try TestStorage.recordedProtection(file) }
         let separate = try String(contentsOf: file, encoding: .utf8).contains("separateText")
         return separate ? .completeUntilFirstUserAuthentication : .complete
     }
@@ -3067,11 +3059,7 @@ extension FeedbackTests {
             try receipts.insertIfAbsent(Data("first".utf8), for: key)
             try receipts.insertIfAbsent(Data("second".utf8), for: key)
             XCTAssertEqual(try receipts.read(key), Data("first".utf8), "A saved receipt is never replaced")
-            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "xenon.feedback.v1",
-                                          kSecAttrAccount: key, kSecReturnAttributes: true]
-            var found: CFTypeRef?
-            XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
-            XCTAssertEqual((found as? [String: Any])?[kSecAttrAccessible as String] as? String, accessibility as String, kind)
+            XCTAssertEqual(try keychainAccessibility(service: "xenon.feedback.v1", account: key), accessibility as String, kind)
             try receipts.remove(key)
             XCTAssertNil(try receipts.read(key))
         }

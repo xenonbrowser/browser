@@ -15,7 +15,7 @@ public struct SiteIconStore: Sendable {
 
     public func keep(_ data: Data, for site: String) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: file(for: site), options: .atomic)
+        try? data.write(to: file(for: site), options: [.atomic, .completeFileProtection])
     }
 
     /// Scan the cache itself. A site may have fallen out of history or used several ports.

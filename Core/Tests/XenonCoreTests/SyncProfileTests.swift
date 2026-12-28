@@ -8,6 +8,23 @@ import os
 /// Xenon Accounts of several profiles, through the store that owns the profiles.
 @MainActor
 final class SyncProfileTests: XCTestCase {
+    func testAccountKeysMigrateOnReadAndStayProtectedOnSave() throws {
+        let owner = UUID().uuidString, service = SyncAccount.Store.service(.simulated)
+        let legacy = KeychainItem(service: service, account: owner,
+                                  accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        defer { try? legacy.remove() }
+        let unlocked = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+        let store = SyncAccount.Store.keychain(.simulated, owner: owner)
+        let original = Data("original".utf8), replacement = Data("replacement".utf8)
+        try legacy.insertIfAbsent(original)
+        XCTAssertEqual(try store.read(), original)
+        XCTAssertEqual(try keychainAccessibility(service: service, account: owner), unlocked)
+        try legacy.replace(with: original)
+        try store.write(replacement)
+        XCTAssertEqual(try keychainAccessibility(service: service, account: owner), unlocked)
+        XCTAssertEqual(try store.read(), replacement)
+    }
+
     /// The keychain items of one installation, and a network that can go away.
     final class Device: Sendable {
         let service: SyncPreview

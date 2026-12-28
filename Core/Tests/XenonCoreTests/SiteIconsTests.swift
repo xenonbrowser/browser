@@ -7,10 +7,15 @@ struct SiteIconsTests {
     private let icon = Data([1, 2, 3])
     private let storage = TestStorage()
 
-    @Test func anIconIsKeptForItsSiteAloneUntilTheIconsAreCleared() {
+    @Test func anIconIsKeptForItsSiteAloneUntilTheIconsAreCleared() throws {
         let store = SiteIconStore(directory: storage.directory)
         store.keep(icon, for: "example.com:8080")
         #expect(store.data(for: "example.com:8080") == icon)
+        if TestStorage.recordsProtection {
+            let files = try FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: nil)
+            let file = try #require(files.first)
+            #expect(try TestStorage.recordedProtection(file) == .complete)
+        }
         #expect(store.data(for: "example.com") == nil)
         // A name with a path in it stays a file in the store's own directory.
         store.keep(icon, for: "../outside")
