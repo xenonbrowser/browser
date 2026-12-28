@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import XCTest
 
 /// User defaults and a folder that belong to one test and go when it ends. A Swift Testing suite keeps one as a
@@ -32,6 +33,14 @@ final class TestStorage: Sendable {
 }
 
 extension XCTestCase {
+    func keychainAccessibility(service: String, account: String) throws -> String {
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+                                      kSecAttrAccount: account, kSecReturnAttributes: true]
+        var found: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
+        return try XCTUnwrap((found as? [String: Any])?[kSecAttrAccessible as String] as? String)
+    }
+
     func makeIsolatedDefaults() -> UserDefaults { makeStorage().defaults }
 
     /// A path for a folder of the test's own, not created yet.

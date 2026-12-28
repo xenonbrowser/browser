@@ -1676,34 +1676,32 @@ extension BrowserSessionTests {
     /// The device's own session, under an account no profile uses.
     func testTheKagiSessionTokenStaysInThisDevicesKeychain() async throws {
         let id = UUID()
-        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.kil.xenon.kagi",
-                                      kSecAttrAccount: "session-link." + id.uuidString]
-        defer { SecItemDelete(query as CFDictionary) }
+        let service = "dev.kil.xenon.kagi", account = "session-link." + id.uuidString
+        let legacy = KeychainItem(service: service, account: account,
+                                  accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        defer { try? legacy.remove() }
+        let unlocked = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
         let session = KagiSession.device(for: id)
         let empty = await session.read()
         XCTAssertNil(empty)
-        let first = await session.replace(with: "first")
+        try legacy.insertIfAbsent(Data("first".utf8))
+        let first = await session.read()
         XCTAssertEqual(first, "first")
+        XCTAssertEqual(try keychainAccessibility(service: service, account: account), unlocked)
         let second = await session.replace(with: "second")
         XCTAssertEqual(second, "second")
         let relaunched = await KagiSession.device(for: id).read()
         XCTAssertEqual(relaunched, "second")
-
-        var found: CFTypeRef?
-        let attributes = query.merging([kSecReturnAttributes: true]) { $1 }
-        XCTAssertEqual(SecItemCopyMatching(attributes as CFDictionary, &found), errSecSuccess)
-        let saved = try XCTUnwrap(found as? [String: Any])
-        XCTAssertEqual(saved[kSecAttrAccessible as String] as? String,
-                       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String,
-                       "The token must stay out of backups and readable after the first unlock")
+        XCTAssertEqual(try keychainAccessibility(service: service, account: account), unlocked)
 
         let removed = await session.replace(with: nil)
         XCTAssertNil(removed)
-        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, nil), errSecItemNotFound)
+        XCTAssertNil(try legacy.read())
         _ = await session.replace(with: "third")
+        XCTAssertEqual(try keychainAccessibility(service: service, account: account), unlocked)
         let erased = await session.erase()
         XCTAssertTrue(erased)
-        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, nil), errSecItemNotFound)
+        XCTAssertNil(try legacy.read())
         let erasedAgain = await session.erase()
         XCTAssertTrue(erasedAgain, "Removing a profile that never had a token succeeds")
     }

@@ -7,9 +7,9 @@ public struct KeychainItem {
     private let account: String
     private let accessibility: CFString
 
-    /// `accessibility` applies to what is saved from now on. An item already stored keeps its own.
+    /// Only a background reader should opt into access after the first unlock.
     public init(service: String, account: String,
-                accessibility: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) {
+                accessibility: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly) {
         self.service = service
         self.account = account
         self.accessibility = accessibility
@@ -23,9 +23,20 @@ public struct KeychainItem {
     /// Nil when nothing is stored. Any other refusal, such as a locked device, throws.
     public func read() throws -> Data? {
         var found: CFTypeRef?
-        let status = SecItemCopyMatching(query.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
-        try Self.check(status, allowing: errSecItemNotFound)
-        return found as? Data
+        let request = query.merging([kSecReturnData: true, kSecReturnAttributes: true]) { $1 }
+        let status = SecItemCopyMatching(request as CFDictionary, &found)
+        if status == errSecItemNotFound { return nil }
+        try Self.check(status)
+        guard let item = found as? [String: Any], let data = item[kSecValueData as String] as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecDecode))
+        }
+        // Change only the class. Another window may already have replaced or erased the value we read.
+        if accessibility == kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+           item[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String {
+            let changes = [kSecAttrAccessible: accessibility]
+            try Self.check(SecItemUpdate(query as CFDictionary, changes as CFDictionary))
+        }
+        return data
     }
 
     /// Keeps what is already stored.
@@ -39,14 +50,14 @@ public struct KeychainItem {
         let changes = [kSecValueData: data, kSecAttrAccessible: accessibility] as [CFString: Any]
         let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
         if status == errSecItemNotFound { return try insertIfAbsent(data) }
-        try Self.check(status, allowing: errSecSuccess)
+        try Self.check(status)
     }
 
     public func remove() throws {
         try Self.check(SecItemDelete(query as CFDictionary), allowing: errSecItemNotFound)
     }
 
-    private static func check(_ status: OSStatus, allowing expected: OSStatus) throws {
+    private static func check(_ status: OSStatus, allowing expected: OSStatus = errSecSuccess) throws {
         guard status == errSecSuccess || status == expected else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }

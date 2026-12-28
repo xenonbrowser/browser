@@ -1211,6 +1211,7 @@
       "XenonTests/SettingsHostedTests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "KeychainItem": [
+      "XenonTests/SyncProfileTests/testAccountKeysMigrateOnReadAndStayProtectedOnSave",
       "XenonTests/BrowserSessionTests/testTheKagiSessionTokenStaysInThisDevicesKeychain",
       "XenonTests/FeedbackTests/testOnlyTheReportReaderIsReadableWhileTheDeviceIsLocked"
     ],

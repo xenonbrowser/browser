@@ -3059,11 +3059,7 @@ extension FeedbackTests {
             try receipts.insertIfAbsent(Data("first".utf8), for: key)
             try receipts.insertIfAbsent(Data("second".utf8), for: key)
             XCTAssertEqual(try receipts.read(key), Data("first".utf8), "A saved receipt is never replaced")
-            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "xenon.feedback.v1",
-                                          kSecAttrAccount: key, kSecReturnAttributes: true]
-            var found: CFTypeRef?
-            XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &found), errSecSuccess)
-            XCTAssertEqual((found as? [String: Any])?[kSecAttrAccessible as String] as? String, accessibility as String, kind)
+            XCTAssertEqual(try keychainAccessibility(service: "xenon.feedback.v1", account: key), accessibility as String, kind)
             try receipts.remove(key)
             XCTAssertNil(try receipts.read(key))
         }
