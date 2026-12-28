@@ -209,6 +209,8 @@ final class PageToolsHostedTests: HostedView {
     private func playArticle(_ speech: SpokenArticle, in fixture: HostedBrowser? = nil) async throws {
         let host: HostedBrowser
         if let fixture { host = fixture } else { host = try await toolbarBrowser() }
+        // Resume checks the source tab's live window, which the scene owns during playback.
+        addTeardownBlock { @MainActor in withExtendedLifetime(host) {} }
         host.defaults.set(AVSpeechSynthesisVoice.systemVoice, forKey: AVSpeechSynthesisVoice.readingVoiceKey)
         try await host.load(article(), path: "/reader-auto")
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
