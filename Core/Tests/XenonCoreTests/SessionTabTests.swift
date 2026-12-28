@@ -164,6 +164,54 @@ extension BrowserSessionTests {
         }
     }
 
+    func testScreenshotKeepsSolidPixelsAndRejectsUnpaintedPages() async throws {
+        for side: CGFloat in [1, 8] {
+            let box = CGRect(x: 0, y: 0, width: side, height: side)
+            let renderer = UIGraphicsPDFRenderer(bounds: box)
+            let solid = renderer.pdfData {
+                $0.beginPage()
+                $0.cgContext.setFillColor(UIColor.red.cgColor)
+                $0.cgContext.fill(box)
+            }
+            do {
+                let png = try await PageDocument.screenshot(pdf: solid, size: box.size)
+                let image = try XCTUnwrap(UIImage(data: png)?.cgImage)
+                XCTAssertEqual(image.width, Int(side))
+                XCTAssertEqual(try bands(of: image), [4])
+            } catch {
+                XCTFail("Rejected a solid \(side) px page: \(error)")
+            }
+            let empty = renderer.pdfData { $0.beginPage() }
+            do {
+                _ = try await PageDocument.screenshot(pdf: empty, size: box.size)
+                XCTFail("Accepted an unpainted page")
+            } catch CocoaError.fileReadCorruptFile {}
+        }
+    }
+
+    func testScreenshotAllowsOnlyOnePixelOfPageSizeRounding() async throws {
+        let box = CGRect(x: 0, y: 0, width: 8, height: 8)
+        let pdf = UIGraphicsPDFRenderer(bounds: box).pdfData {
+            $0.beginPage()
+            $0.cgContext.setFillColor(UIColor.red.cgColor)
+            $0.cgContext.fill(box.insetBy(dx: 1, dy: 1))
+        }
+        for size in [CGSize(width: 8.5, height: 8), CGSize(width: 8, height: 8.5), CGSize(width: 8, height: 7)] {
+            do {
+                let png = try await PageDocument.screenshot(pdf: pdf, size: size)
+                XCTAssertEqual(UIImage(data: png)?.cgImage?.height, Int(size.height))
+            } catch {
+                XCTFail("Rejected a rounded page at \(size): \(error)")
+            }
+        }
+        for size in [CGSize(width: 10, height: 8), CGSize(width: 8, height: 10)] {
+            do {
+                _ = try await PageDocument.screenshot(pdf: pdf, size: size)
+                XCTFail("Accepted a truncated page at \(size)")
+            } catch CocoaError.fileReadCorruptFile {}
+        }
+    }
+
     func testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab() async throws {
         try await withScreenshotPage { browser, tab, view, root in
             let offset = view.scrollView.contentOffset
@@ -200,6 +248,17 @@ extension BrowserSessionTests {
         }.reduce(into: []) { bands, pixel in
             let rgb = (pixel.red > 128 ? 4 : 0) | (pixel.green > 128 ? 2 : 0) | (pixel.blue > 128 ? 1 : 0)
             if bands.last != rgb { bands.append(rgb) }
+        }
+    }
+
+    func testScreenshotCancelledByACoveredPageShowsNoAlert() async throws {
+        try await withScreenshotPage { browser, tab, view, root in
+            let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+            XCTAssertTrue(host.lengthenPage(by: 100))
+            defer { host.uncoverPage() }
+            await tab.shareScreenshot(haptics: browser.haptics)
+            XCTAssertNil(root.presentedViewController)
+            XCTAssertNil(tab.presentedDocument)
         }
     }
 
@@ -296,6 +355,7 @@ extension BrowserSessionTests {
         try await withScreenshotPage(page, ready: hasPanel) { browser, tab, view, root in
             let host = try XCTUnwrap(view.superview)
             let answered = XCTestExpectation(description: "WebKit resumed after the fixture released the page")
+            let replacement: Task<Void, Never>
             let ended = expectation(description: "The capture ended while WebKit was held")
             ended.isInverted = true
             async let capture: Void = { @MainActor in
@@ -321,15 +381,18 @@ extension BrowserSessionTests {
                 XCTAssertNil(panelScroller(in: view.scrollView), "The panel must have opened up")
                 XCTAssertNotEqual(host.subviews, [view], "A still picture must cover the page")
                 tab.cancelScreenshot()
+                replacement = Task { await tab.shareScreenshot(haptics: browser.haptics) }
                 try await rendered("The still picture left before WebKit answered", timeout: 5) {
                     host.subviews == [view]
                 }
                 XCTAssertEqual(view.frame, host.bounds)
                 XCTAssertEqual(page.traffic("/hold").responses, 0, "The page must still be held")
+                XCTAssertNil(root.presentedViewController)
             }
             await fulfillment(of: [answered], timeout: 15)
             await capture
-            XCTAssertNil(root.presentedViewController)
+            await replacement.value
+            XCTAssertNotNil(tab.presentedDocument, "The replacement must wait for the cancelled capture to restore the panel")
         }
     }
 

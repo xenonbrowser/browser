@@ -114,6 +114,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// How often the tab set out for another page, so that a late answer about an earlier link is let go.
     private(set) var departures = 0
     var screenshotID: UUID?
+    var screenshotRestore: Task<Void, Never>?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
 

@@ -111,6 +111,8 @@ extension BrowserTab {
             notice.addAction(share)
             notice.preferredAction = share
             document.show(notice, from: root)
+        } catch is CancellationError {
+            return
         } catch CocoaError.fileReadTooLarge {
             fail("This page is too large for a full page screenshot.")
         } catch {
@@ -152,9 +154,9 @@ extension BrowserTab {
     }
 
     private func captureWholePage(in view: WKWebView, current: @escaping () -> Bool) async throws -> WholePageCapture {
-        let host = view.superview as? BrowserWebView.PageHost
         // A capture that was cancelled may still be putting the page back.
-        await Self.poll { host?.isPageCovered != true }
+        await screenshotRestore?.value
+        let host = view.superview as? BrowserWebView.PageHost
         guard current(), host?.isPageCovered != true else { throw CancellationError() }
         // The page can move while it draws, so this is the place to put it back to.
         let scroll = view.scrollView
@@ -209,7 +211,9 @@ extension BrowserTab {
                 return quiet == 8
             }
             host.uncoverPage()
+            screenshotRestore = nil
         }
+        screenshotRestore = restored
         func restore() async {
             lengthened.cancel()
             await restored.value
@@ -414,7 +418,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         for index in 1...pages.numberOfPages {
             guard let page = pages.page(at: index) else { throw invalid }
             let box = page.getBoxRect(.mediaBox)
-            guard box.width == size.width, box.height > 0, box.height <= remaining else { throw invalid }
+            guard abs(box.width - size.width) <= 1, box.height > 0, box.height <= remaining + 1 else { throw invalid }
             remaining -= box.height
             bitmap.saveGState()
             bitmap.translateBy(x: -box.minX, y: remaining - box.minY)
@@ -422,9 +426,11 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
             bitmap.drawPDFPage(page)
             bitmap.restoreGState()
         }
-        // Reject truncated output and single-colour renders, including an empty transparent surface.
-        guard remaining == 0, let bytes = bitmap.data,
-              memcmp(bytes, bytes.advanced(by: 4), bitmap.bytesPerRow * bitmap.height - 4) != 0,
+        // In premultiplied RGBA, transparent pixels are all zero. A solid colour is valid.
+        guard abs(remaining) <= 1, let bytes = bitmap.data else { throw invalid }
+        let byteCount = bitmap.bytesPerRow * bitmap.height
+        guard bytes.load(as: UInt32.self) != 0 ||
+              (byteCount > 4 && memcmp(bytes, bytes.advanced(by: 4), byteCount - 4) != 0),
               let image = bitmap.makeImage() else { throw invalid }
         let png = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)
