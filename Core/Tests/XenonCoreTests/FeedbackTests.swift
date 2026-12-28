@@ -1396,6 +1396,28 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testRetryAfterReceiptSaveFailureClearsThePreviousConfirmation() async throws {
+        let failed = (Data(), 500, [String: String]())
+        try await following([negotiate] + registration + [accepted, failed, failed]) { transport, vault, launch in
+            let store = await launch()
+            store.edit { $0.notes = "Retry receipt" }
+            store.followChoice = .once
+            vault.unreadable = { $0.hasPrefix("reader.") }
+            await store.send()
+            XCTAssertTrue(store.receiptUnavailable)
+            XCTAssertEqual(store.confirmation?.follow, .accepted)
+
+            vault.unreadable = nil
+            var showingConfirmation: [Bool] = []
+            transport.duringReport = { showingConfirmation.append(store.confirmation != nil) }
+            await store.send()
+            XCTAssertEqual(showingConfirmation, [false, false], "The retry must hide the previous confirmation while sending")
+            XCTAssertNotNil(store.error)
+            XCTAssertNil(store.confirmation, "A failed retry must not show the previous success")
+        }
+    }
+
+    @MainActor
     func testRetryHoldsTheUnsentReportNoticeInPlace() async throws {
         let failed = (Data(), 500, [String: String]())
         try await following(registration + [failed, failed, failed, failed]) { transport, _, launch in

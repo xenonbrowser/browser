@@ -1110,6 +1110,7 @@ public final class XenonFeedbackStore {
     /// Send authorizes the report as shown. Freeze the bytes before any asynchronous attachment reads.
     public func send(snapshot: XenonDiagnosticsSnapshot? = nil) async {
         guard canSend, let client, let attestor else { return }
+        confirmation = nil
         let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
         let choice = followChoice
         let follow = isLocked ? pendingFollow == true : choice == .once || choice == .always
@@ -1117,7 +1118,7 @@ public final class XenonFeedbackStore {
         let id = draft.requestId
         isSending = true
         retrying = isLocked
-        // A retry keeps the last answer on screen until the next one replaces it.
+        // Keep the unsent report warning visible during a retry.
         if !retrying { error = nil }
         defer { isSending = false }
 
