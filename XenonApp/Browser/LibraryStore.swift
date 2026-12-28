@@ -256,15 +256,15 @@ final class LibraryStore {
     func rememberSearch(_ query: String, in tab: BrowserTab) {
         guard !browser.retired else { return }
         guard !tab.isPrivate else { return }
-        profile.pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
-        profile.pastSearches = Array(([query] + profile.pastSearches).prefix(30))
-        browser.persist(profile.pastSearches, key: Keys.searches)
+        profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
+        profile.searchHistory = Array(([BrowserStore.PastSearch(query)] + profile.searchHistory).prefix(30))
+        browser.persist(profile.searchHistory, key: Keys.searches)
     }
 
     func removePastSearch(_ query: String) {
         guard !browser.retired else { return }
-        profile.pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
-        browser.persist(profile.pastSearches, key: Keys.searches)
+        profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
+        browser.persist(profile.searchHistory, key: Keys.searches)
     }
 
     func importSharedPages() {
@@ -382,7 +382,7 @@ final class LibraryStore {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = profile.history.first { $0.id == id }
-        var removedVisits = false
+        var removedVisits = id == nil && clearRelatedActivity(in: range)
         profile.history = profile.history.compactMap { entry in
             if let id, entry.id != id { return entry }
             let remaining = entry.excluding(range)
@@ -422,17 +422,27 @@ final class LibraryStore {
         if changed { browser.haptics.play(.discard) }
     }
 
+    private func clearRelatedActivity(in range: Range<Date>?) -> Bool {
+        let changed = profile.clearClosedTabs(in: range)
+        let before = profile.searchHistory.count
+        profile.forgetBackup(for: Keys.searches)
+        if let range {
+            profile.searchHistory.removeAll { $0.searchedAt.map(range.contains) == true }
+        } else {
+            profile.searchHistory.removeAll()
+        }
+        browser.persist(profile.searchHistory, key: Keys.searches)
+        return changed || before != profile.searchHistory.count
+    }
+
     private func removeHistory() -> Bool {
         guard !browser.retired else { return false }
-        let changed = !profile.history.isEmpty || !profile.pastSearches.isEmpty
+        let changed = clearRelatedActivity(in: nil) || !profile.history.isEmpty
         notice = nil
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
         profile.history.removeAll()
         browser.persist(profile.history, key: Keys.history)
-        profile.forgetBackup(for: Keys.searches)
-        profile.pastSearches.removeAll()
-        browser.persist(profile.pastSearches, key: Keys.searches)
         profile.siteIcons.clear()
         browser.tabManager.protectChanges()
         return changed

@@ -181,6 +181,8 @@ final class BrowserRetentionTests: XCTestCase {
         let browser = await fixture.browser(data: data)
         let other = fixture.launch(sceneID: "other", sharing: browser)
         await other.tabManager.finishRestoration()
+        other.tabManager.close(other.tabManager.newTab(url: visit.url))
+        XCTAssertEqual(other.tabManager.undoTabs.map(\.url), [visit.url])
         var impacts: [BrowserHaptics.Impact] = []
         browser.haptics.output = { impacts.append($0) }
         other.haptics.output = { _ in XCTFail("Only the initiating window should confirm") }
@@ -192,6 +194,8 @@ final class BrowserRetentionTests: XCTestCase {
         // until this test yields the actor below.
         let clearing = Task.immediate { @MainActor in await browser.library.clearHistoryAndWebsiteData() }
         XCTAssertTrue(other.profile.history.isEmpty)
+        XCTAssertTrue(other.tabManager.recentlyClosed.isEmpty)
+        XCTAssertTrue(other.tabManager.undoTabs.isEmpty)
         XCTAssertTrue(impacts.isEmpty, "History must not confirm while WebKit removal is pending")
         fixture.defaults.set(BrowserHaptics.Strength.strong.rawValue, forKey: BrowserHaptics.Strength.key)
         await clearing.value
@@ -219,18 +223,122 @@ final class BrowserRetentionTests: XCTestCase {
         let first = await fixture.browser()
         let second = fixture.launch(sceneID: "second", sharing: first)
         await second.tabManager.finishRestoration()
+        let separate = try BrowserFixture()
+        defer { separate.remove() }
+        let unrelated = await separate.browser()
+        for window in [first, second, unrelated] {
+            window.tabManager.close(window.tabManager.newTab(url: visit.url))
+        }
+        let open = first.tabManager.newTab(url: visit.url)
         let range = Date.distantPast..<Date.distantFuture
         second.library.clearHistory(in: range, only: visit.id)
         try XCTUnwrap(second.library.notice).perform(second.library)
         XCTAssertEqual(first.profile.history, [visit])
         second.library.clearHistory(in: range, only: visit.id)
         let pending = try XCTUnwrap(second.library.notice)
+        XCTAssertEqual(second.tabManager.recentlyClosed.map(\.url), [visit.url])
+        XCTAssertEqual(second.tabManager.undoTabs.map(\.url), [visit.url])
         first.library.clearHistory()
+        XCTAssertTrue(first.tabManager.selectedTab === open)
+        for window in [first, second] {
+            XCTAssertTrue(window.tabManager.recentlyClosed.isEmpty)
+            XCTAssertTrue(window.tabManager.undoTabs.isEmpty)
+        }
+        XCTAssertEqual(unrelated.tabManager.recentlyClosed.map(\.url), [visit.url])
+        await unrelated.tabManager.noteLeaving().value
         XCTAssertNil(second.library.notice)
         pending.perform(second.library)
         await second.tabManager.noteLeaving().value
         let reopened = await fixture.browser()
         XCTAssertTrue(reopened.profile.history.isEmpty)
+        let restored = fixture.launch(sceneID: "second", sharing: reopened)
+        await restored.tabManager.finishRestoration()
+        XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty)
+    }
+
+    func testRangeClearUsesCloseAndSearchTimesAcrossLaunches() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let old = try XCTUnwrap(URL(string: "https://old.example/"))
+        let recent = try XCTUnwrap(URL(string: "https://recent.example/"))
+        try fixture.write([Bookmark(title: "Legacy", url: old)], key: BrowserStore.Keys.recentlyClosed)
+        try fixture.write(["legacy"], key: BrowserStore.Keys.searches)
+        let original = await fixture.browser()
+        let tab = try XCTUnwrap(original.tabManager.selectedTab)
+        original.library.rememberSearch("recent", in: tab)
+        original.tabManager.close(original.tabManager.newTab(url: recent))
+        await original.tabManager.noteLeaving().value
+
+        let browser = fixture.launch()
+        let now = Date.now
+        browser.library.clearHistory(in: now.addingTimeInterval(-3600)..<now.addingTimeInterval(1))
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(browser.tabManager.recentlyClosed.map(\.url), [old])
+        XCTAssertEqual(browser.profile.pastSearches, ["legacy"])
+        await browser.tabManager.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.tabManager.recentlyClosed.map(\.url), [old])
+        XCTAssertEqual(reopened.profile.pastSearches, ["legacy"])
+    }
+
+    func testRangeClearFiltersLiveUndoAndDisconnectedWindows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let now = Date.now
+        let early = now.addingTimeInterval(-7200)
+        let url = try XCTUnwrap(URL(string: "https://previous.example/"))
+        let original = await fixture.browser()
+        let away = fixture.launch(sceneID: "away", sharing: original)
+        await away.tabManager.finishRestoration()
+        let key = away.session.closed
+        let entries = [early, now].map { date in
+            ["id": UUID().uuidString, "title": date == early ? "Earlier" : "Recent",
+             "url": url.absoluteString, "closedAt": date.timeIntervalSinceReferenceDate] as [String: Any]
+        }
+        fixture.defaults.set(try JSONSerialization.data(withJSONObject: entries), forKey: key)
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        browser.library.rememberSearch("current", in: tab)
+        browser.tabManager.close(browser.tabManager.newTab(url: url))
+        XCTAssertEqual(browser.tabManager.undoTabs.map(\.url), [url])
+        browser.library.clearHistory(in: now.addingTimeInterval(-3600)..<Date.distantFuture)
+        XCTAssertTrue(browser.tabManager.undoTabs.isEmpty)
+        XCTAssertTrue(browser.profile.pastSearches.isEmpty)
+        await browser.tabManager.noteLeaving().value
+        let returned = fixture.launch(sceneID: "away")
+        await returned.tabManager.finishRestoration()
+        XCTAssertEqual(returned.tabManager.recentlyClosed.map(\.title), ["Earlier"])
+    }
+
+    func testFullClearSupersedesAnInFlightDisconnectedRangeClear() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let away = fixture.launch(sceneID: "away", sharing: original)
+        await away.tabManager.finishRestoration()
+        let url = try XCTUnwrap(URL(string: "https://visit.example/"))
+        let now = Date.now
+        let entries = [now, now.addingTimeInterval(-7200)].map {
+            TabManager.ClosedTab(id: UUID(), title: "Closed", url: url, closedAt: $0)
+        }
+        try fixture.write(entries, key: away.session.closed)
+        let browser = await fixture.browser()
+        let read = expectation(description: "Read the disconnected window")
+        let release = DispatchSemaphore(value: 0)
+        fixture.defaults.afterClosedRead = {
+            read.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Clear waited on storage") }
+        }
+        let range = now.addingTimeInterval(-3600)..<Date.distantFuture
+        browser.library.clearHistory(in: range)
+        await fulfillment(of: [read], timeout: 15)
+        browser.library.clearHistory()
+        browser.library.clearHistory(in: range)
+        release.signal()
+        await browser.tabManager.noteLeaving().value
+        let restored = fixture.launch(sceneID: "away")
+        await restored.tabManager.finishRestoration()
+        XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty, "An old reply restored a tab after Clear All")
     }
 
     func testHistoryClearForgetsPicturesOfDisconnectedWindowsAcrossLaunches() async throws {

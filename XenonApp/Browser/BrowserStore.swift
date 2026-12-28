@@ -192,7 +192,8 @@ final class BrowserStore {
         var readingList: [Bookmark]
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
         var shieldExceptions: Set<String>
-        var pastSearches: [String]
+        var searchHistory: [PastSearch] = []
+        var pastSearches: [String] { searchHistory.map(\.query) }
         var siteSettings: [String: SiteSettings]
         var kagiToken: String?
         @ObservationIgnored private var tokenRevision = 0
@@ -352,7 +353,6 @@ final class BrowserStore {
             history = []
             unrecordedSites = []
             shieldExceptions = []
-            pastSearches = []
             siteSettings = [:]
             linkRules = LinkRules()
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
@@ -372,7 +372,7 @@ final class BrowserStore {
             restoreSettings = Task { [weak self] in
                 let (saved, reader) = await SnapshotReader(defaults: defaults).readLists { $0.settings() }
                 guard let self, !disposed else { return }
-                reader.reportDamage(excluding: clearedHistory ? Keys.searches : nil)
+                reader.reportDamage(excluding: clearedHistory || !removedDates.isEmpty ? Keys.searches : nil)
                 apply(saved)
                 restoreSettings = nil
                 for window in windows.allObjects { window.resumeSearches() }
@@ -410,7 +410,11 @@ final class BrowserStore {
             siteSettings.merge(saved.sites) { live, _ in live }
             if !clearedHistory {
                 let live = Set(pastSearches.map { $0.lowercased() })
-                pastSearches = Array((pastSearches + saved.searches.filter { !live.contains($0.lowercased()) }).prefix(30))
+                let prior = saved.searches.filter { search in
+                    !live.contains(search.query.lowercased()) &&
+                        !removedDates.contains { range in search.searchedAt.map(range.contains) == true }
+                }
+                searchHistory = Array((searchHistory + prior).prefix(30))
             }
             for key in pendingSettings {
                 switch key {
@@ -419,7 +423,7 @@ final class BrowserStore {
                 case Keys.sites: snapshots.save(siteSettings, key: key)
                 case Keys.unrecordedSites: snapshots.save(unrecordedSites.sorted(), key: key)
                 case Keys.shieldExceptions: snapshots.save(shieldExceptions.sorted(), key: key)
-                case Keys.searches: snapshots.save(pastSearches, key: key)
+                case Keys.searches: snapshots.save(searchHistory, key: key)
                 default: break
                 }
             }
@@ -495,6 +499,7 @@ final class BrowserStore {
             let id = storageID(sceneID)
             let session = session(for: id)
             retireOwner(of: session)
+            closedRanges[session.closed] = nil
             if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             for key in session.keys { snapshots.remove(key) }
             snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
@@ -519,19 +524,67 @@ final class BrowserStore {
         }
 
         // Include scenes UIKit hasn't reconnected yet, even if a rule is about to be removed.
-        func purgeClosedTabs() {
-            forgetBackup(for: Keys.history)
+        private func editClosedTabs(_ edit: (TabManager) -> Void, disconnected: (String) -> Void) {
             var keys = Set(sceneIDs.map { session(for: $0).closed })
             for window in windows.allObjects {
-                let key = window.session.closed
-                keys.remove(key)
-                forgetBackup(for: key)
-                if let kept = window.tabManager.forgetUnrecorded() { snapshots.save(kept, key: key) }
+                keys.remove(window.session.closed)
+                forgetBackup(for: window.session.closed)
+                edit(window.tabManager)
             }
             for key in keys {
+                forgetBackup(for: key)
+                disconnected(key)
+            }
+        }
+
+        // A full clear or reconnection ends this batch. Even the same dates requested
+        // again must start from the new snapshot, never from an earlier read in flight.
+        @ObservationIgnored var closedRanges: [String: (id: UUID, dates: [Range<Date>])] = [:]
+        @ObservationIgnored private(set) var closedCleanup: Task<Void, Never>?
+
+        func clearClosedTabs(in range: Range<Date>?) -> Bool {
+            var changed = false
+            editClosedTabs { manager in
+                if manager.eraseClosed(in: range) { changed = true }
+            } disconnected: { key in
+                guard let range else {
+                    closedRanges[key] = nil
+                    snapshots.remove(key)
+                    return
+                }
+                closedRanges[key, default: (UUID(), [])].dates.append(range)
+            }
+            // A reconnect takes its ranges in begin() and filters its own restore instead.
+            if !closedRanges.isEmpty, closedCleanup == nil {
+                closedCleanup = Task {
+                    defer { closedCleanup = nil }
+                    while let (key, batch) = closedRanges.first {
+                        let pending: [TabManager.ClosedTab]? = snapshots.pendingValue(forKey: key)
+                        let (saved, _) = await SnapshotReader(defaults: defaults).readLists { reader in
+                            pending ?? reader.read([TabManager.ClosedTab].self, key: key) ?? []
+                        }
+                        guard closedRanges[key]?.id == batch.id,
+                              let ranges = closedRanges.removeValue(forKey: key)?.dates, !disposed else { continue }
+                        let kept = saved.filter { !$0.closed(in: ranges) }
+                        if kept.count != saved.count { snapshots.save(kept, key: key) }
+                    }
+                }
+            }
+            return changed
+        }
+
+        func purgeClosedTabs() {
+            forgetBackup(for: Keys.history)
+            editClosedTabs { manager in
+                manager.forgetUnrecorded()
+            } disconnected: { key in
                 let saved = snapshots.pendingValue(forKey: key)
                     ?? BrowserStore.read(defaults, [TabManager.ClosedTab].self, key: key) ?? []
-                _ = closedTabs(for: key, restoring: saved)
+                // Consume a concurrent date edit before the rule can be removed.
+                let ranges = closedRanges.removeValue(forKey: key)?.dates ?? []
+                let prior = saved.filter { !$0.closed(in: ranges) }
+                let kept = closedTabs(for: key, restoring: prior)
+                if prior.count != saved.count { snapshots.save(kept, key: key) }
             }
         }
 
@@ -1312,6 +1365,28 @@ final class BrowserStore {
         }
     }
 
+    struct PastSearch: Codable, Sendable {
+        let query: String
+        let searchedAt: Date?
+
+        init(_ query: String) {
+            self.query = query
+            searchedAt = .now
+        }
+
+        init(from decoder: Decoder) throws {
+            // Old lists were plain strings. A range must never guess their dates.
+            if let legacy = try? decoder.singleValueContainer().decode(String.self) {
+                query = legacy
+                searchedAt = nil
+            } else {
+                let row = try decoder.container(keyedBy: CodingKeys.self)
+                query = try row.decode(String.self, forKey: .query)
+                searchedAt = try row.decodeIfPresent(Date.self, forKey: .searchedAt)
+            }
+        }
+    }
+
     /// One read batch. Workers return damage alongside decoded values so defaults observers run
     /// on main before restoration can save over an unreadable list.
     struct SnapshotReader: @unchecked Sendable {
@@ -1350,7 +1425,7 @@ final class BrowserStore {
             var preferences: BrowserPreferences
             var exclusions: [String]
             var exceptions: [String]
-            var searches: [String]
+            var searches: [PastSearch]
             var sites: [String: SiteSettings]
             var links: LinkRules
         }
@@ -1360,7 +1435,7 @@ final class BrowserStore {
                 preferences: BrowserStore.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? .init(),
                 exclusions: read([String].self, key: Keys.unrecordedSites) ?? [],
                 exceptions: read([String].self, key: Keys.shieldExceptions) ?? [],
-                searches: read([String].self, key: Keys.searches) ?? [],
+                searches: read([PastSearch].self, key: Keys.searches) ?? [],
                 sites: BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:],
                 links: BrowserStore.read(defaults, LinkRules.self, key: Keys.links) ?? .init()
             )

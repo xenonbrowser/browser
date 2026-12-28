@@ -525,6 +525,8 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     var beforeLibraryRead: (@Sendable () -> Void)?
     /// Runs before the first window's saved tabs are read off the main thread.
     var beforeSessionRead: (@Sendable () -> Void)?
+    /// Hold a disconnected window's first reply after reading the old bytes.
+    var afterClosedRead: (@Sendable () -> Void)?
     private(set) var readLibraryOnMain = false
     private(set) var launchReadsOnMain: Set<String> = []
     private(set) var historyReads = 0
@@ -543,7 +545,15 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
             else { beforeLibraryRead?() }
         }
         if key == "browser.session.v1", !Thread.isMainThread { beforeSessionRead?() }
-        return super.data(forKey: key)
+        let data = super.data(forKey: key)
+        if key.hasPrefix(BrowserStore.Keys.recentlyClosed + "."), !Thread.isMainThread {
+            let reply = lock.withLock {
+                defer { afterClosedRead = nil }
+                return afterClosedRead
+            }
+            reply?()
+        }
+        return data
     }
 
     private var writes: [String: Int] = [:]
