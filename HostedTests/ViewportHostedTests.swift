@@ -105,8 +105,7 @@ final class ViewportHostedTests: HostedView {
 
     private func controlFrames(in window: UIWindow, aside: Bool, home: CGRect? = nil) async throws -> [String: CGRect] {
         let labels = ["Address, Private Browsing", "Tabs", "Share", "Back", "Toolbar handle"] + (aside ? ["Put Back"] : [])
-        var frames = [String: CGRect]()
-        var changed = ContinuousClock.now
+        var stillness = Stillness<[String: CGRect]>()
         try await awaitCondition("Toolbar controls settled") {
             var next = [String: CGRect]()
             for label in labels {
@@ -117,13 +116,9 @@ final class ViewportHostedTests: HostedView {
             if let home, let tabs = next["Tabs"] {
                 if aside ? tabs.intersects(home) : tabs != home { return false }
             }
-            if next != frames {
-                frames = next
-                changed = .now
-            }
-            return changed.duration(to: .now) >= .milliseconds(150)
+            return stillness.settles(at: next)
         }
-        return frames
+        return try XCTUnwrap(stillness.value)
     }
 
     func testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace() async throws {

@@ -232,6 +232,21 @@ enum HostedAccessibility {
     }
 }
 
+/// Tells when a value read on each display refresh has stopped changing. A stalled main thread draws nothing, so
+/// one gap between reads counts for 25 ms at most. Time alone never makes a control that is still moving look at rest.
+struct Stillness<Value: Equatable> {
+    private(set) var value: Value?
+    private var quiet = Duration.zero
+    private var read = ContinuousClock.now
+
+    mutating func settles(at next: Value, now: ContinuousClock.Instant = .now) -> Bool {
+        quiet = next == value ? quiet + min(read.duration(to: now), .milliseconds(25)) : .zero
+        value = next
+        read = now
+        return quiet >= .milliseconds(150)
+    }
+}
+
 /// Reuse the session fixture's accessibility traversal, display waits and key-window restoration.
 @MainActor
 class HostedView: BrowserSessionTestCase {
@@ -512,17 +527,11 @@ extension HostedView {
     @discardableResult
     func settledElement(_ name: String, in view: NSObject, matching matches: @escaping (NSObject) -> Bool = { _ in true },
                         file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
-        var frame = CGRect.null
-        var changed = ContinuousClock.now
+        var stillness = Stillness<CGRect>()
         return try await control(name, in: view, matching: { element in
             guard matches(element) else { return false }
-            let current = element.accessibilityFrame
-            guard !current.isEmpty else { return false }
-            if current != frame {
-                frame = current
-                changed = .now
-            }
-            return changed.duration(to: .now) >= .milliseconds(150)
+            let frame = element.accessibilityFrame
+            return !frame.isEmpty && stillness.settles(at: frame)
         }, file: file, line: line)
     }
 
