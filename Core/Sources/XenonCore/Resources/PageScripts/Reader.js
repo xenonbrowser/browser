@@ -50,7 +50,7 @@ speaking => {
   const texts = document.createTreeWalker(spoken, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const node = texts.currentNode;
-    if (!node.parentElement.closest('pre')) node.data = node.data.replace(/[ \t\r\n\f]+/g, ' ');
+    if (!node.parentElement?.closest('pre')) node.data = node.data.replace(/[ \t\r\n\f]+/g, ' ');
   }
   spoken.querySelectorAll('address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,' +
     'footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,ol,p,pre,section,summary,table,td,th,tr,ul').forEach(node => {

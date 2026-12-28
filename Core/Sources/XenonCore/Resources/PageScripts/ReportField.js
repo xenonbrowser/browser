@@ -1,5 +1,6 @@
 ({roomy}) => addEventListener('focusin', event => {
   const root = document.scrollingElement, shell = globalThis.__xenonShell;
+  if (!root) return;
   const meta = shell?.meta ?? document.querySelector('meta[name="viewport" i][content*="resizes-content"]');
   const inside = !!meta && root.scrollHeight <= root.clientHeight
     && !!roomy(event.composedPath()[0]);

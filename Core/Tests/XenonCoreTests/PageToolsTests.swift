@@ -61,6 +61,23 @@ struct PageToolsTests {
         }
     }
 
+    @Test func listeningReadsTextDirectlyInsideAnArticleFragment() async throws {
+        let view = await page("""
+        <template>Follow   the path across the bridge and up the hill until you reach the gate at the top.</template>
+        """)
+        // Supply the extracted fragment at the Readability boundary, before Reader folds whitespace.
+        try await run("""
+        void (globalThis.Readability = class {
+          parse() {
+            const content = document.querySelector('template').content;
+            return {content, length: content.textContent.length};
+          }
+        })
+        """, in: view)
+        let speech = try await run(PageTools.articleText, in: view) as? String
+        #expect(speech == "Follow the path across the bridge and up the hill until you reach the gate at the top.")
+    }
+
     @Test func listeningKeepsBlocksAndLinesApartAndSplitWordsWhole() async throws {
         let view = await page("""
         <title>Crossing the pass</title><article><h1>Crossing the pass</h1>\
@@ -321,6 +338,22 @@ struct PageToolsTests {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             inside.append(message.body as? Bool ?? false)
         }
+    }
+
+    @Test func fieldFocusBeforeTheScrollingElementExistsLeavesTheViewportAlone() async throws {
+        let view = await page("<meta name=viewport content='interactive-widget=resizes-content'><input>")
+        let reports = FocusReports()
+        view.configuration.userContentController.add(reports, contentWorld: .defaultClient, name: "xenonField")
+        try await run(PageTools.reportField, in: view)
+        let result = try await view.callAsyncJavaScript("""
+            Object.defineProperty(document, 'scrollingElement', {value: null});
+            const errors = [];
+            addEventListener('error', event => errors.push(event.message));
+            document.querySelector('input').dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+            return [document.querySelector('meta').content, ...errors];
+            """, contentWorld: .defaultClient)
+        #expect(result as? [String] == ["interactive-widget=resizes-content"])
+        #expect(reports.inside.isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1))) func aPageThatShrinksForTheKeyboardIsKeptWholeAndGivenItsOwnSayBack() async throws {
