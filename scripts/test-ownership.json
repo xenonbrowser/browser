@@ -351,6 +351,7 @@
       "XenonTests/SessionDarkPageTests/testDarkPageButtonKeepsItsChoiceForTheSite",
       "XenonTests/SessionDarkPageTests/testDarkPageDefaultsAndZoomFollowTheCurrentSite",
       "XenonTests/SessionDarkPageTests/testLiveSchemeObservationInEitherScriptOrder",
+      "XenonTests/SessionDarkPageTests/testTogglesBoundFrameWorkAndStopTargetingInvalidFrames",
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",

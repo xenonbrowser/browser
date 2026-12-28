@@ -28,7 +28,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     var heldHeight: (() -> Double?)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
-    private var frames: [String: WKFrameInfo] = [:]
+    // A removed iframe can miss pagehide. Keep the newest registrations so stale ones
+    // cannot fill the budget before the next toggle discovers them.
+    private static let frameLimit = 64
+    private var frames: [(id: String, info: WKFrameInfo)] = []
     // All frames share one document budget. Never queue excess work. Reserve bytes in
     // bounded chunks as they arrive so pending requests don't starve another frame.
     private static let sheetLimit = 4 * 1024 * 1024
@@ -113,9 +116,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     private func evaluate(_ script: String, in view: WKWebView) {
         view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil)
-        for frame in frames.values {
-            view.evaluateJavaScript(script, in: frame, in: .defaultClient, completionHandler: nil)
+        for (id, frame) in frames {
+            view.evaluateJavaScript(script, in: frame, in: .defaultClient) { [weak self, weak frame] result in
+                guard case .failure(let error as WKError) = result, error.code == .javaScriptInvalidFrameTarget,
+                      let self, let frame, frames.contains(where: { $0.id == id && $0.info === frame }) else { return }
+                removeFrame(id)
+            }
         }
+    }
+
+    private func removeFrame(_ id: String) {
+        frames.removeAll { $0.id == id }
+        cancelFetches(for: id)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
@@ -127,8 +139,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         }
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],
            let id = frame["id"] as? String, let active = frame["active"] as? Bool {
-            frames[id] = active ? message.frameInfo : nil
-            if !active { cancelFetches(for: id) }
+            if active {
+                frames.removeAll { $0.id == id }
+                if frames.count == Self.frameLimit, let oldest = frames.first { removeFrame(oldest.id) }
+                frames.append((id, message.frameInfo))
+            } else {
+                removeFrame(id)
+            }
             return replyHandler(enabled, nil)
         }
         if message.frameInfo.isMainFrame, let stage = message.body as? String, stage == "themed" || stage == "pictured" {
@@ -140,7 +157,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         let child = message.body as? [String: String]
         let owner = child?["id"]
-        guard message.frameInfo.isMainFrame || owner.flatMap({ frames[$0] }) != nil,
+        guard message.frameInfo.isMainFrame || frames.contains(where: { $0.id == owner }),
               enabled, !policyTransition, let address = child?["url"] ?? message.body as? String, let url = URL(string: address),
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
