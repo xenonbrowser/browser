@@ -1668,6 +1668,39 @@ extension BrowserSessionTests {
         XCTAssertTrue(erasedAgain, "Removing a profile that never had a token succeeds")
     }
 
+    func testKagiRepliesRespectNewerRequestsAndSurviveWindowRetirement() async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("Requires Task.immediate") }
+        for clearInOtherWindow in [true, false] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let writes = OSAllocatedUnfairLock(initialState: [String?]())
+            let session = KagiSession(read: { writes.withLock { $0.last ?? nil } },
+                                      write: { token in writes.withLock { $0.append(token) } })
+            let first = await fixture.browser(kagi: session)
+            let other = fixture.launch(sceneID: "other", sharing: first)
+            await other.tabManager.finishRestoration()
+            let token = UUID().uuidString
+            // Interleave at the Keychain hop, before the main actor can publish the paste.
+            let paste = Task.immediate { await first.setKagiSession(token) }
+            if clearInOtherWindow {
+                let clear = Task.immediate { await other.setKagiSession(nil) }
+                let change = onNextChange(of: other.profile.kagiToken) {
+                    XCTFail("A superseded paste became visible after the clear request")
+                }
+                defer { change.cancel() }
+                _ = await paste.value
+                let cleared = await clear.value
+                XCTAssertTrue(cleared)
+            } else {
+                first.profile.discard(sceneID: "single")
+                XCTAssertTrue(first.retired)
+                _ = await paste.value
+            }
+            XCTAssertEqual(writes.withLock { $0 }, clearInOtherWindow ? [token, nil] : [token])
+            XCTAssertEqual(other.profile.kagiToken, clearInOtherWindow ? nil : token)
+        }
+    }
+
     func testSessionSettingStaysOutOfPublicAndSavedAddresses() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
