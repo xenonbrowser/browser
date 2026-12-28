@@ -170,7 +170,7 @@ final class PrivacyController {
         updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
     }
 
-    /// Ask for the device owner before showing private tabs. A device with no way to ask opens them.
+    /// Ask for the device owner before showing private tabs. Only a device without a passcode can skip the prompt.
     /// Private tabs stay behind the lock until the device's owner is confirmed.
     var privateIsLocked: Bool {
         !privateUnlocked && profile.flag(Self.privateLockKey)
@@ -363,9 +363,11 @@ final class PrivacyController {
     }
 
     /// Existing private-tab preferences allow devices without a passcode. A profile always requires proof.
-    static func authenticate(_ reason: String, ifUnavailable fallback: Bool) async -> Bool {
-        let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return fallback }
+    static func authenticate(_ reason: String, using context: LAContext, ifUnavailable fallback: Bool) async -> Bool {
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            return fallback && (error as? LAError)?.code == .passcodeNotSet
+        }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
     }
 

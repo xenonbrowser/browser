@@ -320,8 +320,8 @@ final class BrowserStore {
             self.scanApps = scanApps
             self.handLink = handLink
             self.redirect = redirect
-            self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: true) }
-            self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, ifUnavailable: false) }
+            self.authenticateOwner = authenticateOwner ?? { await PrivacyController.authenticate($0, using: .init(), ifUnavailable: true) }
+            self.authenticateProfile = authenticateOwner ?? { await PrivacyController.authenticate($0, using: .init(), ifUnavailable: false) }
             self.defaults = defaults
             // The blocker and each tab read the same fallback without overwriting a saved opt-out.
             PrivacySettings.registerDefaults(in: defaults)
