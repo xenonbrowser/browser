@@ -11,8 +11,9 @@ import { consistentDistribution, distribution, history, observation, plainNotes,
 import { SHA_RE, git as sourceGit } from "./lib/cli.mjs";
 import { planAt } from "./lib/features.mjs";
 import { annotateNotes, buildNotes, buildSources, generateReleaseNotes } from "./release-notes.mjs";
+import { checkProducts, confirmedNotes, receiptHistory, verifyInputs, xenonBundleId as bundleId } from "./upload-receipts.mjs";
 
-export const bundleId = "dev.kil.xenon";
+export { bundleId };
 const { list } = ios;
 
 async function writeRelease(api, release, changes) {
@@ -26,7 +27,6 @@ async function writeRelease(api, release, changes) {
 }
 
 async function confirmedCopy(build, context) {
-  const { confirmedNotes } = await import("./archive-notes.mjs");
   return confirmedNotes(build, context ?? { releases: await fetchReleases() });
 }
 
@@ -428,8 +428,6 @@ export async function releaseHistory(env = process.env) {
 export async function currentFixes(env) {
   const { releases, verified } = await releaseHistory(env);
   if (!verified) return fixEvidence(releases);
-  const { receiptHistory } = await import("./upload-receipts.mjs");
-  const { checkProducts, verifyInputs } = await import("./archive-notes.mjs");
   const archives = [];
   for (const { archive, products } of await receiptHistory({ releases })) {
     if (archive.snapshot?.variant !== "distribution" || !products) continue;

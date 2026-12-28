@@ -1198,10 +1198,21 @@ test("an excluded feature cannot turn a filtered range into a subject or a link"
   assert.doesNotMatch(JSON.stringify([off.current, off.pages]), /Open documents|private retry|Private subject|pull\/99/iu);
 });
 
+async function signUpload(t, archive, context) {
+  const { snapshot } = archive;
+  const dir = scratch(t);
+  writeFileSync(join(dir, "Xenon"), "open-document");
+  writeFileSync(join(dir, "Template.txt"), "file");
+  const observed = inspect(dir, archive.features.map(row => row.feature));
+  const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
+    verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
+  await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, context);
+}
+
 test("a pending distribution build keeps even compressed GitHub history private until Apple confirms it", async t => {
   const fixture = notesFixture(t);
   const archive = await fixture.build("1", { delta: [launch] });
-  const { record, snapshot } = archive;
+  const { record } = archive;
   const release = { tag_name: record.tag, id: 22, ...publication([record]) };
   assert.doesNotMatch(JSON.stringify([history(release), release.body]), /Open documents|import[.]launch|private retry/iu);
   const apple = appleFixture(record.version);
@@ -1213,13 +1224,7 @@ test("a pending distribution build keeps even compressed GitHub history private 
   const github = async (method, path, data) => ({ status: 200, data });
   const observe = () => reconcile({ ...apple, github, releases, request: fixture.context.request, token: "fixture" });
   await assert.rejects(observe(), /signed feature evidence/u);
-  const dir = scratch(t);
-  writeFileSync(join(dir, "Xenon"), "open-document");
-  writeFileSync(join(dir, "Template.txt"), "file");
-  const observed = inspect(dir, archive.features.map(row => row.feature));
-  const receipt = { ...snapshot, snapshotId: snapshot.id, archiveSha256: "a".repeat(64),
-    verifiedAt: "2026-01-01T00:00:00Z", exportMethod: "app-store-connect" };
-  await archiveTools.saveProducts(archive, { inputs: archive.proof.inputs, receipt, observed }, fixture.context);
+  await signUpload(t, archive, fixture.context);
   await observe();
   assert.match(history(release)[0].delta, /Open documents/u);
   const retry = data => publish(async method => {
@@ -1266,17 +1271,68 @@ test("Pipeline archives use the confirmed Store base and exclude never-published
   assert.doesNotMatch(JSON.stringify(archive.pages), /Hidden archival marker/u);
 });
 
-test("Pipeline confirms the exact public build and keeps a newer private rebuild out of the changelog", async () => {
-  const event = { channel: "beta", number: first.number, releasedAt: "2026-01-01T00:00:00Z" };
-  const feed = { schema: 1, versions: [{ ...event, version: first.version, active: true, history: [event] }] };
-  const release = { tag_name: first.tag, ...publication([first, second]) };
-  const read = () => reconcile({ feed, releases: [release], dryRun: true });
-  const result = await read();
-  const [beta, pending] = history(result.releases[0]);
-  assert.equal(beta.publicAt, event.releasedAt);
-  assert.equal(beta.active, true);
-  assert.equal(pending.publicAt, undefined);
-  assert.deepEqual((await reconcile({ feed, releases: result.releases, dryRun: true })).changes, []);
+// Preload only the transport. Importing either CLI here would hide a startup cycle.
+function distributionCommand({ releases, assets, feed }) {
+  writeFileSync("responses.json", JSON.stringify({ releases, assets, feed }));
+  writeFileSync("transport.mjs", `
+    import { readFileSync, writeFileSync } from "node:fs";
+    import { manifestFor, normalizeReleases } from "${new URL("../site/changelog.mjs", import.meta.url)}";
+    const { releases, assets, feed } = JSON.parse(readFileSync("responses.json"));
+    globalThis.fetch = async (url, { method = "GET", body }) => {
+      const root = "https://api.github.com/repos/xenonbrowser/browser/releases";
+      if (method === "GET") {
+        if (url === process.env.XENON_PUBLIC_FEED) return Response.json(feed);
+        if (url === root + "?per_page=100&page=1") return Response.json(releases);
+        if (url === "https://xenonbrowser.com/changelog/index.json") return Response.json(manifestFor(normalizeReleases(releases)));
+        const draft = releases.find(r => r.draft && url === root + "/" + r.id + "/assets?per_page=100");
+        if (draft) return Response.json(assets.filter(a => a.draft === draft.id).map(a => a.meta));
+        const asset = assets.find(a => url === root + "/assets/" + a.meta.id);
+        if (asset) return new Response(asset.body);
+      }
+      const release = releases.find(r => !r.draft && url === root + "/" + r.id);
+      if (method !== "PATCH" || !release) throw Error(method + " " + url);
+      Object.assign(release, JSON.parse(body));
+      writeFileSync("published.json", JSON.stringify(releases));
+      return Response.json(release);
+    };
+  `);
+  return spawnSync(process.execPath, ["--import", "./transport.mjs", join(import.meta.dirname, "distribution.mjs"), "reconcile"], {
+    encoding: "utf8", env: { GITHUB_TOKEN: "fixture", XENON_PUBLIC_FEED: "https://pipeline.example/feed", DRY_RUN: "false" },
+  });
+}
+
+test("Pipeline confirms the exact public build and keeps a newer private rebuild out of the changelog", async t => {
+  const fixture = notesFixture(t);
+  fixture.git("tag", "-f", first.tag, fixture.base);
+  const archive = await fixture.build("1", { delta: [launch] });
+  const { record, current } = archive;
+  const older = { ...first, sha: fixture.base, publicAt: "2026-01-01T00:00:00Z", active: true };
+  older.observation = observation([older]);
+  const newer = { ...record, number: "2", sha: second.sha };
+  const releases = [...fixture.releases, { tag_name: older.tag, id: 21, ...publication([older]) },
+    { tag_name: record.tag, id: 22, ...publication([record, newer]) }];
+  const event = { channel: "beta", number: record.number, releasedAt: "2026-01-02T00:00:00Z" };
+  const feed = { schema: 1, versions: [{ ...event, version: record.version, active: true, notes: [], history: [event] }] };
+  const run = () => distributionCommand({ releases, assets: fixture.assets, feed });
+  await signUpload(t, archive, fixture.context);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { changes: [
+    { tag: older.tag, prerelease: true, builds: [{ number: older.number, sha: older.sha, publicAt: older.publicAt, active: false }] },
+    { tag: record.tag, prerelease: true, builds: [
+      { number: record.number, sha: record.sha, store: null, publicAt: event.releasedAt, active: true },
+      { number: newer.number, sha: newer.sha, store: null, active: false },
+    ] },
+  ], uncertain: [] });
+  const published = JSON.parse(readFileSync("published.json"));
+  const [beta, pending] = history(published.at(-1));
+  assert.equal(beta.delta, current.delta);
+  assert.equal(beta.notes, current.notes);
+  assert.match(beta.delta, /Close tabs\. <!-- note-[a-f0-9]{32} -->/u);
+  assert.equal(beta.pending, undefined);
+  assert.deepEqual(pending, { ...newer, active: false });
+  assert.doesNotMatch(JSON.stringify([beta, pending]), /private retry|Private subject|import[.]launch/iu);
+  assert.deepEqual((await reconcile({ feed, releases: published, dryRun: true })).changes, []);
   event.number = "99";
-  await assert.rejects(read(), /Missing release receipt/u);
+  await assert.rejects(reconcile({ feed, releases, dryRun: true }), /Missing release receipt/u);
 });
