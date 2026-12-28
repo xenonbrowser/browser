@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import WebKit
 import XenonCore
+import os
 
 /// One window's tabs, tab groups, split view and saved session.
 @MainActor @Observable
@@ -648,18 +649,37 @@ final class TabManager {
     /// A picture still being taken is dropped when it arrives.
     func cancelLaunchPicture() { launchPictureRequest = UUID() }
 
+    /// Expiration and normal completion share one claim on the task. Never call UIKit under the lock.
+    nonisolated static func beginSessionSave(
+        begin: (@escaping @Sendable () -> Void) -> UIBackgroundTaskIdentifier,
+        end: @escaping @Sendable (UIBackgroundTaskIdentifier) -> Void
+    ) -> @Sendable () -> Void {
+        // nil while registering, .invalid once finished (including expiration during registration).
+        let identifier = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier?>(initialState: nil)
+        let finish: @Sendable () -> Void = {
+            let task = identifier.withLock { current in
+                defer { current = .invalid }
+                return current
+            }
+            if let task, task != .invalid { end(task) }
+        }
+        let task = begin(finish)
+        let expired = identifier.withLock { current in
+            defer { current = task }
+            return current != nil
+        }
+        if expired { finish() }
+        return finish
+    }
+
     /// Keep the process eligible to finish work after the scene resigns. Never wait for WebKit.
     @discardableResult
     func protectChanges() -> Task<Void, Never> {
         let application = UIApplication.shared
-        var identifier = UIBackgroundTaskIdentifier.invalid
-        let finish: @MainActor @Sendable () -> Void = {
-            if identifier != .invalid {
-                application.endBackgroundTask(identifier)
-                identifier = .invalid
-            }
-        }
-        identifier = application.beginBackgroundTask(withName: "Save browsing session", expirationHandler: finish)
+        let finish = Self.beginSessionSave(
+            begin: { application.beginBackgroundTask(withName: "Save browsing session", expirationHandler: $0) },
+            end: { application.endBackgroundTask($0) }
+        )
         return Task { [restoreSession, profile] in
             await restoreSession?.value
             await profile.hydrateLibrary?.value

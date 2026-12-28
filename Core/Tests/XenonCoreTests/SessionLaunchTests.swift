@@ -1061,6 +1061,23 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.profile.folders.isEmpty)
     }
 
+    func testSessionSaveEndsOnceWhenExpirationOverlapsCompletion() {
+        let task = UIBackgroundTaskIdentifier(rawValue: 42)
+        let ended = OSAllocatedUnfairLock(initialState: [UIBackgroundTaskIdentifier]())
+        let expiration = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+        defer { expiration.withLock { $0 = nil } }
+        let finish = TabManager.beginSessionSave { expire in
+            expiration.withLock { $0 = expire }
+            return task
+        } end: { id in
+            // Deliver expiration inside the first end call, before completion can return.
+            let first = ended.withLock { $0.append(id); return $0.count == 1 }
+            if first { expiration.withLock { $0 }?() }
+        }
+        finish()
+        XCTAssertEqual(ended.withLock { $0 }, [task])
+    }
+
     func testSessionSaveNotifiesDefaultsObserversOnMainBeforeSceneExit() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
