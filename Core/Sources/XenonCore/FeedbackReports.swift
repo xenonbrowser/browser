@@ -489,7 +489,7 @@ private actor ReportArchive {
         let saved = try? loadText()
         // Never drop text that has nowhere to go.
         guard saved != nil || text.isEmpty else { throw FeedbackRefusal.unavailable }
-        try XenonFeedbackStore.prepareDirectory(directory)
+        try FileManager.default.createFeedbackDirectory(at: directory)
         // Text is written before its row and removed after it, so an interrupted save can only
         // leave text no report uses. A row without text here never erases what the file holds.
         let all = (saved ?? [:]).merging(text) { $1 }

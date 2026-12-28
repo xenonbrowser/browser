@@ -659,14 +659,6 @@ public final class XenonFeedbackStore {
         }
     }
 
-    nonisolated static func prepareDirectory(_ directory: URL) throws {
-        var folder = directory
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var protection = URLResourceValues()
-        protection.isExcludedFromBackup = true
-        try folder.setResourceValues(protection)
-    }
-
     public nonisolated static var defaultDirectory: URL {
         URL.applicationSupportDirectory.appending(path: "XenonFeedback", directoryHint: .isDirectory)
     }
@@ -1349,6 +1341,16 @@ public final class XenonFeedbackStore {
     }
 }
 
+extension FileManager {
+    func createFeedbackDirectory(at directory: URL) throws {
+        var folder = directory
+        try createDirectory(at: folder, withIntermediateDirectories: true)
+        var protection = URLResourceValues()
+        protection.isExcludedFromBackup = true
+        try folder.setResourceValues(protection)
+    }
+}
+
 private extension PreparedFeedbackImage {
     static let files = DispatchQueue(label: "Xenon.feedback.images", qos: .userInitiated)
 
@@ -1358,7 +1360,7 @@ private extension PreparedFeedbackImage {
         try await withCheckedThrowingContinuation { continuation in
             Self.files.async {
                 continuation.resume(with: Result {
-                    try XenonFeedbackStore.prepareDirectory(directory)
+                    try FileManager.default.createFeedbackDirectory(at: directory)
                     try data.write(to: url(in: directory), options: [.atomic, .completeFileProtection])
                 })
             }
