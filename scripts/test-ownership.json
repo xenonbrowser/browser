@@ -939,6 +939,7 @@
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
+      "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "@link",
       "XenonTests/BrowserSessionTests/testALinkNoAppOpensIsReadOutEachTimeItFails",
       "@settings"
@@ -1073,6 +1074,7 @@
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
     ],
     "Browser/SiteIcons": [
+      "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "XenonTests/SiteIconLifecycleTests"
     ],
     "UI/BrowserControls": [

@@ -1,10 +1,30 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
-import XenonCore
+@testable import XenonCore
 
 final class BrowserFlowHostedTests: HostedView {
+    func testOnlyRegularAppPromptsRequestAnIcon() async throws {
+        let host = try await HostedBrowser(in: self)
+        let icons = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }
+        let tabs = host.browser.tabManager
+        let regular = try XCTUnwrap(tabs.selectedTab)
+        let privateTab = tabs.newTab(isPrivate: true)
+        for tab in [privateTab, regular] {
+            let icon = try icons.url(tab.isPrivate ? "/private.png" : "/regular.png")
+            let app = LinkApp(name: "Maps", sites: ["maps.test"], icon: icon)
+            tab.linkPrompt = LinkPrompt(url: try XCTUnwrap(URL(string: "https://maps.test/place")),
+                                        key: "maps.test", isScheme: false, apps: [app])
+            let window = try hostWindow(PagePromptCard(tab: tab).environment(host.browser))
+            try await awaitElement("Open Once", in: window)
+            try await commitDisplay(of: window)
+        }
+        try await awaitCondition("Regular prompt requested its icon") { icons.count("/regular.png") > 0 }
+        XCTAssertEqual(icons.count("/private.png"), 0)
+    }
+
     func testAutomaticPopUpWaitsForOpenInPrivateTab() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("Tiles", forKey: "xenon.tabs.layout")

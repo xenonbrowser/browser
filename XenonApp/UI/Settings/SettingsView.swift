@@ -313,7 +313,7 @@ struct SettingsView: View {
             }
         case .notifications: NotificationSettings()
         case .websiteSettings: WebsiteSettings()
-        case .openLinks: OpenLinksSettings()
+        case .openLinks: OpenLinksSettings(fromPrivate: fromPrivate)
         case .features: FeatureSettings()
         case .support: SupportSettings()
         case .feedback:
