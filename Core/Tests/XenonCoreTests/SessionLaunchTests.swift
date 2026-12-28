@@ -315,6 +315,28 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.tabManager.selectedTabID, browser.tabManager.tabs.last?.id)
     }
 
+    func testEmptyGroupChosenDuringRestoreKeepsItsSelection() async throws {
+        for closeFirst in [false, true] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let saved = TabGroup(name: "Saved")
+            let empty = TabGroup(name: "Empty")
+            let page = try XCTUnwrap(URL(string: "https://front.example/"))
+            try fixture.write([saved, empty], key: "browser.groups.v1")
+            try fixture.write([BrowserFixture.Tab(title: "Front", url: page, group: saved.id, selected: true)],
+                              key: "browser.session.v1")
+            let browser = fixture.launch()
+            let tabs = browser.tabManager
+            if closeFirst { tabs.close(try XCTUnwrap(tabs.selectedTab)) }
+            let choice = closeFirst ? nil : empty.id
+            tabs.show(group: choice)
+            await tabs.finishRestoration()
+            XCTAssertEqual(tabs.tabs.map(\.url), [page])
+            XCTAssertEqual(tabs.currentGroup, choice)
+            XCTAssertNil(tabs.selectedTabID)
+        }
+    }
+
     func testForegroundDeadlineYieldsToPendingLinksAndProfilePrompts() async throws {
         let url = try XCTUnwrap(URL(string: "https://incoming.example/"))
         for alwaysPrivate in [false, true] {

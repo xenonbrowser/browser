@@ -49,6 +49,8 @@ final class TabManager {
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     var selectedTabID: UUID? {
         didSet {
+            // Choosing an empty group is a new selection even when both IDs are nil.
+            closedSelectionDuringRestore = nil
             if selectedTabID == nil { splitTabID = nil }
             if let oldValue, oldValue != selectedTabID {
                 let left = tabs.first { $0.id == oldValue }
@@ -106,6 +108,7 @@ final class TabManager {
     private(set) var currentGroup: UUID?
 
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
+    @ObservationIgnored private var closedSelectionDuringRestore: UUID?
     @ObservationIgnored private var lastSavedTabs: [SavedTab]?
     @ObservationIgnored private var launchPictureRequest = UUID()
 
@@ -155,7 +158,7 @@ final class TabManager {
             // An incoming action can select a new tab before the saved session arrives.
             let live = placeholder && selectedTabID != start.id ? tabs.filter { $0 !== start } : tabs
             tabs = orderedByPin(restored + live)
-            if selectedTabID == nil, let front {
+            if closedSelectionDuringRestore == start.id, let front {
                 selectedTabID = front.id
                 currentGroup = front.group
             }
@@ -498,7 +501,11 @@ final class TabManager {
         tabs = remaining
         if !transferring { profile.endPrivateDownloadsIfNeeded() }
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
-        if selectedTabID != successor?.id { selectedTabID = successor?.id }
+        if selectedTabID != successor?.id {
+            let previous = selectedTabID
+            selectedTabID = successor?.id
+            if restoreSession != nil, successor == nil { closedSelectionDuringRestore = previous }
+        }
         if splitTabID != nextSplit { splitTabID = nextSplit }
         persistSession()
     }
