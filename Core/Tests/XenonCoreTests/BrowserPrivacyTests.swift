@@ -97,6 +97,8 @@ final class BrowserPrivacyTests: XCTestCase {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             if let matchingScheme, navigationAction.request.url?.scheme != matchingScheme { return .allow }
+            // The tab restarts some links as its own load, which asks again. Keep the first decision.
+            guard captureResponse || action == nil else { return .cancel }
             action = navigationAction
             if captureResponse { return .allow }
             // Consult the tab before cancelling changes WebKit's selected history entry.
