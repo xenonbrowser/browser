@@ -293,6 +293,13 @@ extension BrowserSessionTests {
         browser.search(credentials, in: refused)
         XCTAssertNil(refused.url)
         XCTAssertFalse(browser.profile.pastSearches.contains(credentials))
+        fixture.defaults.set(true, forKey: "xenon.address.allowSignIn")
+        browser.search(credentials, in: refused)
+        XCTAssertNil(refused.url, "Opting in must never enable a credentialed search")
+        browser.navigate("https://bank.com@other.example/", in: refused)
+        XCTAssertNil(refused.url, "A user name alone must not hide the destination")
+        browser.navigate(credentials, in: refused)
+        XCTAssertEqual(refused.url?.absoluteString, "https://example.com/")
     }
 
     func testEarlyLinkChoicesPreserveUneditedSitesSchemesAndApps() async throws {

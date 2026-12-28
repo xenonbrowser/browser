@@ -504,6 +504,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func cancelPageWork() {
+        pageDialogs?.addressSignIn = nil
         if loadedWebView != nil {
             snapshots.cancelCoverDeadline()
             snapshots.releaseHeldPage()
@@ -1545,6 +1546,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        if accepts(webView, navigation) { pageDialogs?.addressSignIn = nil }
         DiagnosticLog.record("tab[\(shortID)] didRedirect url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 
@@ -1786,6 +1788,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
+        pageDialogs?.addressSignIn = nil
         snapshots.releaseHeldPage()
         restoreDisplayedPage(in: webView)
         let restoring = navigation != nil && reconstruction === navigation
@@ -2151,6 +2154,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func endPageInteraction() {
+        pageDialogs?.addressSignIn = nil
         // A prompt must stay dismissed even if the tab unlocks before the app answers.
         departures += 1
         if reader.isReader { reader.resetReaderFont() }

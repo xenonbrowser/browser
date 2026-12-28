@@ -939,6 +939,12 @@ final class BrowserStore {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         tab.pendingProviderSearch = nil
+        if !searchOnly, !savedLink, defaults.bool(forKey: ToolbarOptions.addressSignInKey),
+           let login = BrowserAddressResolver.signInAddress(text) {
+            let credential = URLCredential(user: login.user, password: login.password, persistence: .none)
+            submit(login.url, input: nil, query: nil, in: tab, prefersBundled: false, signIn: credential)
+            return
+        }
         let destination = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
             .resolveDetailed(text, allowSearch: false)?.url
         let query = destination == nil ? text : nil
@@ -963,13 +969,15 @@ final class BrowserStore {
     }
 
     private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
-                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false) {
+                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false,
+                        signIn: URLCredential? = nil) {
         if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled) {
             return
         }
         let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
         if let query { library.rememberSearch(query, in: tab) }
         tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
+        if let signIn { tab.dialogs.addressSignIn = (url, signIn) }
     }
 
     /// Opens what changed in the running version offline-first from the bundled changelog when present,

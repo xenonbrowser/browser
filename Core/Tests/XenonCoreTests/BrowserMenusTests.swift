@@ -58,6 +58,7 @@ struct BrowserMenusTests {
     }
 
     @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
+                      ("credentials", .search, "Allow Sign-In Details in Addresses", "Search"),
                       ("popups", .websiteSettings, "Pop-up Blocked Banner", "Website Settings"),
                       ("clean links", .privacy, "Clean Tracking Links", "Privacy & Security"),
                       ("adult", .privacy, "Automatically Exclude Adult Sites", "Privacy & Security"),

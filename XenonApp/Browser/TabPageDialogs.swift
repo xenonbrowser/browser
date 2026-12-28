@@ -46,7 +46,13 @@ final class TabPageDialogs: TabController {
     /// The page that heard a location answer its site's settings don't hold, until that page is replaced.
     private var unsavedLocationPage: WKNavigation?
     /// An allowed main-frame request, including a redirect that WebKit hasn't published yet.
-    var mainFrameDestination: URL?
+    var mainFrameDestination: URL? {
+        didSet {
+            if mainFrameDestination != addressSignIn?.url { addressSignIn = nil }
+        }
+    }
+    /// Only prefill the first prompt for the address entered in this tab. The person still confirms.
+    var addressSignIn: (url: URL, credential: URLCredential)?
 
     /// Until now the committed page could not ask. Any question came from the page it replaces.
     func pageCommitted(_ navigation: WKNavigation?) {
@@ -125,6 +131,9 @@ final class TabPageDialogs: TabController {
             return completionHandler(.performDefaultHandling, nil)
         }
         let refused = challenge.previousFailureCount > 0
+        let prefill = !refused && !tab.committed && addressSignIn?.url == destination &&
+            tab.defaults.bool(forKey: ToolbarOptions.addressSignInKey) ? addressSignIn?.credential : nil
+        addressSignIn = nil
         let message = [refused ? "The user name or password is incorrect." : nil,
                        scheme == "https" ? nil : "Your password will be sent without encryption."].compactMap(\.self)
         ask(webView, title: WKSecurityOrigin.serialize(scheme, space.host, space.port),
@@ -134,7 +143,7 @@ final class TabPageDialogs: TabController {
                 {
                     $0.placeholder = "User Name"
                     $0.accessibilityLabel = "User Name"
-                    $0.text = refused ? challenge.proposedCredential?.user : nil
+                    $0.text = refused ? challenge.proposedCredential?.user : prefill?.user
                     $0.textContentType = .username
                     $0.autocapitalizationType = .none
                     $0.autocorrectionType = .no
@@ -144,6 +153,7 @@ final class TabPageDialogs: TabController {
                     $0.accessibilityLabel = "Password"
                     $0.textContentType = .password
                     $0.isSecureTextEntry = true
+                    $0.text = prefill?.password
                 }
             ]) { typed in
             if let typed {

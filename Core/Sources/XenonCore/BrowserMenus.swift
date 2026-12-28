@@ -212,6 +212,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let fillInAddresses = "Fill In Addresses"
         public static let showStartPageWhenTapped = "Show Start Page When Tapped"
         public static let standardKeyboard = "Standard Keyboard"
+        public static let addressSignIn = "Allow Sign-In Details in Addresses"
         public static let blockAdsAndTrackers = "Block Ads and Trackers"
         public static let cleanTrackingLinks = "Clean Tracking Links"
         public static let globalPrivacyControl = "Global Privacy Control"
@@ -281,6 +282,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .search: [(Control.searchEngine, SearchEngine.builtIn.map(\.displayName) + ["custom", "add"]), (Control.searchSuggestions, []),
                        (Control.pastSearches, ["address"]), (Control.openTabs, ["address"]),
                        (Control.fillInAddresses, ["autocomplete"]), (Control.showStartPageWhenTapped, []),
+                       (Control.addressSignIn, ["credentials", "password", "user name", "HTTP authentication"]),
                        (Control.standardKeyboard, [])]
         case .privacy: [(Control.blockAdsAndTrackers, ["content blockers", "shields"]),
                         (Control.cleanTrackingLinks, ["utm", "tracking parameters"]),

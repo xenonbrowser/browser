@@ -1,6 +1,6 @@
 import Foundation
 
-private extension URLComponents {
+extension URLComponents {
     /// A rewrite may copy the whole authority. Remove credentials before expanding its template.
     init?(appLink url: URL) {
         self.init(url: url, resolvingAgainstBaseURL: false)

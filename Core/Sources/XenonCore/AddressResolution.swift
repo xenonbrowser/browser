@@ -6,18 +6,21 @@ private func formValue(_ value: String) -> String {
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
 }
 
+/// Never send an address containing credentials to a search provider. A plain email is still a query.
+private func signInComponents(_ text: String) -> URLComponents? {
+    guard text.contains("@") else { return nil }
+    let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let parts = URLComponents(string: input), parts.user != nil { return parts }
+    // Only infer an authority for a single address, never for prose like "contact: a@b".
+    guard !input.contains(where: \.isWhitespace),
+          let parts = URLComponents(string: "https://" + input), parts.password != nil else { return nil }
+    return parts
+}
+
 /// The address a template names for `text`, which takes the place of `%s` or `{query}`. The text is escaped
 /// whole, so it cannot add a parameter or hold a placeholder of its own.
 private func address(_ template: String, for text: String) -> URL? {
-    // Return can defer a search until preferences load. Check every provider request here,
-    // including explicit searches and suggestions. A plain email address is still searchable.
-    if text.contains("@") {
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard URLComponents(string: input)?.user == nil else { return nil }
-        // Only infer an authority for a single address, never for prose like "contact: a@b".
-        if !input.contains(where: \.isWhitespace),
-           URLComponents(string: "https://" + input)?.password != nil { return nil }
-    }
+    guard signInComponents(text) == nil else { return nil }
     let value = formValue(text)
     return URL(string: template.replacingOccurrences(of: "%s", with: value).replacingOccurrences(of: "{query}", with: value))
 }
@@ -592,6 +595,18 @@ public struct BrowserAddressResolver: Sendable {
 
     public func resolve(_ input: String) -> URL? {
         resolveDetailed(input)?.url
+    }
+
+    /// Only the address field may opt in. Neither the destination nor its history needs the password.
+    public static func signInAddress(_ input: String) -> (url: URL, user: String, password: String)? {
+        guard let parts = signInComponents(input), !input.contains(where: \.isWhitespace),
+              !input.lowercased().hasPrefix("mailto:"),
+              let user = parts.user, !user.isEmpty, let password = parts.password, !password.isEmpty,
+              let address = parts.url, address.isWebAddress,
+              var clean = URLComponents(appLink: address) else { return nil }
+        if clean.path.isEmpty { clean.path = "/" }
+        guard let url = clean.url else { return nil }
+        return (url, user, password)
     }
 
     /// The stable destination of a saved favorite, including one that stores a query.

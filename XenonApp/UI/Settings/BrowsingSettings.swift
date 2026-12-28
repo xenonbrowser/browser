@@ -22,6 +22,7 @@ struct SearchSettings: View {
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.startPageKey) private var startPage = false
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
+    @AppStorage(ToolbarOptions.addressSignInKey) private var addressSignIn = false
     @State private var sessionLink = ""
     @State private var linkRejected = false
     @State private var editing: SearchEngineEditor.Subject?
@@ -46,6 +47,8 @@ struct SearchSettings: View {
                 Toggle(SettingsPage.Control.openTabs, isOn: $openTabs)
                 Toggle(SettingsPage.Control.fillInAddresses, isOn: $fillIn)
                 Toggle(SettingsPage.Control.showStartPageWhenTapped, isOn: $startPage)
+                settingToggle(SettingsPage.Control.addressSignIn, isOn: $addressSignIn,
+                    "When you enter a user name and password in an address, Xenon fills them in if the site asks you to sign in. Check the site name before you confirm.")
                 settingToggle(SettingsPage.Control.standardKeyboard, isOn: $standardKeyboard,
                     "Uses the regular keyboard in the address field. Web shortcuts such as the period key may move.")
             }
