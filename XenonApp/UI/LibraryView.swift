@@ -206,12 +206,15 @@ struct ReadingLink<Content: View>: View {
                             EmptyScene(symbol: "doc.text")
                             Text(message)
                         } actions: {
-                            BrowserControl(title: action, symbol: "globe") {
+                            Button(action, systemImage: "globe", action: browser.haptics.action {
                                 online = saved.url
                                 reading = nil
-                            }
-                            .frame(width: 52, height: 52)
-                            .floatingBrowserControl()
+                            })
+                            .labelStyle(.titleAndIcon)
+                            .buttonStyle(.bordered)
+                            .foregroundStyle(.primary)
+                            .controlSize(.large)
+                            .help(action)
                         }
                         .noticeLifetime(nil, id: saved.offlineCopy, says: message, action: action)
                     } else if let article {
