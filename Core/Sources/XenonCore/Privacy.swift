@@ -95,7 +95,11 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         let listed = rules?.removal(from: url)
         let kept = fields.filter { field in
             let raw = field.prefix { $0 != "=" }
-            if let removes = listed?(raw) { return !removes }
+            if let removes = listed?(raw) {
+                if !removes { return true }
+                // The list reports names, but only removes occurrences with a nonempty value.
+                if !field[raw.endIndex...].dropFirst().isEmpty { return false }
+            }
             let key = (raw.removingPercentEncoding ?? String(raw)).lowercased()
             if key.hasPrefix("utm_") || Self.trackingKeys.contains(key) { return false }
             switch key {

@@ -43,6 +43,9 @@ struct PrivacyTests {
     @Test(arguments: [
         ("https://example.test/?q=a+b%26c&clid=1&q=%2f&flag#clid=2", "https://example.test/?q=a+b%26c&q=%2f&flag#clid=2"),
         ("https://www.shop.test/item?ref=mail&id=2", "https://www.shop.test/item?id=2"),
+        ("https://shop.test/?ref&ref=mail&q=a+b&ref=&ref=two#top", "https://shop.test/?ref&q=a+b&ref=#top"),
+        ("https://example.test/removeparam.js?clid=1&id=2", "https://example.test/removeparam.js?id=2"),
+        ("https://bad.test/?clid=1&utm_source=x&id=2", "https://bad.test/?id=2"),
         ("https://example.test/?ref=mail", "https://example.test/?ref=mail"),
         ("https://example.test/?clid=1&gclid=2", "https://example.test/"),
         ("https://example.test/?widget=1&asset=2", "https://example.test/?widget=1&asset=2"),
@@ -55,6 +58,8 @@ struct PrivacyTests {
     func aMaintainedListAddsParametersSitesAndExceptions(input: String, expected: String) throws {
         let rules = try #require(LinkCleaningRules("""
         ! Title: Links
+        ||example.test/removeparam.js$document
+        @@||bad.test^$removeparam,removeparam
         $removeparam=clid
         $removeparam=other
         $script,removeparam=widget
@@ -72,6 +77,7 @@ struct PrivacyTests {
     }
 
     @Test func aListWithoutParameterRulesIsRefused() {
+        #expect(LinkCleaningRules("||example.com/removeparam.js") == nil)
         #expect(LinkCleaningRules("[Adblock Plus 2.0]\n||ads.example^\n@@||kept.test^$removeparam\n$removeparam=/x/") == nil)
     }
 
