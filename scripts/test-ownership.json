@@ -494,6 +494,7 @@
     },
     "declarations": {
       "BrowserStore": {
+        "Profile.endPrivateSessionIfNeeded()": ["XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports"],
         "Entry": ["@incomingLink", "@lockedProfileLinks"],
         "showLibrary()": ["@library"],
         "showRestoredLibrary()": ["@library"],
@@ -662,7 +663,6 @@
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch"
     ],
     "Browser/BrowserStore": [
-      "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",
       "@shared",
       "@profilePages"
     ],
