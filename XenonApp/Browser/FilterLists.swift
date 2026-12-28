@@ -82,6 +82,9 @@ final class FilterLists: ObservableObject {
     private var revision = 0
     private var disposed = false
     private var operation: Task<[Part]?, Never>?
+    private var shieldsRevision = 0
+    private var shieldTasks: [String: Task<WKContentRuleList, Error>] = [:]
+    private var shieldCleanup: Task<Void, Never>?
 
     init(
         defaults: UserDefaults = .standard,
@@ -444,12 +447,30 @@ final class FilterLists: ObservableObject {
     func builtInRules(_ json: String) async throws -> WKContentRuleList {
         guard !disposed, let store else { throw CocoaError(.fileWriteUnknown) }
         let id = "dev.kil.xenon.shields." + SHA256.hash(data: Data(json.utf8)).hexString
-        if let cached = try? await lookup(store, id) { return cached }
-        guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+        shieldsRevision += 1
+        let request = shieldsRevision
+        // A window switching back must not reuse a list while WebKit is deleting it.
+        await shieldCleanup?.value
         guard !disposed else { throw CancellationError() }
+        let task = shieldTasks[id] ?? Task {
+            if let cached = try? await lookup(store, id) { return cached }
+            guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+            return list
+        }
+        shieldTasks[id] = task
+        defer { if shieldTasks[id] == task { shieldTasks[id] = nil } }
+        let list = try await task.value
+        guard !disposed else { throw CancellationError() }
+        guard request == shieldsRevision else { return list }
         let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
+        guard previous != id else { return list }
         defaults.set(id, forKey: Self.shieldsKey)
-        if previous != id { try? await removeList(store, previous) }
+        shieldTasks[previous] = nil
+        shieldCleanup = Task {
+            defer { shieldCleanup = nil }
+            try? await removeList(store, previous)
+        }
+        await shieldCleanup?.value
         return list
     }
 

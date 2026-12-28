@@ -179,6 +179,52 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testOnlyTheLatestWindowCommitsBuiltInRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = #"[{"trigger":{"url-filter":"first"},"action":{"type":"block"}}]"#
+        let second = #"[{"trigger":{"url-filter":"second"},"action":{"type":"block"}}]"#
+        let started = expectation(description: "First window compiling shields")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        var compiles = 0
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory, bundled: [:],
+                                store: fixture.ruleStore, compiler: { store, id, json in
+            compiles += 1
+            if compiles == 1 {
+                started.fulfill()
+                var iterator = gate.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let slow = Task { try await lists.builtInRules(first) }
+        await fulfillment(of: [started], timeout: 15)
+        let joined = expectation(description: "Another window requesting the same shields")
+        let peer = Task {
+            joined.fulfill()
+            return try await lists.builtInRules(first)
+        }
+        await fulfillment(of: [joined], timeout: 15)
+        let newer = try await lists.builtInRules(second)
+        gate.continuation.finish()
+        let older = try await slow.value
+        let shared = try await peer.value
+        XCTAssertEqual(older.identifier, shared.identifier)
+        XCTAssertEqual(compiles, 2)
+        let key = "xenon.filters.shields"
+        XCTAssertEqual(fixture.defaults.string(forKey: key), newer.identifier)
+        let kept = await fixture.ruleStore.availableIdentifiers() ?? []
+        XCTAssertTrue(kept.contains(newer.identifier))
+
+        // Switching back uses the cached first list and retires the second.
+        _ = try await lists.builtInRules(first)
+        XCTAssertEqual(compiles, 2)
+        XCTAssertEqual(fixture.defaults.string(forKey: key), older.identifier)
+        let remaining = await fixture.ruleStore.availableIdentifiers() ?? []
+        XCTAssertEqual(remaining, [older.identifier])
+    }
+
     func testTurningOffBuiltInRulesDetachesThemFromEveryOpenTabUntilTheyReturn() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
