@@ -377,6 +377,13 @@
       "XenonTests/BrowserPrivacyTests/testRulesFromAnOlderConverterProtectTheFirstPageUntilTheirReplacementsAreReady"
     ],
     "library": "XenonTests/LibraryHostedTests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
+    "readingUndo": [
+      "XenonTests/LibraryHostedTests/testRemovalUndoRestoresReadableOfflineArticle",
+      "XenonTests/LibraryHostedTests/testDismissedRemovalDiscardsCopyAndInvalidatesCapturedUndo",
+      "XenonTests/LibraryHostedTests/testRevokedUndoDismissesWithoutRestoringTheArticle",
+      "XenonTests/LibraryHostedTests/testReplacingRemovalDiscardsOfflineCopy",
+      "XenonTests/LibraryHostedTests/testLaunchRemovesOnlyOrphanedArticles"
+    ],
     "typing": "XenonTests/AddressHostedTests/testTypingReplacesOnlyTheCompletedAddressSuffix",
     "filledSearch": "XenonTests/AddressHostedTests/testFillingInASearchContinuesTypingAtItsEnd",
     "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
@@ -651,6 +658,7 @@
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
     ],
     "Browser/LibraryStore": [
+      "@readingUndo",
       "XenonTests/PageToolsHostedTests/testSecondPaneBookmarkKeepsTheFirstFormAndScroll",
       "@historyActions",
       "XenonTests/BrowserSessionTests/testBookmarkConfirmationUndoesTheSaveInThePresentingTab",
@@ -679,6 +687,8 @@
     ],
     "Browser/OfflineArticleStore": [
       "XenonTests/PageToolsHostedTests/testOfflineCopiesPreserveThePageEncoding",
+      "@readingUndo",
+      "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "XenonTests/PageToolsHostedTests/testReadingOfflineAfterOriginStops"
     ],
     "Browser/UpdateNotices": [
@@ -844,6 +854,7 @@
       "@translation"
     ],
     "UI/BrowserNotices": [
+      "@readingUndo",
       "@reportNotice",
       "XenonTests/BrowserSessionTests/testBookmarkConfirmationUndoesTheSaveInThePresentingTab",
       "XenonTests/BrowserSessionTests/testEachNoticeIsReadOutOnceWithItsAction",
@@ -930,6 +941,7 @@
     ],
     "UI/FavoriteEditor": [
       "@favoriteMenu",
+      "XenonTests/LibraryHostedTests/testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving",
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
@@ -981,6 +993,7 @@
       "@walkthroughPractice"
     ],
     "UI/LibraryView": [
+      "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "@historyActions",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@library",

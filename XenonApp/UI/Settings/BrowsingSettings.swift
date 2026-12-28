@@ -264,7 +264,7 @@ struct ImportExportSettings: View {
                 do {
                     let found = try await BookmarkFile.load(picked.get())
                     let added = try await browser.library.importBookmarks(found.pages, folders: found.folders)
-                    result = "Added \(added) of \(found.pages.count) bookmarks. The rest were already saved."
+                    result = BookmarkFile.importMessage(added: added, total: found.pages.count)
                 } catch {
                     if !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled {
                         result = "That file could not be read."
@@ -276,7 +276,7 @@ struct ImportExportSettings: View {
                       contentType: .html, defaultFilename: "Xenon Bookmarks") { saved in
             defer { document = nil }
             switch saved {
-            case .success: result = "Exported \(document?.count ?? 0) bookmarks."
+            case .success: result = BookmarkFile.exportMessage(count: document?.count ?? 0)
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { result = "That file could not be saved." }
             }

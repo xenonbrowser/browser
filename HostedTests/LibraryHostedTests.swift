@@ -5,6 +5,118 @@ import XCTest
 import XenonCore
 
 final class LibraryHostedTests: HostedView {
+    private func readingList(orphan: UUID? = nil) async throws -> (HostedBrowser, Bookmark, URL) {
+        var page = Bookmark(title: "Saved article", url: try XCTUnwrap(URL(string: "https://article.test")))
+        let copy = UUID()
+        page.offlineCopy = copy
+        let host = try await HostedBrowser(in: self) { fixture in
+            let folder = fixture.directory.appending(path: "Reading")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("Saved text".utf8).write(to: folder.appending(path: copy.uuidString))
+            if let orphan { try Data("Removed".utf8).write(to: folder.appending(path: orphan.uuidString)) }
+            try fixture.write([page], key: BrowserStore.Keys.readingList)
+        }
+        await host.browser.profile.hydrateLibrary?.value
+        return (host, page, host.fixture.directory.appending(path: "Reading/\(copy.uuidString)"))
+    }
+
+    func testRemovalUndoRestoresReadableOfflineArticle() async throws {
+        let (host, page, _) = try await readingList()
+        let browser = host.browser
+        browser.library.removeReading(page)
+        XCTAssertTrue(browser.profile.readingList.isEmpty)
+        try XCTUnwrap(browser.library.notice).perform(browser.library)
+        let restored = try XCTUnwrap(browser.profile.readingList.first)
+        let text = await browser.profile.articles.text(restored, for: browser)
+        XCTAssertEqual(text, "Saved text")
+    }
+
+    func testDismissedRemovalDiscardsCopyAndInvalidatesCapturedUndo() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        let captured = try XCTUnwrap(library.notice)
+        library.notice = nil
+        captured.perform(library)
+        XCTAssertTrue(host.browser.profile.readingList.isEmpty)
+        try await awaitCondition("Dismissed article removed") { !FileManager.default.fileExists(atPath: file.path) }
+    }
+
+    func testRevokedUndoDismissesWithoutRestoringTheArticle() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        library.revokeUndo()
+        try await awaitCondition("Revoked article removed") { !FileManager.default.fileExists(atPath: file.path) }
+        try XCTUnwrap(library.notice).perform(library)
+        XCTAssertTrue(host.browser.profile.readingList.isEmpty)
+        XCTAssertNil(library.notice)
+    }
+
+    func testReplacingRemovalDiscardsOfflineCopy() async throws {
+        let (host, page, file) = try await readingList()
+        let library = host.browser.library
+        library.removeReading(page)
+        library.toggleBookmark(page.title, page.url)
+        try await awaitCondition("Replaced article removed") { !FileManager.default.fileExists(atPath: file.path) }
+    }
+
+    func testLaunchRemovesOnlyOrphanedArticles() async throws {
+        let orphan = UUID()
+        let (host, page, file) = try await readingList(orphan: orphan)
+        let old = file.deletingLastPathComponent().appending(path: orphan.uuidString)
+        try await awaitCondition("Orphaned article removed") { !FileManager.default.fileExists(atPath: old.path) }
+        let text = await host.browser.profile.articles.text(page, for: host.browser)
+        XCTAssertEqual(text, "Saved text")
+    }
+
+    func testMissingOfflineArticleAnnouncesOnlineRecovery() async throws {
+        let (host, page, file) = try await readingList()
+        try FileManager.default.removeItem(at: file)
+        var spoken: [String] = []
+        host.browser.profile.announcer.output = { spoken.append($0) }
+        var opened: URL?
+        let window = try host.mount(LibraryList(kind: .reading) { opened = $0 })
+        let row = try await control("Saved article,", in: window, prefix: true)
+        XCTAssertTrue(HostedAccessibility.activate(row))
+        let message = "This offline copy couldn’t be opened."
+        try await awaitCondition("The failed read finishes presenting or dismissing") {
+            guard host.browser.profile.articles.failed.contains(page.id) else { return false }
+            if let sheet = window.rootViewController?.presentedViewController {
+                return !sheet.isBeingPresented && !sheet.isBeingDismissed && self.accessible(message, in: window) != nil
+            }
+            return self.accessible("Saved article,", in: window, prefix: true)?.accessibilityLabel?.contains("retry") == true
+        }
+        _ = try XCTUnwrap(accessible(message, in: window), "The offline error must stay visible")
+        try await awaitCondition("VoiceOver offers the online action") {
+            spoken.contains(message + " Open Online button")
+        }
+        XCTAssertNil(opened)
+        try await press("Open Online", in: window)
+        try await awaitCondition("Open Online delivered the article address") { opened != nil }
+        try await awaitNoElement("Close offline article", in: window)
+        XCTAssertEqual(opened, page.url)
+    }
+
+    func testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving() async throws {
+        var favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([favorite], key: BrowserStore.Keys.shortcuts)
+        }
+        favorite.title = "My Library"
+        let photos = FavoritePhoto()
+        let window = try host.mount(FavoriteEditor(favorite: favorite, tab: nil, photos: photos))
+        try await press("Photo", in: window)
+        try await awaitElement("Choose Photo", in: window)
+        await photos.load { Data("not a photo".utf8) } apply: { _ in XCTFail("Invalid bytes replaced the icon") }.value
+        XCTAssertTrue(photos.failed)
+        try await settledElement("Save", in: window, matching: { !$0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertNotNil(accessible("Choose another image. This one couldn’t be opened.", in: window))
+        try await press("Save", in: window)
+        try await awaitCondition("Favorite saved") { host.browser.profile.shortcuts.first?.title == "My Library" }
+        XCTAssertEqual(host.browser.profile.shortcuts.first?.icon, favorite.icon)
+    }
+
     private func settings(_ name: String, in host: HostedBrowser) async throws -> UIWindow {
         let tabs = host.browser.tabManager
         let window = try host.mount(.browser)

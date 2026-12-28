@@ -170,37 +170,71 @@ private struct PageActions: ViewModifier {
 /// Both the start card and the list row read the copy without starting a navigation.
 struct ReadingLink<Content: View>: View {
     @Environment(BrowserStore.self) private var browser
+    @Environment(\.browserAnimation) private var motion
     let page: Bookmark
     let tab: BrowserTab?
     var finish: () -> Void = {}
     let open: (URL) -> Void
     @ViewBuilder let content: (@escaping () -> Void) -> Content
-    @State private var showing = false
+    @State private var reading: Bookmark?
     @State private var article: String?
+    @State private var failed = false
+    @State private var online: URL?
 
     var body: some View {
         content {
             if page.offlineCopy == nil { open(page.url) }
-            else { showing = true }
+            else {
+                article = nil
+                failed = false
+                reading = page
+            }
         }
         .modifier(PageActions(title: page.title, url: page.url, tab: tab, reading: page, finish: finish))
-        .sheet(isPresented: $showing) {
+        .sheet(item: $reading, onDismiss: {
+            if let online {
+                self.online = nil
+                open(online)
+            }
+        }) { saved in
             NavigationStack {
-                ScrollView {
-                    if let article {
-                        Text(article).font(.body).lineSpacing(5).textSelection(.enabled)
-                            .frame(maxWidth: 640, alignment: .leading).padding()
+                Group {
+                    if failed {
+                        let message = "This offline copy couldn’t be opened."
+                        let action = "Open Online"
+                        ContentUnavailableView {
+                            EmptyScene(symbol: "doc.text")
+                            Text(message)
+                        } actions: {
+                            Button(action, systemImage: "globe", action: browser.haptics.action {
+                                online = saved.url
+                                reading = nil
+                            })
+                            .labelStyle(.titleAndIcon)
+                            .buttonStyle(.bordered)
+                            .foregroundStyle(.primary)
+                            .controlSize(.large)
+                            .help(action)
+                        }
+                        .noticeLifetime(nil, id: saved.offlineCopy, says: message, action: action)
+                    } else if let article {
+                        ScrollView {
+                            Text(article).font(.body).lineSpacing(5).textSelection(.enabled)
+                                .frame(maxWidth: 640, alignment: .leading).padding()
+                        }
                     } else { ProgressView() }
                 }
                 .frame(maxWidth: .infinity)
-                .settingsPage(page.title)
+                .settingsPage(saved.title)
                 .toolbar {
-                    BrowserControl(dismissing: "Close offline article") { showing = false }
+                    BrowserControl(dismissing: "Close offline article") { reading = nil }
                 }
-                .task {
-                    article = await browser.profile.articles.text(page, for: browser)
-                    if article == nil { showing = false }
-                }
+            }
+            .task {
+                let text = await browser.profile.articles.text(saved, for: browser)
+                guard !Task.isCancelled else { return }
+                article = text
+                withAnimation(motion) { failed = text == nil }
             }
         }
     }

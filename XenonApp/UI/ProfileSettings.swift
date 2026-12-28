@@ -235,8 +235,7 @@ private struct ProfileEditor: View {
                         Label("Choose Photo", systemImage: "photo")
                     }
                     Button("Import from Files", systemImage: "folder") { importing = true }
-                    if photos.loading { ProgressView("Preparing icon") }
-                    if photos.failed { Text("Choose another image. This one couldn’t be opened.").foregroundStyle(.red) }
+                    photos.status
                 }
                 Section {
                     settingToggle("Lock Profile", isOn: $draft.locked,
