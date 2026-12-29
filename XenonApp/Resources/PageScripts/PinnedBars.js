@@ -16,7 +16,7 @@
     }
     return -1;
   };
-  // The background probe already sampled the middle at the top, including any overscroll.
+  // Edge colours are sampled on the next paint. Pinning needs the current layout now.
   // Check the sides as well for partial-width bars. WebKit only hit-tests the visible viewport.
   const edge = (y, centre) => {
     let result = pinned(centre ?? document.elementsFromPoint(innerWidth / 2, y));
@@ -55,5 +55,6 @@
     }
     return -1;
   };
-  return [edge(Math.max(0, -scrollY) + 1, globalThis.__xenonReportBackground?.()), bottom ? bottomBar() : -1];
+  globalThis.__xenonReportBackground?.();
+  return [edge(Math.max(0, -scrollY) + 1), bottom ? bottomBar() : -1];
 }

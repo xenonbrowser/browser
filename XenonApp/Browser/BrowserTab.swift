@@ -1088,9 +1088,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// `100vh` page taller than the screen.
     var effectiveZoom: Double { zoom ?? siteSettings(displayedPage ?? url).zoom ?? defaultZoom }
 
+    private var hasPageZoom = false
+
     private func applyZoom() {
         reader.refreshReaderAppearance()
-        Task { _ = await run(PageScripts.app.call("PageZoom", "\(effectiveZoom)")) }
+        guard hasRenderedDocument, let view = loadedWebView, PageScripts.loaded else { return }
+        let scale = effectiveZoom
+        guard scale != 1 || hasPageZoom else { return }
+        hasPageZoom = scale != 1
+        // Queue the change on this document, in order, even if the user immediately resets it.
+        view.evaluateJavaScript(PageScripts.app.call("PageZoom", "\(scale)"), in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
@@ -1606,7 +1613,7 @@ extension BrowserTab: WKNavigationDelegate {
         displayedScheme = webView.url?.scheme?.lowercased()
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
-        darkPages?.committed()
+        darkPages?.committed(item: item)
         lastDarkPreference = wantsDarkPage(url, in: webView)
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
@@ -1681,6 +1688,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// when the process ends behind an error and no new navigation will commit.
     private func replaceDocument() {
         documents += 1
+        hasPageZoom = false
         reader.pageReplaced()
         translator.pageReplaced()
     }
@@ -2038,6 +2046,8 @@ extension BrowserTab: WKNavigationDelegate {
             dialogs.mainFrameDestination = url
             allowedNavigation = true
             traceNavigation("policy allowed", in: webView)
+        } else if let frame = navigationAction.targetFrame, webView === loadedWebView {
+            darkPages?.rememberFrame(frame)
         }
         if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
             // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.

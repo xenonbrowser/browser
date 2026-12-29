@@ -1,4 +1,4 @@
-(loadEngine, channel) => (apply => {
+(loadEngine, channel, isDark) => (apply => {
   const appearance = matchMedia('(prefers-color-scheme: dark)');
   function authorDark() {
     // Ask WebKit for the cascaded root value, including cross-origin styles. Dark Reader
@@ -19,11 +19,7 @@
     } finally {
       for (const sheet of injected) sheet.disabled = false;
     }
-    if (scheme === 'normal') {
-      scheme = document.querySelector('meta[name="color-scheme" i]')?.content ?? '';
-    }
-    const tokens = scheme.toLowerCase().split(/\s+/);
-    return tokens.includes('dark') && (!tokens.includes('light') || appearance.matches);
+    return isDark(scheme);
   }
 
   // The choice belongs to the tab. Only the need to recolor belongs to this document.

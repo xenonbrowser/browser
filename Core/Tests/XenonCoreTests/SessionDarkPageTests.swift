@@ -171,6 +171,56 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertFalse(bridge.enabled)
     }
 
+    func testOffOnlySamplesMainFrameEdgesOncePerPaint() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let bridge = DarkPages(configuration: configuration, network: .ephemeral)
+        await bridge.prepare()
+        let controller = configuration.userContentController
+        controller.addUserScript(WKUserScript(source: """
+            const observe = MutationObserver.prototype.observe;
+            window.broad = 0;
+            MutationObserver.prototype.observe = function(node, options) {
+              if (options.subtree && (node === document || node === document.body)) broad++;
+              return observe.call(this, node, options);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        bridge.install(on: controller, enabled: false)
+        XCTAssertTrue(controller.userScripts.allSatisfy(\.isForMainFrameOnly), "Off installed scripts in subframes")
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let sampled = expectation(description: "Initial edge colours")
+        bridge.onEdges = { _, _ in sampled.fulfill(); bridge.onEdges = nil }
+        view.loadHTMLString("<body><main>Article</main></body>", baseURL: nil)
+        await fulfillment(of: [sampled], timeout: 5)
+        let samples = try await view.callAsyncJavaScript("""
+            const frame = requestAnimationFrame, hit = document.elementsFromPoint.bind(document);
+            const pending = [];
+            let reads = 0;
+            try {
+              window.requestAnimationFrame = callback => pending.push(callback);
+              document.elementsFromPoint = (x, y) => { if (y === 1) reads++; return hit(x, y); };
+              for (const node of [document.body, document.documentElement, document.head]) {
+                if (node === document.head) node.append(document.createElement('style'));
+                else node.classList.add('change');
+                await Promise.resolve();
+              }
+              const before = reads;
+              pending.splice(0).forEach(callback => callback(0));
+              const after = reads;
+              dispatchEvent(new PageTransitionEvent('pagehide'));
+              document.body.className = '';
+              await Promise.resolve();
+              return [Number(typeof __xenonSetDark === 'function'), broad, before, after, pending.length];
+            } finally {
+              window.requestAnimationFrame = frame;
+              document.elementsFromPoint = hit;
+            }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(samples as? [Int], [0, 0, 0, 1, 0], "Theme, broad observers, reads before/after paint, work after hide")
+    }
+
     func testToggleReachesAFrameStillLoadingAnImage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -314,10 +364,11 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let bridge = DarkPages(configuration: configuration, network: .ephemeral)
         await bridge.prepare()
         let controller = configuration.userContentController
-        bridge.install(on: controller, enabled: false)
+        bridge.install(on: controller, enabled: true)
         // Run the installed scripts explicitly so WebKit can't pick the order for us.
-        let observer = try XCTUnwrap(controller.userScripts.first).source
-        let client = try XCTUnwrap(controller.userScripts.last).source
+        let frameScripts = controller.userScripts.filter { !$0.isForMainFrameOnly }
+        let observer = try XCTUnwrap(frameScripts.first { $0.source.contains("CSSStyleRule.prototype") }).source
+        let client = try XCTUnwrap(frameScripts.first { $0.source.contains("DarkReader") }).source
         controller.removeAllUserScripts()
         var channels = Set<String>()
         for clientFirst in [true, false] {
@@ -478,6 +529,36 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let current = try await view.evaluateJavaScript(color)
         XCTAssertEqual(current as? String, "rgb(255, 255, 255)")
         XCTAssertFalse(tab.isDarkPage)
+    }
+
+    func testBackThemesFramesCachedWithDarkPagesOff() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            let frame = path == "/first" ? "<iframe src='/child'></iframe>" : ""
+            return ("text/html", Data("<body style='background:white'>Article\(frame)</body>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let first = try local.url("/first"), second = try local.url("/second")
+        await completedNavigation(of: tab) { tab.load(first) }
+        _ = try await view.evaluateJavaScript("frames[0].cached = true")
+        await completedNavigation(of: tab) { tab.load(second) }
+        tab.toggleDarkPage()
+        await completedNavigation(of: tab) { tab.goBack() }
+        let colours = try await underHostCeiling("Cached main frame did not darken") {
+            try await view.callAsyncJavaScript("""
+                const background = w => w.getComputedStyle(w.document.body).backgroundColor;
+                while (background(window) === 'rgb(255, 255, 255)') await new Promise(requestAnimationFrame);
+                return [background(window), frames[0].cached ? background(frames[0]) : 'reloaded'];
+                """, contentWorld: .page) as? [String] ?? []
+        }
+        XCTAssertEqual(colours, ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
     }
 
     func testLightNavigationOnlyCapturesThePageForReload() async throws {

@@ -87,6 +87,54 @@ final class SessionViewportTests: BrowserSessionTestCase {
         XCTAssertTrue(matches(opening, visible), "First overview frame \(opening) should match the visible page \(visible)")
     }
 
+    func testDefaultZoomLeavesTheViewportAloneUntilZoomedAndRestoresItOnReset() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let page = try article()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let address = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(address) }) else { return }
+        // Count entry into PageZoom, including an evaluation that leaves the viewport unchanged.
+        view.configuration.userContentController.addUserScript(WKUserScript(source: """
+            let state;
+            window.zoomReads = 0;
+            Object.defineProperty(window, 'xenonZoom', {
+              configurable: true, get() { zoomReads++; return state; }, set(value) { state = value; }
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        guard await completedNavigation(of: tab, action: { tab.reload() }) else { return }
+        let reads = try await view.evaluateJavaScript("zoomReads", contentWorld: .defaultClient)
+        XCTAssertEqual(reads as? Int, 0, "An untouched document ran PageZoom at 100%")
+        let viewport = "document.querySelector('meta[name=viewport]')"
+        tab.zoom = 1.25
+        let scaled = try await underHostCeiling("WebKit did not scale the viewport") {
+            try await view.callAsyncJavaScript("""
+                const meta = \(viewport);
+                while (!meta.content.includes('1.25')) await new Promise(requestAnimationFrame);
+                const evaluations = zoomReads;
+                window.zoomObserver = xenonZoom.observer;
+                return evaluations;
+                """, contentWorld: .defaultClient) as? Int ?? 0
+        }
+        XCTAssertGreaterThan(scaled ?? 0, 0)
+        tab.zoom = 1
+        let restored = try await underHostCeiling("WebKit did not restore the viewport") {
+            try await view.callAsyncJavaScript("""
+                const meta = \(viewport);
+                while (meta.content.includes('1.25')) await new Promise(requestAnimationFrame);
+                const original = meta.content;
+                meta.content = 'width=800';
+                return [original, String(zoomObserver.takeRecords().length)];
+                """, contentWorld: .defaultClient) as? [String] ?? []
+        }
+        XCTAssertEqual(restored, ["width=device-width,initial-scale=1", "0"])
+    }
+
     func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() async throws {
         let page = try article()
         try await withBrowserWindow(privateTab: true) { browser, window in

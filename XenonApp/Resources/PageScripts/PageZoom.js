@@ -1,5 +1,6 @@
 // Rewrites `<meta name=viewport>` for the zoom and keeps it rewritten as the page loads or changes it.
 zoom => {
+  if (zoom === 1) return globalThis.xenonZoom?.reset();
   const state = globalThis.xenonZoom ??= { pages: new Map() };
   state.zoom = zoom;
   const scaled = content => {
@@ -22,14 +23,15 @@ zoom => {
   const apply = () => {
     const metas = [...document.querySelectorAll('meta[name=viewport]')];
     // ponytail: a page with no viewport of its own is zoomed once it has loaded, so it lays out twice.
-    if (!metas.length && state.zoom !== 1 && document.head && document.readyState !== 'loading') {
-      metas.push(document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' })));
+    if (!metas.length && document.head && document.readyState !== 'loading') {
+      state.created = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport' }));
+      metas.push(state.created);
     }
     for (const meta of metas) {
       const page = state.pages.get(meta);
       // Anything but what was written here last is the page's own.
-      const own = page && meta.content === page.written ? page.own : meta.content;
-      const written = state.zoom === 1 ? own : scaled(own);
+      const own = page && meta.content === page.written ? page.own : meta.getAttribute('content');
+      const written = scaled(own ?? '');
       state.pages.set(meta, { own, written });
       if (meta.content !== written) meta.content = written;
     }
@@ -41,8 +43,24 @@ zoom => {
     state.observer.disconnect();
     state.observer.observe(node, { subtree: true, childList: true, attributeFilter: ['content'] });
   };
+  const ready = () => { apply(); watch(document.head ?? document); };
+  // Cached documents can return at a different site or tab zoom. Leave the original
+  // viewport in the cache so a return at 100% needs no script either.
+  state.reset = () => {
+    state.observer.disconnect();
+    removeEventListener('DOMContentLoaded', ready);
+    removeEventListener('pagehide', state.reset);
+    for (const [meta, {own, written}] of state.pages) {
+      if (meta.content !== written) continue;
+      if (own !== null) meta.content = own;
+      else if (meta === state.created) meta.remove();
+      else meta.removeAttribute('content');
+    }
+    delete globalThis.xenonZoom;
+  };
+  addEventListener('pagehide', state.reset, {once: true});
   // The head is all that is watched once the page has one for good.
   if (document.readyState !== 'loading') return watch(document.head ?? document);
   watch(document);
-  addEventListener('DOMContentLoaded', () => { apply(); watch(document.head ?? document); }, { once: true });
+  addEventListener('DOMContentLoaded', ready, { once: true });
 }
