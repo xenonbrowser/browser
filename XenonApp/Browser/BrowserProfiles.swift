@@ -74,6 +74,7 @@ final class BrowserProfiles: ObservableObject {
     @Published private var unlocked: Set<String> = []
     @Published private var catalog: Catalog {
         didSet {
+            sortedChoices = nil
             guard routingTask == nil else { return }
             var routing = catalog
             routing.identities = catalog.identities?.map { item in
@@ -210,7 +211,13 @@ final class BrowserProfiles: ObservableObject {
 
     func identity(_ id: UUID?) -> Identity { catalog.identity(id) }
     var hasAlternatives: Bool { !catalog.ids.isEmpty }
-    var choices: [Identity] { catalog.choices }
+    private var sortedChoices: [Identity]?
+    var choices: [Identity] {
+        if let sortedChoices { return sortedChoices }
+        let result = catalog.choices
+        sortedChoices = result
+        return result
+    }
 
     func available(_ name: String, excluding current: Identity? = nil) -> Bool {
         catalog.available(name, excluding: current)

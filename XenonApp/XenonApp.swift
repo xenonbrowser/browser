@@ -38,7 +38,7 @@ struct XenonApp: App {
             .task(id: phase) {
                 if phase == .active, !Self.testing {
                     PrivateLock.refreshMethod()
-                    await SupportStore.shared.refresh()
+                    await SupportStore.shared.refresh(activation: true)
                 }
             }
         }
@@ -50,7 +50,7 @@ struct XenonApp: App {
         }
         // A follow, Forget or feed read changes what the relay should wake this device for. The first load is the
         // activation's own.
-        .onChange(of: FeedbackConfiguration.shared.reports?.buckets()) { known, _ in
+        .onChange(of: FeedbackConfiguration.shared.reports?.pushBuckets) { known, _ in
             guard !Self.testing, known != nil else { return }
             Task { await FeedbackConfiguration.shared.syncPush() }
         }

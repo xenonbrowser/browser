@@ -531,8 +531,9 @@ struct BrowserRootView: View {
             .environment(\.openReportedFix, openReportedFix)
             .environment(\.openDownload) { openedDownload = $0 }
             .opensDownload($openedDownload, covers: $showsDownload)
-            .onChange(of: browser.tabManager.tabs.map(\.id)) { _, ids in
-                if let sheet, sheet.destination != .tabs, let tab = sheet.tab, !ids.contains(tab.id) { self.sheet = nil }
+            .onChange(of: browser.tabManager.tabs) { _, tabs in
+                if let sheet, sheet.destination != .tabs, let tab = sheet.tab,
+                   !tabs.contains(where: { $0.id == tab.id }) { self.sheet = nil }
             }
             .transaction { if settledMetrics != metrics { $0.disablesAnimations = true } }
             .task(id: metrics) {

@@ -3,16 +3,21 @@ import Foundation
 /// Only listed suffixes count here. The PSL's implicit "*" for unknown endings
 /// would make file names look like addresses again.
 public final class PublicSuffixList: Sendable {
-    private let rules: Set<String>
+    private let exact, exceptions, wildcards: Set<Substring>
 
     /// Split natively. NSString line enumeration on the loading task crashed a hosted launch in Foundation.
     init(_ text: String) {
-        var rules = Set<String>()
+        var exact = Set<Substring>(), exceptions = Set<Substring>(), wildcards = Set<Substring>()
         for line in text.split(whereSeparator: \.isNewline) {
             guard !line.hasPrefix("//"), let rule = line.split(whereSeparator: \.isWhitespace).first else { continue }
-            rules.insert(rule.lowercased())
+            let name = rule.lowercased()[...]
+            if name.hasPrefix("!") { exceptions.insert(name.dropFirst()) }
+            else if name.hasPrefix("*.") { wildcards.insert(name.dropFirst(2)) }
+            else { exact.insert(name) }
         }
-        self.rules = rules
+        self.exact = exact
+        self.exceptions = exceptions
+        self.wildcards = wildcards
     }
 
     /// URLComponents.host supplies Unicode labels, like the list itself.
@@ -21,10 +26,10 @@ public final class PublicSuffixList: Sendable {
         guard host.count <= DomainName.maxLength else { return nil }
         let candidates = DomainName.suffixes(of: host)
         for (candidate, parent) in zip(candidates, candidates.dropFirst()) {
-            if rules.contains("!" + candidate) { return parent }
-            if rules.contains(String(candidate)) || rules.contains("*." + parent) { return candidate }
+            if exceptions.contains(candidate) { return parent }
+            if exact.contains(candidate) || wildcards.contains(parent) { return candidate }
         }
-        return candidates.last.flatMap { rules.contains(String($0)) ? $0 : nil }
+        return candidates.last.flatMap { exact.contains($0) ? $0 : nil }
     }
 
     /// Compare the label immediately above the public suffix as well as the suffix itself.

@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import MediaPlayer
+import UIKit
 import os
 
 /// Speech, the audio session and transport controls have a single owner across all windows.
@@ -284,7 +285,7 @@ extension AVSpeechSynthesisVoice {
     static let readingVoiceKey = "xenon.listen.readingVoice"
     static let systemVoice = "system"
 
-    // The system choice can change outside Xenon. Resolve again before every reading.
+    // Resolve the selected identifier for each reading, including a change in Settings.
     nonisolated static func articleVoice(preference: String = "") async -> AVSpeechSynthesisVoice? {
         let catalog = await readingVoices()
         return catalog.selected(preference)
@@ -300,8 +301,17 @@ extension AVSpeechSynthesisVoice {
         }
     }
 
-    nonisolated static func readingVoices() async -> ReadingVoices {
-        await Task.detached(priority: .userInitiated) {
+    @MainActor private static var catalogTask: Task<ReadingVoices, Never>?
+    @MainActor private static let invalidateCatalog = NotificationCenter.default
+        .publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+        .merge(with: NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification))
+        .receive(on: DispatchQueue.main)
+        .sink { _ in catalogTask = nil }
+
+    @MainActor static func readingVoices() async -> ReadingVoices {
+        _ = invalidateCatalog
+        if let catalogTask { return await catalogTask.value }
+        let task = Task.detached(priority: .userInitiated) {
             let installed = speechVoices().filter {
                 ($0.quality == .premium || $0.quality == .enhanced) &&
                     !$0.voiceTraits.contains(.isPersonalVoice) && !$0.voiceTraits.contains(.isNoveltyVoice)
@@ -311,7 +321,9 @@ extension AVSpeechSynthesisVoice {
                                     preferred: AVSpeechSynthesisVoice(language: nil)?.identifier)
             return ReadingVoices(installed: installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
                                  automatic: installed.first { $0.identifier == id })
-        }.value
+        }
+        catalogTask = task
+        return await task.value
     }
 
     nonisolated static func articleVoiceID(

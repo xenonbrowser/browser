@@ -349,10 +349,16 @@ public enum BookmarkFile {
         return (pages, folders)
     }
 
-    private static let entities = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")]
+    private static let entities: [Unicode.Scalar: String] = ["&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"]
 
     private static func escape(_ text: String) -> String {
-        entities.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        var result = ""
+        result.reserveCapacity(text.utf8.count)
+        for scalar in text.unicodeScalars {
+            if let replacement = entities[scalar] { result += replacement }
+            else { result.unicodeScalars.append(scalar) }
+        }
+        return result
     }
 
     private static func unescape(_ text: String) -> String {
@@ -365,7 +371,7 @@ public enum BookmarkFile {
                 return String(scalar)
             }
             if match.0 == "&apos;" { return "'" }
-            return entities.first { $0.1 == match.0 }?.0 ?? String(match.0)
+            return entities.first { $0.value == match.0 }.map { String($0.key) } ?? String(match.0)
         }
     }
 }

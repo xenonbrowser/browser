@@ -24,7 +24,16 @@ final class BrowserStore {
         let downloads: DownloadStore
         private(set) var privateDownloads: DownloadStore?
         var privateSiteSettings: [String: SiteSettings] = [:]
-        var privateShieldExceptions: [String: Bool] = [:]
+        var privateShieldExceptions: [Substring: Bool] = [:]
+
+        func isShieldException(_ host: String?, isPrivate: Bool) -> Bool {
+            guard !shieldHosts.isEmpty || (isPrivate && !privateShieldExceptions.isEmpty),
+                  let host = DomainName.normalize(host) else { return false }
+            return DomainName.suffixes(of: host).contains { name in
+                if isPrivate, let local = privateShieldExceptions[name] { return local }
+                return shieldHosts.contains(name)
+            }
+        }
 
         func downloads(for tab: BrowserTab) -> DownloadStore {
             guard tab.isPrivate else { return downloads }
@@ -385,7 +394,10 @@ final class BrowserStore {
         var readingList: [Bookmark] { didSet { readingAddresses = nil } }
         @ObservationIgnored var readingAddresses: Set<String>?
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
-        var shieldExceptions: Set<String>
+        var shieldExceptions: Set<String> {
+            didSet { shieldHosts = Set(shieldExceptions.map { $0[...] }) }
+        }
+        private var shieldHosts = Set<Substring>()
         var searchHistory: [PastSearch] = []
         var pastSearches: [String] { searchHistory.map(\.query) }
         var siteSettings: [String: SiteSettings]
@@ -571,7 +583,7 @@ final class BrowserStore {
             siteIcons.websiteDataStore = websiteDataStore
             siteIcons.shieldsEnabled = { [weak self] page in
                 guard let self else { return true }
-                return preferences.privacy.shieldLevel != .off && !PrivacyController.matches(page.host, in: shieldExceptions)
+                return preferences.privacy.shieldLevel != .off && !isShieldException(page.host, isPrivate: false)
             }
             siteIcons.allowsDownload = { [weak self] site in
                 guard let self, !disposed, restoreSettings == nil else { return false }

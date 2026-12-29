@@ -242,10 +242,12 @@ public struct PageError: Sendable, Equatable {
         return components.url ?? publicURL
     }
 
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
     private static func sanitizeMessage(_ message: String) -> String {
         guard !message.isEmpty else { return message }
         // Redact any embedded URL with Kagi tokens or userinfo credentials inside Foundation error strings.
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+        guard let detector = linkDetector else {
             return message
         }
         let ns = message as NSString

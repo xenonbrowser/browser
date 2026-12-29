@@ -32,6 +32,14 @@ public enum DomainName {
     /// Whether a normalized host or one of its parents is in `domains`. It looks up only those names, even in
     /// a large list.
     public static func matches(_ host: String, in domains: Set<String>) -> Bool {
-        !domains.isEmpty && suffixes(of: host).contains { domains.contains(String($0)) }
+        guard !domains.isEmpty else { return false }
+        // String-keyed settings can reuse one mutable lookup instead of materializing every suffix.
+        var name = host
+        while !name.isEmpty {
+            if domains.contains(name) { return true }
+            guard let dot = name.firstIndex(of: ".") else { break }
+            name.removeSubrange(...dot)
+        }
+        return false
     }
 }

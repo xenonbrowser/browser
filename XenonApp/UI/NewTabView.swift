@@ -690,19 +690,21 @@ struct FavoriteIcon: View {
     ]
 
     var body: some View {
-        ObservingIcons(icons: profileIcons ?? .shared, content: tile)
+        tile(profileIcons ?? .shared)
     }
 
-    static func picture(_ data: Data, title: String, size: CGFloat, icons: SiteIcons) -> some View {
-        Color.clear.frame(width: size, height: size)
-            .overlay {
-                if let picture = icons.picture(for: data) {
-                    Image(uiImage: picture).resizable().scaledToFill()
-                } else {
-                    Text(title.prefix(1).uppercased()).font(.headline)
+    static func picture(_ data: Data, id: String, title: String, size: CGFloat, icons: SiteIcons) -> some View {
+        ObservingIcons(icons: icons, key: id) { icons in
+            Color.clear.frame(width: size, height: size)
+                .overlay {
+                    if let picture = icons.picture(id: id, source: data) {
+                        Image(uiImage: picture).resizable().scaledToFill()
+                    } else {
+                        Text(title.prefix(1).uppercased()).font(.headline)
+                            .task(id: data) { await icons.prepare(id: id, source: data) }
+                    }
                 }
-            }
-            .task(id: data) { await icons.prepare([data]) }
+        }
     }
 
     private func tile(_ icons: SiteIcons) -> some View {
@@ -715,7 +717,7 @@ struct FavoriteIcon: View {
                     .frame(width: size, height: size)
                     .background(Self.colours[Self.colours.indices.contains(colour) ? colour : 0].colour.gradient)
             } else if case .picture(let data) = favorite.icon {
-                Self.picture(data, title: favorite.title, size: size, icons: icons)
+                Self.picture(data, id: favorite.id.uuidString, title: favorite.title, size: size, icons: icons)
             } else {
                 // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
                 // and never from a private tab.

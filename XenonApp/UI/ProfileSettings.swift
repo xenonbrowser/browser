@@ -348,10 +348,9 @@ struct ProfileIcon: View {
     var body: some View {
         Group {
             if let data = item.picture {
-                ObservingIcons(icons: icons ?? .shared) { icons in
-                    FavoriteIcon.picture(data, title: item.name, size: size, icons: icons)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+                FavoriteIcon.picture(data, id: "profile:" + item.routingID, title: item.name,
+                                     size: size, icons: icons ?? .shared)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
             } else {
                 Image(systemName: item.symbol)
                     .resizable().scaledToFit()

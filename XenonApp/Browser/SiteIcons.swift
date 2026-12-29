@@ -1,3 +1,4 @@
+import Combine
 import Network
 import SwiftUI
 import WebKit
@@ -32,7 +33,7 @@ struct IconTile: View {
     }
 
     var body: some View {
-        ObservingIcons(icons: profileIcons ?? .shared, content: tile)
+        ObservingIcons(icons: profileIcons ?? .shared, key: site, content: tile)
     }
 
     private func tile(_ icons: SiteIcons) -> some View {
@@ -76,7 +77,15 @@ struct IconTile: View {
 /// Observe the cache chosen by the scene, including in sheets and standalone previews.
 struct ObservingIcons<Content: View>: View {
     @ObservedObject var icons: SiteIcons
+    @ObservedObject private var changes: SiteIcons.Changes
     let content: (SiteIcons) -> Content
+
+    init(icons: SiteIcons, key: String?, content: @escaping (SiteIcons) -> Content) {
+        self.icons = icons
+        changes = icons.changes(for: key)
+        self.content = content
+    }
+
     var body: some View { content(icons) }
 }
 
@@ -88,10 +97,43 @@ struct ObservingIcons<Content: View>: View {
     private var diskReads: [String: Task<UIImage?, Never>] = [:]
     private var downloads: [String: Task<UIImage?, Never>] = [:]
     private let store: SiteIconStore
+    // Only live tiles retain a subscription. Clearing history still invalidates every tile via generation.
+    final class Changes: ObservableObject {
+        let objectWillChange = ObservableObjectPublisher()
+    }
+    private let observers = NSMapTable<NSString, Changes>.strongToWeakObjects()
+
+    func changes(for key: String?) -> Changes {
+        guard let key else { return Changes() }
+        if let changes = observers.object(forKey: key as NSString) { return changes }
+        let changes = Changes()
+        observers.setObject(changes, forKey: key as NSString)
+        return changes
+    }
+
     private let shown = NSCache<NSString, UIImage>()
-    // ponytail: a picture stays for the life of the process, a tile-sized image a favorite. Drop the ones
-    // no favorite shows if favorites come to hold many.
-    private var pictures: [Data: UIImage] = [:]
+    // The same favorite or profile can be edited without changing its ID.
+    private final class Picture {
+        let source: Data
+        let image: UIImage
+
+        init(source: Data, image: UIImage) {
+            self.source = source
+            self.image = image
+        }
+    }
+    private let pictures = NSCache<NSString, Picture>()
+
+    private static func cost(_ image: UIImage) -> Int {
+        if let pixels = image.cgImage { return pixels.bytesPerRow * pixels.height }
+        return Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+    }
+
+    private func show(_ image: UIImage, for site: String) {
+        shown.setObject(image, forKey: site as NSString, cost: Self.cost(image))
+        observers.object(forKey: site as NSString)?.objectWillChange.send()
+    }
+
     /// What an address answers with, `nil` when that is no icon. It throws when the site gave no whole answer.
     private let fetch: ((URL) async throws -> Data?)?
     var websiteDataStore: WKWebsiteDataStore?
@@ -109,6 +151,10 @@ struct ObservingIcons<Content: View>: View {
     init(directory: URL, fetch: ((URL) async throws -> Data?)? = nil) {
         self.store = SiteIconStore(directory: directory)
         self.fetch = fetch
+        shown.countLimit = 256
+        shown.totalCostLimit = 16 * 1024 * 1024
+        pictures.countLimit = 128
+        pictures.totalCostLimit = 8 * 1024 * 1024
     }
 
     func kept(for site: String?) -> UIImage? {
@@ -138,24 +184,24 @@ struct ObservingIcons<Content: View>: View {
             }
             guard generation == started, !Task.isCancelled else { return }
             // A tile already on screen drew its placeholder before this read; it draws again for the icon.
-            if !found.isEmpty { objectWillChange.send() }
-            for (site, icon) in found { shown.setObject(icon, forKey: site as NSString) }
+            for (site, icon) in found { show(icon, for: site) }
         }
     }
 
-    /// A favorite's chosen picture, decoded once for every tile that shows it.
-    func picture(for source: Data) -> UIImage? { pictures[source] }
+    func picture(id: String, source: Data) -> UIImage? {
+        guard let picture = pictures.object(forKey: id as NSString), picture.source == source else { return nil }
+        return picture.image
+    }
 
-    /// Decodes chosen pictures off the main actor, after which `picture(for:)` answers at once.
-    func prepare(_ sources: [Data]) async {
-        let missing = Array(Set(sources.filter { pictures[$0] == nil }))
-        guard !missing.isEmpty else { return }
+    func prepare(id: String, source: Data) async {
+        guard picture(id: id, source: source) == nil else { return }
         let decoded = await Task.detached(priority: .userInitiated) {
-            missing.compactMap { source in UIImage(data: source).map { (source, $0.preparingForDisplay() ?? $0) } }
+            UIImage(data: source).map { $0.preparingForDisplay() ?? $0 }
         }.value
-        guard !decoded.isEmpty else { return }
-        objectWillChange.send()
-        for (source, picture) in decoded { pictures[source] = picture }
+        guard !Task.isCancelled, let decoded else { return }
+        pictures.setObject(Picture(source: source, image: decoded), forKey: id as NSString,
+                           cost: Self.cost(decoded) + source.count)
+        observers.object(forKey: id as NSString)?.objectWillChange.send()
     }
 
     private func onDisk<T: Sendable>(qos: DispatchQoS = .unspecified,
@@ -177,7 +223,7 @@ struct ObservingIcons<Content: View>: View {
             defer { if generation == started { diskReads[site] = nil } }
             guard let image = await onDisk({ $0.data(for: site).flatMap(Self.thumbnail) }),
                   generation == started else { return nil }
-            shown.setObject(image, forKey: site as NSString)
+            show(image, for: site)
             return image
         }
         diskReads[site] = task
@@ -213,8 +259,7 @@ struct ObservingIcons<Content: View>: View {
                 return nil
             }
             // A tile that only looks on the device, as in the tab overview, may have found nothing before this.
-            objectWillChange.send()
-            shown.setObject(image, forKey: site as NSString)
+            show(image, for: site)
             return image
         }
         downloads[site] = task

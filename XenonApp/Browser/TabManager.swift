@@ -243,9 +243,12 @@ final class TabManager {
     }
 
     private func prepareFavoritePictures() async {
-        await profile.siteIcons.prepare(profile.shortcuts.compactMap {
-            if case .picture(let source) = $0.icon { source } else { nil }
-        })
+        for link in profile.shortcuts {
+            guard !Task.isCancelled else { return }
+            if case .picture(let source) = link.icon {
+                await profile.siteIcons.prepare(id: link.id.uuidString, source: source)
+            }
+        }
     }
 
     /// The library opens outside any folder. Stop as soon as the first batch is full,

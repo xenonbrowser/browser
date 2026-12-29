@@ -416,7 +416,7 @@ final class PrivacyController {
     }
 
     private func hasException(_ host: String, isPrivate: Bool) -> Bool {
-        if isPrivate, let override = profile.privateShieldExceptions[host] { return override }
+        if isPrivate, let override = profile.privateShieldExceptions[host[...]] { return override }
         return profile.shieldExceptions.contains(host)
     }
 
@@ -424,7 +424,7 @@ final class PrivacyController {
         guard !browser.retired, browser.holds(tab), let host = DomainName.normalize(tab.url?.host) else { return }
         let wasEnabled = shieldsAreEnabled(for: tab.url, isPrivate: tab.isPrivate)
         if tab.isPrivate {
-            profile.privateShieldExceptions[host] = !hasException(host, isPrivate: true)
+            profile.privateShieldExceptions[host[...]] = !hasException(host, isPrivate: true)
         } else {
             if !profile.shieldExceptions.insert(host).inserted { profile.shieldExceptions.remove(host) }
             browser.persist(Array(profile.shieldExceptions).sorted(), key: Keys.shieldExceptions)
@@ -519,11 +519,7 @@ final class PrivacyController {
     }
 
     func isExcepted(_ host: String, isPrivate: Bool = false) -> Bool {
-        guard isPrivate, !profile.privateShieldExceptions.isEmpty else {
-            return Self.matches(host, in: profile.shieldExceptions)
-        }
-        guard let host = DomainName.normalize(host) else { return false }
-        return DomainName.suffixes(of: host).contains { hasException(String($0), isPrivate: true) }
+        profile.isShieldException(host, isPrivate: isPrivate)
     }
 
     nonisolated static func matches(_ host: String?, in sites: Set<String>) -> Bool {

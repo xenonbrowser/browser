@@ -5,12 +5,12 @@ import Foundation
 /// manual additions (`AdultSiteAdditions.txt`) and IANA-designated adult TLDs, with zero network calls.
 public final class AdultSiteList: Sendable {
     public static let adultTLDs: Set<String> = ["xxx", "porn", "sex", "adult"]
-    private let domains: Set<String>
+    private let domains: Set<Substring>
 
     public var count: Int { domains.count }
 
     public init(upstream: String, additions: String = "") {
-        var parsed = Set<String>()
+        var parsed = Set<Substring>()
         for text in [upstream, additions] {
             for line in text.split(whereSeparator: \.isNewline) {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -18,7 +18,7 @@ public final class AdultSiteList: Sendable {
                       !trimmed.contains(where: \.isWhitespace),
                       let domain = Self.normalize(trimmed),
                       domain.contains(".") else { continue }
-                parsed.insert(domain)
+                parsed.insert(domain[...])
             }
         }
         domains = parsed
@@ -30,13 +30,19 @@ public final class AdultSiteList: Sendable {
 
     public static func hasAdultTLD(_ host: String?) -> Bool {
         guard let normalized = normalize(host) else { return false }
-        let tld = normalized.lastIndex(of: ".").map { String(normalized[normalized.index(after: $0)...]) } ?? normalized
-        return adultTLDs.contains(tld)
+        return adultEnding(normalized)
+    }
+
+    private static let endings = Set(adultTLDs.map { $0[...] })
+
+    private static func adultEnding(_ host: String) -> Bool {
+        let start = host.lastIndex(of: ".").map { host.index(after: $0) } ?? host.startIndex
+        return endings.contains(host[start...])
     }
 
     public func contains(_ host: String?) -> Bool {
         guard let normalized = Self.normalize(host) else { return false }
-        return Self.hasAdultTLD(normalized) || DomainName.matches(normalized, in: domains)
+        return Self.adultEnding(normalized) || DomainName.suffixes(of: normalized).contains(where: domains.contains)
     }
 
     /// All enabled profiles share one read. A window does not own the preference.
