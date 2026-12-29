@@ -25,7 +25,6 @@ struct TabRows: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let tabs: [BrowserTab]
     @Binding var tools: TabTools
-    var supportsSplit = false
     var compact = false
     let close: () -> Void
 
@@ -69,7 +68,7 @@ struct TabRows: View {
                 .listRowInsets(compact ? EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14) : nil)
                 .listRowBackground(theme.panel)
                 .listRowSeparator(.hidden)
-                .modifier(TabActions(tab: tab, sorting: false, supportsSplit: supportsSplit, finish: close))
+                .modifier(TabActions(tab: tab, sorting: false, finish: close))
                 .moveDisabled(!tools.sorting)
                 .deleteDisabled(tools.sorting || tools.selection != nil)
             }

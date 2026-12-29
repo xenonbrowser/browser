@@ -4,17 +4,36 @@ import XCTest
 import XenonCore
 
 final class TabOverviewHostedTests: HostedView {
-    private func tiles(in size: CGSize, fold: CGRect) async throws -> [CGRect] {
+    private func tiledOverview() async throws -> HostedBrowser {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("Tiles", forKey: ToolbarOptions.tabLayoutKey)
         }
         let tabs = host.browser.tabManager
         for index in 1...11 { tabs.newTab(select: false).title = "Tile \(index)" }
+        return host
+    }
+
+    private func tiles(in size: CGSize, fold: CGRect) async throws -> [CGRect] {
+        let host = try await tiledOverview()
         let window = try host.mount(.overview, variant: .init(size: size), division: fold)
         let first = try await settledElement("Start Page", in: window)
         let others = elements(in: window) { $0.accessibilityLabel?.hasPrefix("Tile ") == true && $0.accessibilityTraits.contains(.button) }
         return ([first] + others).map { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
             .filter { !$0.isEmpty && window.bounds.contains($0) }
+    }
+
+    func testResizingTilesReflowsWithoutRebuildingAnUnchangedCard() async throws {
+        let host = try await tiledOverview()
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.overview, variant: .init(size: HostedSize.duoOuter))
+        let before = try await settledElement("Start Page", in: window).accessibilityFrame
+        let count = tab.cardEvaluations
+        XCTAssertGreaterThan(count, 0)
+        window.frame.size = HostedSize.duoInnerLandscape
+        try await settledElement("Start Page", in: window) { $0.accessibilityFrame.width != before.width }
+        XCTAssertEqual(tab.cardEvaluations, count)
+        tab.title = "Updated title"
+        try await awaitElement("Updated title", in: window)
     }
 
     func testBookTilesLeaveTheFoldBetweenEqualColumns() async throws {
@@ -122,7 +141,7 @@ final class TabOverviewHostedTests: HostedView {
         let tabs = host.browser.tabManager
         let window = try host.mount(.browser)
         try await awaitElement("Tabs", in: window)
-        tabs.close(try XCTUnwrap(tabs.selectedTab))
+        tabs.close(try XCTUnwrap(host.browser.tabManager.selectedTab))
         try await awaitElement("No Tabs", in: window)
         try await press("Tab options", in: window)
         try await press("Settings", in: window)

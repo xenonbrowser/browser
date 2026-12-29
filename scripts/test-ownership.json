@@ -1185,6 +1185,7 @@
       "XenonTests/BrowserSessionTests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/TabOverviewHostedTests/testResizingTilesReflowsWithoutRebuildingAnUnchangedCard",
       "XenonTests/TabOverviewHostedTests/testBookTilesLeaveTheFoldBetweenEqualColumns",
       "XenonTests/TabOverviewHostedTests/testLaptopTilesLeaveTheFoldBetweenRows",
       "XenonTests/TabOverviewHostedTests/testClosingTheLastTabLeavesNoTabsUntilOneIsOpened",

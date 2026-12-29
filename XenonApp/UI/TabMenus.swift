@@ -324,8 +324,9 @@ struct TabOptions: View {
     }
 }
 
-private extension EnvironmentValues {
-    @Entry var tabMoves: [UUID: (earlier: UUID?, later: UUID?)] = [:]
+extension EnvironmentValues {
+    @Entry var tabSupportsSplit = false
+    @Entry fileprivate var tabMoves: [UUID: (earlier: UUID?, later: UUID?)] = [:]
 }
 
 struct TabDialogs: ViewModifier {
@@ -390,7 +391,7 @@ struct TabActions: ViewModifier {
     @Environment(BrowserStore.self) private var browser
     let tab: BrowserTab
     let sorting: Bool
-    var supportsSplit = false
+    @Environment(\.tabSupportsSplit) private var supportsSplit
     let finish: () -> Void
 
     func body(content: Content) -> some View {
