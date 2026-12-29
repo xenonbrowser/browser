@@ -247,6 +247,66 @@ extension BrowserSessionTests {
         XCTAssertEqual(restored.tabManager.tabs.map(\.url), [page, nil])
     }
 
+    func testLibraryMigrationRetainsLegacyBytesUntilFilesAreVerified() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let directory = fixture.directory.appending(path: "Library")
+        let page = Bookmark(title: "Saved", url: try XCTUnwrap(URL(string: "https://saved.example/")))
+        let visit = HistoryEntry(title: page.title, url: page.url)
+        let favorite = QuickLink(title: page.title, address: page.url.absoluteString)
+        let keys = BrowserStore.Keys.self
+        try fixture.write([page], key: keys.bookmarks)
+        try fixture.write([page], key: keys.readingList)
+        try fixture.write([visit], key: keys.history)
+        try fixture.write([favorite], key: keys.shortcuts)
+        let originals = try Dictionary(uniqueKeysWithValues: [keys.bookmarks, keys.readingList, keys.history, keys.shortcuts].map {
+            ($0, try XCTUnwrap(fixture.defaults.data(forKey: $0)))
+        })
+
+        // A regular file where the directory belongs makes creation fail even on a privileged host.
+        try Data().write(to: directory)
+        let blocked = await fixture.browser()
+        await blocked.profile.snapshots.finish()
+        XCTAssertEqual(blocked.profile.bookmarks, [page])
+        for (key, bytes) in originals { XCTAssertEqual(fixture.defaults.data(forKey: key), bytes) }
+        try FileManager.default.removeItem(at: directory)
+        let upgraded = await fixture.browser()
+        await upgraded.profile.snapshots.finish()
+        for (key, bytes) in originals {
+            XCTAssertNil(fixture.defaults.object(forKey: key), "Legacy collection still in preferences: \(key)")
+            XCTAssertEqual(try Data(contentsOf: directory.appending(path: key + ".json")), bytes)
+        }
+        let restored = await fixture.browser()
+        XCTAssertEqual(restored.profile.bookmarks, [page])
+        XCTAssertEqual(restored.profile.readingList, [page])
+        XCTAssertEqual(restored.profile.history, [visit])
+        XCTAssertEqual(restored.profile.shortcuts, [favorite])
+    }
+
+    func testRevisitingTheOldestPageAtCapacityKeepsItsIdentityAndEvictsOnlyTheNextOldest() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let base = try XCTUnwrap(URL(string: "https://history.example/"))
+        let visits = (0..<1_000).map { HistoryEntry(title: "Saved", url: base.appending(path: String($0))) }
+        let key = BrowserStore.Keys.history
+        try fixture.write(visits, key: key)
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let target = try XCTUnwrap(URL(string: "https://history.example/999#section"))
+        let before = fixture.defaults.writeCount(key)
+        browser.library.recordNavigation(tab: tab, url: target, title: "Revisited", countsAsVisit: true)
+        browser.library.recordNavigation(tab: tab, url: base, title: "New", countsAsVisit: true)
+        await browser.tabManager.noteLeaving().value
+        XCTAssertEqual(fixture.defaults.writeCount(key), before, "Visits should not write preferences")
+        let restored = await fixture.browser()
+        let history = restored.profile.history
+        XCTAssertEqual(history.count, 1_000)
+        XCTAssertEqual(history.first?.url, base)
+        XCTAssertEqual(history.dropFirst().first?.id, visits[999].id)
+        XCTAssertEqual(history.dropFirst().first?.visitCount, 2)
+        XCTAssertEqual(history.last?.id, visits[997].id)
+    }
+
     func testLaunchDoesNotReadTheLibraryOnMain() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -391,7 +451,8 @@ extension BrowserSessionTests {
         await saving.value
         let pages = try fixture.read([Bookmark].self, key: "browser.bookmarks.v1")
         XCTAssertEqual(pages.map(\.url), [second, first])
-        XCTAssertTrue(try fixture.read([HistoryEntry].self, key: "browser.history.v1").isEmpty)
+        XCTAssertNil(fixture.defaults.data(forKey: BrowserStore.Keys.history))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: browser.profile.snapshots.libraryFile(BrowserStore.Keys.history).path))
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url), [second])
     }
 
@@ -1570,12 +1631,13 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.profile.folders.isEmpty)
     }
 
-    func testSessionSaveEndsOnceWhenExpirationOverlapsCompletion() {
+    func testSessionSaveEndsOnceWhenExpirationOverlapsCompletion() async {
         let task = UIBackgroundTaskIdentifier(rawValue: 42)
         let ended = OSAllocatedUnfairLock(initialState: [UIBackgroundTaskIdentifier]())
         let expiration = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
         defer { expiration.withLock { $0 = nil } }
-        let finish = TabManager.beginSessionSave { expire in
+        let finish = await TabManager.beginSessionSave { expire in
+            XCTAssertFalse(Thread.isMainThread, "Registering background work must not block the scene callback")
             expiration.withLock { $0 = expire }
             return task
         } end: { id in

@@ -425,8 +425,7 @@ final class BrowserProfiles: ObservableObject {
             filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
                                      store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
-            readingDirectory: root.appending(path: "Reading"),
-            totalsDirectory: root.appending(path: "Totals")
+            supportDirectory: root
         )
         #if XENON_FEATURE_SYNC
         profile.reachAccounts(on: original.sync.hosted, by: original.sync.connect)
@@ -570,7 +569,8 @@ final class BrowserProfiles: ObservableObject {
         focusRevision += 1
         _ = await erasing?.value
         let profiles = [original] + Array(loaded.values)
-        var folders = [downloadsFolder, support.appending(path: "Reading"), support.appending(path: "Totals"), pictureDirectory(nil)]
+        var folders = [downloadsFolder, original.snapshots.libraryDirectory, support.appending(path: "Reading"),
+                       support.appending(path: "Totals"), pictureDirectory(nil)]
         for profile in profiles {
             profile.indexing?.cancel()
             profile.painting?.cancel()

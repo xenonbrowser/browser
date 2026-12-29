@@ -243,6 +243,13 @@
     ],
     "launch": "XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain",
     "held": "XenonTests/BrowserSessionTests/testAddressAndSplitRemainUsableWhileTheLibraryIsHeld",
+    "libraryPersistence": [
+      "XenonTests/BrowserSessionTests/testLibraryMigrationRetainsLegacyBytesUntilFilesAreVerified",
+      "XenonTests/BrowserSessionTests/testRevisitingTheOldestPageAtCapacityKeepsItsIdentityAndEvictsOnlyTheNextOldest",
+      "XenonTests/BrowserSessionTests/testDamagedRowsLeaveTheRestOfEachSavedListInOrder",
+      "XenonTests/BrowserSessionTests/testUnrecordedSiteRemovalWaitsForInterruptedCleanup",
+      "XenonTests/BrowserRetentionTests/testHistoryClearCannotBeUndoneByQueuedSavesOrAnOutstandingIcon"
+    ],
     "suggestions": [
       "@held",
       "XenonTests/BrowserSessionTests/testShowFavoritesInPrivateSearchControlsPrivateSuggestions",
@@ -711,12 +718,15 @@
       "XenonTests/BrowserSessionTests/testLaunchBringsInTheKeptIconsOfALibraryListsFirstRows",
       "XenonTests/BrowserSessionTests/testOpeningALibraryListBringsInTheKeptIconsOfItsLaterRows",
       "@lockedCommands",
+      "XenonTests/BrowserSessionTests/testSceneChangeReturnsBeforeSnapshotObserversRun",
+      "XenonTests/BrowserSessionTests/testSessionSaveEndsOnceWhenExpirationOverlapsCompletion",
       "@undoArticle",
       "@shared",
       "@profilePages",
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
     ],
     "Browser/LibraryStore": [
+      "@libraryPersistence",
       "@readingUndo",
       "XenonTests/PageToolsHostedTests/testSecondPaneBookmarkKeepsTheFirstFormAndScroll",
       "@historyActions",
@@ -1345,6 +1355,7 @@
       "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"
     ],
     "LibraryModels": [
+      "@libraryPersistence",
       "@shared"
     ],
     "TabSets": [

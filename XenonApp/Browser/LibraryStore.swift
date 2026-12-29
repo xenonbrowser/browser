@@ -426,12 +426,14 @@ final class LibraryStore {
             let remaining = old.excluding(range)
             offerUndo(for: Keys.history, kind: .visitRemoved, action: "Undo removal") { store in
                 guard store.profile.history.first(where: { $0.id == old.id }) == remaining,
-                      !store.profile.history.contains(where: { $0.id != old.id && historyKey($0.url) == historyKey(old.url) })
+                      !store.profile.history.contains(where: { $0.id != old.id && $0.historyKey == old.historyKey })
                 else { return }
-                store.profile.history.removeAll { $0.id == old.id }
-                store.profile.history.append(old)
-                store.profile.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
-                store.browser.persist(store.profile.history, key: Keys.history)
+                // Rebuild the bounded index only after the restored visit is in recency order.
+                var restored = store.profile.history.filter { $0.id != old.id }
+                restored.append(old)
+                restored.sort { $0.lastVisitedAt > $1.lastVisitedAt }
+                store.profile.history = restored
+                store.browser.persist(store.profile.historyIndex, key: Keys.history)
                 store.browser.haptics.play(.libraryChange)
             }
         }
@@ -474,8 +476,9 @@ final class LibraryStore {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
         profile.forgetTotals()
-        profile.history.removeAll()
-        browser.persist(profile.history, key: Keys.history)
+        profile.history = []
+        profile.pendingLibraryWrites.remove(Keys.history)
+        profile.snapshots.removeLibrary(Keys.history)
         profile.siteIcons.clear()
         browser.tabManager.protectChanges()
         return changed
@@ -507,16 +510,7 @@ final class LibraryStore {
         guard !browser.privacy.isUnrecorded(url) else { return }
         if let host = DomainName.normalize(url.host) { profile.count(.page(host: host)) }
         if tab.isDarkPage { profile.count(.tally(.pagesDarkened)) }
-        let key = historyKey(url)
-        if let index = profile.history.firstIndex(where: { historyKey($0.url) == key }) {
-            profile.history[index].recordVisit(title: title)
-            let entry = profile.history.remove(at: index)
-            profile.history.insert(entry, at: 0)
-        } else {
-            profile.history.insert(HistoryEntry(title: title, url: url), at: 0)
-            if profile.history.count > 1_000 { profile.history.removeLast(profile.history.count - 1_000) }
-        }
-        browser.persist(profile.history, key: Keys.history)
+        profile.recordVisit(HistoryEntry(title: title, url: url))
     }
 }
 
@@ -553,11 +547,17 @@ extension BrowserStore.Profile {
     /// Reads the saved library away from the main actor and merges it with what is already on screen.
     func readLibrary() {
         hydrateLibrary = Task {
-            let (library, reader) = await BrowserStore.SnapshotReader(defaults: defaults).readLists { $0.library() }
+            let files = snapshots
+            let (library, reader) = await BrowserStore.SnapshotReader(defaults: defaults).readLists { $0.library(in: files) }
             await restoreSettings?.value
             guard !disposed else { return }
-            let purging = clearedHistory || !removedDates.isEmpty || !removedHosts.isEmpty || needsAdultPurge
-            reader.reportDamage(excluding: purging ? Keys.history : nil)
+            var purging: Bool { clearedHistory || !removedDates.isEmpty || !removedHosts.isEmpty || needsAdultPurge }
+            var migrations = reader.migrations
+            if clearedHistory { migrations[Keys.history] = nil }
+            if purging { migrations[BrowserStore.SnapshotReader.backupKey(Keys.history)] = nil }
+            await snapshots.migrateLibrary(migrations)
+            guard !disposed else { return }
+            reader.reportDamage(excluding: purging ? Keys.history : nil, snapshots: snapshots)
             await hydrate(library)
         }
     }
@@ -606,15 +606,15 @@ extension BrowserStore.Profile {
                 : history
             if liveHistory.count != history.count { pendingLibraryWrites.insert(Keys.history) }
             if !liveHistory.isEmpty {
-                var byPage = Dictionary(previous.map { (historyKey($0.url), $0) }, uniquingKeysWith: { first, _ in first })
+                var byPage = Dictionary(previous.map { ($0.historyKey, $0) }, uniquingKeysWith: { first, _ in first })
                 let new = liveHistory.map { entry in
-                    guard var existing = byPage.removeValue(forKey: historyKey(entry.url)) else { return entry }
+                    guard var existing = byPage.removeValue(forKey: entry.historyKey) else { return entry }
                     existing.includeVisits(from: entry)
                     return existing
                 }
-                previous = new + previous.filter { byPage[historyKey($0.url)] != nil }
+                previous = new + previous.filter { byPage[$0.historyKey] != nil }
             }
-            history = Array(previous.prefix(1_000))
+            history = previous
         }
         if purgeAdult {
             purgeClosedTabs()
@@ -655,38 +655,59 @@ extension BrowserStore.Profile {
             pendingSettings.insert(key)
             return
         }
-        if hydrateLibrary != nil, [Keys.bookmarks, Keys.folders, Keys.readingList, Keys.shortcuts, Keys.history].contains(key),
+        if hydrateLibrary != nil, key == Keys.folders || Keys.library.contains(key),
            !(key == Keys.history && clearedHistory) {
             pendingLibraryWrites.insert(key)
             return
         }
-        snapshots.save(value, key: key)
+        if key == Keys.history {
+            snapshots.saveLibrary(key: key) { [self] in historyIndex }
+        } else if Keys.library.contains(key) {
+            snapshots.saveLibrary(key: key) { value }
+        } else {
+            snapshots.save(value, key: key)
+        }
         if key == Keys.bookmarks || key == Keys.shortcuts { purgeUnrecordedIcons() }
         if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { refreshSystemLibrary() }
     }
 }
 
 private extension BrowserStore.SnapshotReader {
-    mutating func library() -> BrowserStore.Profile.Library {
-        let shortcuts = defaults.object(forKey: BrowserStore.Keys.shortcuts) == nil
-            ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
-                         icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))]
-            : read([QuickLink].self, key: BrowserStore.Keys.shortcuts) ?? []
-        return .init(bookmarks: read([Bookmark].self, key: BrowserStore.Keys.bookmarks) ?? [],
-                     folders: read([Bookmark.Path].self, key: BrowserStore.Keys.folders) ?? [],
-                     reading: defaults.object(forKey: BrowserStore.Keys.readingList) == nil ? []
-                        : read([Bookmark].self, key: BrowserStore.Keys.readingList),
-                     readingIndexIntact: !hasDamage(for: BrowserStore.Keys.readingList),
-                     history: read([HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
-                     favorites: .init(shortcuts))
+    mutating func library(in snapshots: BrowserSnapshots) -> BrowserStore.Profile.Library {
+        typealias Keys = BrowserStore.Keys
+        for key in Keys.library {
+            let backup = Self.backupKey(key)
+            migrations[backup] = defaults.data(forKey: backup)
+        }
+        let shortcuts = collection([QuickLink].self, key: Keys.shortcuts, in: snapshots, missing: [
+            QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
+                      icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))
+        ])
+        return .init(bookmarks: collection([Bookmark].self, key: Keys.bookmarks, in: snapshots) ?? [],
+                     folders: read([Bookmark.Path].self, key: Keys.folders) ?? [],
+                     reading: collection([Bookmark].self, key: Keys.readingList, in: snapshots),
+                     readingIndexIntact: !hasDamage(for: Keys.readingList),
+                     history: collection([HistoryEntry].self, key: Keys.history, in: snapshots) ?? [],
+                     favorites: .init(shortcuts ?? []))
     }
-}
 
-/// The address a page's visits are counted under: any part of the page is the same page.
-private func historyKey(_ url: URL) -> String {
-    var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-    components?.fragment = nil
-    return components?.string ?? url.absoluteString
+    mutating func collection<Element: Decodable>(_ type: [Element].Type, key: String, in snapshots: BrowserSnapshots,
+                                                 missing: @autoclosure () -> [Element] = []) -> [Element]? {
+        // Keep the exact original bytes, including rows a newer decoder might recover.
+        let data: Data
+        if let legacy = defaults.data(forKey: key) {
+            migrations[key] = legacy
+            data = legacy
+        } else {
+            do { data = try Data(contentsOf: snapshots.libraryFile(key)) }
+            catch CocoaError.fileReadNoSuchFile {
+                // A malformed defaults value is not evidence that all articles were removed.
+                return defaults.object(forKey: key) == nil ? missing() : nil
+            }
+            catch { return nil }
+        }
+        return decode(type, from: data, key: key)
+    }
 }
 
 /// Pages offered as favorites, under the heading they come from.

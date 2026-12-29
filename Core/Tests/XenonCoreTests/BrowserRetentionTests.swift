@@ -308,6 +308,30 @@ final class BrowserRetentionTests: XCTestCase {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testHistoryUndoAtCapacityRestoresTheVisitBeforeEvictingTheOldest() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let base = try XCTUnwrap(URL(string: "https://history.example/"))
+        let time = Date(timeIntervalSince1970: 1_700_000_000)
+        let visits = (0..<1_000).map { index in
+            HistoryEntry(title: "Saved", url: base.appending(path: String(index)),
+                         lastVisitedAt: time.addingTimeInterval(-Double(index)))
+        }
+        try fixture.write(visits, key: BrowserStore.Keys.history)
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        browser.library.clearHistory(in: Date.distantPast..<Date.distantFuture, only: visits[0].id)
+        let undo = try XCTUnwrap(browser.library.notice)
+        browser.library.recordNavigation(tab: tab, url: base, title: "New", countsAsVisit: true)
+        undo.perform(browser.library)
+        await browser.tabManager.noteLeaving().value
+        let history = try fixture.read([HistoryEntry].self, key: BrowserStore.Keys.history)
+        XCTAssertEqual(history.first?.url, base)
+        XCTAssertEqual(history.dropFirst().first, visits[0])
+        XCTAssertEqual(history.last, visits[998])
+        XCTAssertEqual(history.count, 1_000)
+    }
+
     func testHistoryClearRevokesAnotherWindowsPendingRemovalUndo() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

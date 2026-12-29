@@ -162,6 +162,12 @@ const policy = [
   { root: core, in: ["BangTable"], except: ["BangTable.init()"], rules: [
     [/\bentries\b(?!\s*[:[])/, "Look a bang up by its key, never by going through the table."],
   ] },
+  { root: app, in: ["LibraryStore.recordNavigation()", "Profile.recordVisit()"], rules: [
+    [/\b(?:profile\.history|historyIndex\.entries)\b/, "Use the history index during navigation."],
+  ] },
+  { root: core, in: ["HistoryIndex.record()", "HistoryIndex.prepend()", "HistoryIndex.unlink()"], rules: [
+    [/\b(?:for|while|entries|firstIndex|first|values|keys|map|filter|sorted)\b/, "Keep history promotion and eviction constant time."],
+  ] },
   { root: app, rules: [
     [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
       "Run the synchronous default-browser status query directly in a detached task."],
