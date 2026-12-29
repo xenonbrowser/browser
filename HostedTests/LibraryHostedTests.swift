@@ -5,6 +5,67 @@ import XCTest
 import XenonCore
 
 final class LibraryHostedTests: HostedView {
+    func testSavedPageLookupsReadTheLibraryOnceAfterRestoration() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.launch()
+        let saved = try XCTUnwrap(URL(string: "https://article.test/#saved"))
+        let other = try XCTUnwrap(URL(string: "https://article.test/#other"))
+        let page = Bookmark(title: "Article", url: saved)
+        var reads = 0
+        let pages = Array(repeating: page, count: 10_000).lazy.map { page in
+            reads += 1
+            return page
+        }
+        var index: Set<String>?
+        XCTAssertTrue(browser.library.contains(saved, in: pages, index: &index))
+        XCTAssertNil(index, "A lookup during restoration must see early edits without indexing a partial list")
+        await browser.tabManager.finishRestoration()
+        reads = 0
+        XCTAssertFalse(browser.library.contains(other, in: pages, index: &index))
+        XCTAssertTrue(browser.library.contains(saved, in: pages, index: &index))
+        XCTAssertFalse(browser.library.contains(other, in: pages, index: &index))
+        XCTAssertEqual(reads, pages.count, "Repeated lookups must traverse the saved pages only once")
+    }
+
+    func testSavedPageMenusFollowEditsAcrossWindows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.tabManager.finishRestoration()
+        let original = try XCTUnwrap(URL(string: "https://article.test/#original"))
+        let edited = try XCTUnwrap(URL(string: "https://article.test/#edited"))
+        let menu = first.library
+        XCTAssertNil(first.profile.bookmarkAddresses)
+        XCTAssertNil(first.profile.readingAddresses)
+        XCTAssertFalse(menu.isBookmarked(original))
+        XCTAssertFalse(menu.isInReadingList(original))
+
+        XCTAssertNotNil(first.profile.bookmarkAddresses)
+        XCTAssertNotNil(first.profile.readingAddresses)
+        // A second render with warm indexes must still observe the underlying lists.
+        var changed = false
+        let observer = onNextChange(of: menu.isBookmarked(original)) { changed = true }
+        defer { observer.cancel() }
+        _ = try await second.library.importBookmarks([Bookmark(title: "Article", url: original)])
+        XCTAssertTrue(changed)
+        XCTAssertTrue(menu.isBookmarked(original))
+        XCTAssertFalse(menu.isInReadingList(original))
+        second.library.toggleReadingList("Article", original)
+        XCTAssertTrue(menu.isInReadingList(original))
+        var page = try XCTUnwrap(second.profile.bookmarks.first)
+        page.url = edited
+        second.library.keepBookmark(page)
+        XCTAssertFalse(menu.isBookmarked(original))
+        XCTAssertTrue(menu.isBookmarked(edited))
+        XCTAssertTrue(menu.isInReadingList(original))
+        XCTAssertFalse(menu.isInReadingList(edited))
+        try XCTUnwrap(second.library.notice).perform(second.library)
+        XCTAssertTrue(menu.isBookmarked(original))
+        XCTAssertFalse(menu.isBookmarked(edited))
+    }
+
     private func readingList(orphan: UUID? = nil) async throws -> (HostedBrowser, Bookmark, URL) {
         var page = Bookmark(title: "Saved article", url: try XCTUnwrap(URL(string: "https://article.test")))
         let copy = UUID()
@@ -23,9 +84,12 @@ final class LibraryHostedTests: HostedView {
     func testRemovalUndoRestoresReadableOfflineArticle() async throws {
         let (host, page, _) = try await readingList()
         let browser = host.browser
+        XCTAssertTrue(browser.library.isInReadingList(page.url))
         browser.library.removeReading(page)
         XCTAssertTrue(browser.profile.readingList.isEmpty)
+        XCTAssertFalse(browser.library.isInReadingList(page.url))
         try XCTUnwrap(browser.library.notice).perform(browser.library)
+        XCTAssertTrue(browser.library.isInReadingList(page.url))
         let restored = try XCTUnwrap(browser.profile.readingList.first)
         let text = await browser.profile.articles.text(restored, for: browser)
         XCTAssertEqual(text, "Saved text")
