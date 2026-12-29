@@ -23,6 +23,7 @@ struct XenonTheme {
     let tint: Color
     let ink: Color
     var detailInk: Color { ink.opacity(0.72) }
+    let success = XenonTheme.adaptive(XenonTheme.rgb(0x0d5e28), XenonTheme.rgb(0x39e966))
     let paper: Color
     let mist: Color
     let panel: Color

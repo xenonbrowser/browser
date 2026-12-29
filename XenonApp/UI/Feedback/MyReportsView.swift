@@ -182,7 +182,7 @@ struct MyReportsView: View {
         default: status?.description
         }
         return Text(short ?? "Received")
-            .statusBadge(tint: status?.stage == .available ? .green : theme.tint)
+            .statusBadge(tint: status?.stage == .available ? theme.success : theme.tint)
     }
 
     @ViewBuilder private func details(_ item: FollowedReport) -> some View {

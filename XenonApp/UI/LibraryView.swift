@@ -935,12 +935,16 @@ struct LibraryRow: View {
     }
 }
 
+extension Color {
+    var statusBadgeBackground: Color { opacity(0.14) }
+}
+
 extension View {
     func statusBadge(tint: Color) -> some View {
         font(.footnote.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(tint.opacity(0.14), in: Capsule())
+            .background(tint.statusBadgeBackground, in: Capsule())
     }
 
     /// Opens a saved download the same way from the Downloads list and the finished-download notice.

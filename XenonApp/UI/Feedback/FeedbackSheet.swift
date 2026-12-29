@@ -720,7 +720,7 @@ struct FeedbackComposerView: View {
     private func confirmationView(_ confirmation: FeedbackConfirmation) -> some View {
         ContentUnavailableView {
             Label("Feedback Sent", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(theme.success)
         } description: {
             VStack(spacing: 8) {
                 Text("Reference \(confirmation.reference)")

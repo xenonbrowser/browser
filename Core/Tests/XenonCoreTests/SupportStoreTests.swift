@@ -249,6 +249,13 @@ final class SupportStoreTests: XCTestCase {
         checkContrast(\.detailInk) { [$0.paper] }
     }
 
+    func testFeedbackSuccessContrast() {
+        checkContrast(\.success) { [$0.paper] }
+        checkContrast(\.success) { [$0.mist] }
+        checkContrast(\.success) { [$0.paper, $0.panel, $0.success.statusBadgeBackground] }
+        checkContrast(\.success) { [$0.mist, $0.panel, $0.success.statusBadgeBackground] }
+    }
+
     func testIonDriftObstaclesStandOutInEveryTheme() throws {
         var game = IonDriftGame()
         game.start(width: 320)
