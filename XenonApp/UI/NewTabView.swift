@@ -508,7 +508,7 @@ struct NewTabView: View {
                     }
                     .overlay(alignment: .leading) {
                         if !index.isMultiple(of: columns) {
-                            Rectangle().fill(theme.ink.opacity(0.13)).frame(width: 0.5).padding(.vertical, 14)
+                            Rectangle().fill(theme.border(0.13)).frame(width: 0.5).padding(.vertical, 14)
                         }
                     }
             }

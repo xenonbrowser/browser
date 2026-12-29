@@ -157,6 +157,10 @@ final class SupportStoreTests: XCTestCase {
         let picture = try XCTUnwrap(UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }.cgImage)
+        return try pixels(in: picture)
+    }
+
+    private func pixels(in picture: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: picture.width * picture.height * 4)
         let context = try XCTUnwrap(CGContext(data: &bytes, width: picture.width, height: picture.height,
                                               bitsPerComponent: 8, bytesPerRow: picture.width * 4,
@@ -213,19 +217,105 @@ final class SupportStoreTests: XCTestCase {
                              "A certificate warning must stay amber in a private tab")
     }
 
+    private func luminance(_ rgb: SIMD3<Double>) -> Double {
+        [0.2126, 0.7152, 0.0722].enumerated().reduce(0) { sum, channel in
+            let value = rgb[channel.offset]
+            return sum + channel.element * (value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
+        }
+    }
+
+    private var themes: [(String, XenonTheme)] {
+        XenonTheme.Collection.allCases.map { ($0.rawValue, $0.palette) }
+            + [("Private", .privateDefault), ("Private Christmas", .privateChristmas)]
+    }
+
+    private func checkContrast(_ foreground: (XenonTheme) -> Color, over background: (XenonTheme) -> [Color],
+                               file: StaticString = #filePath, line: UInt = #line) {
+        for (name, theme) in themes {
+            for scheme in [ColorScheme.light, .dark] {
+                var environment = EnvironmentValues()
+                environment.colorScheme = scheme
+                func rendered(_ color: Color, over base: SIMD3<Double>) -> SIMD3<Double> {
+                    let c = color.resolve(in: environment)
+                    let rgb = SIMD3(Double(c.red), Double(c.green), Double(c.blue))
+                    return base + (rgb - base) * Double(c.opacity)
+                }
+                let surface = background(theme).reduce(SIMD3<Double>.zero) { rendered($1, over: $0) }
+                let ink = rendered(foreground(theme), over: surface)
+                let a = luminance(ink), b = luminance(surface)
+                XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5,
+                                            "\(name) \(scheme)", file: file, line: line)
+            }
+        }
+    }
+
+    func testProfileDetailContrast() {
+        checkContrast(\.detailInk) { [$0.paper] }
+    }
+
+    func testFeedbackSuccessContrast() {
+        checkContrast(\.success) { [$0.paper] }
+        checkContrast(\.success) { [$0.mist] }
+        checkContrast(\.success) { [$0.paper, $0.panel, $0.success.statusBadgeBackground] }
+        checkContrast(\.success) { [$0.mist, $0.panel, $0.success.statusBadgeBackground] }
+    }
+
+    func testWhiteGlyphBackgrounds() throws {
+        // Sample the rendered stops and both edges of each tile away from the white minus.
+        for (name, theme) in themes {
+            let strip = HStack(spacing: 0) {
+                Rectangle().fill(theme.badgeGradient(isPrivate: false)).frame(width: 31)
+                Rectangle().fill(theme.badgeGradient(isPrivate: true)).frame(width: 31)
+                XenonTheme.glyph("minus", color: theme.primary, styled: true)
+                XenonTheme.glyph("minus", color: theme.secondary, styled: true)
+                XenonTheme.glyph("minus", color: theme.tertiary, styled: true)
+                XenonTheme.glyph("minus", color: .orange, styled: true)
+            }
+            for style in [ColorScheme.light, .dark] {
+                let renderer = ImageRenderer(content: strip.frame(width: 186, height: 31).environment(\.colorScheme, style))
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage)
+                let bytes = try pixels(in: image)
+                for tile in 0..<6 {
+                    for offset in [2, 28] {
+                        let x = tile * 31 + (tile < 2 ? offset : 15)
+                        let start = (offset * image.width + x) * 2 * 4
+                        let color = SIMD3(bytes[start..<start + 3].map(Double.init)) / 255
+                        XCTAssertEqual(bytes[start + 3], 255)
+                        XCTAssertGreaterThanOrEqual(1.05 / (luminance(color) + 0.05), 4.5,
+                                                    "\(name) \(style) tile \(tile) at \(offset)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testDisplayPreferencesFollowBothPalettes() {
+        var values = EnvironmentValues()
+        values.browserTheme = .gold
+        values.privateBrowserTheme = .privateDefault
+        for palette in [\EnvironmentValues.browserTheme, \.privateBrowserTheme] {
+            for reduced in [false, true] {
+                for increased in [false, true] {
+                    values._accessibilityReduceTransparency = reduced
+                    values._colorSchemeContrast = increased ? .increased : .standard
+                    let theme = values[keyPath: palette]
+                    let surface = theme.panel.resolve(in: values)
+                    let detail = theme.detailInk.resolve(in: values)
+                    let line = theme.border(0.12).resolve(in: values)
+                    XCTAssertEqual(surface.opacity == 1, reduced)
+                    XCTAssertEqual(detail.opacity == 1, increased)
+                    XCTAssertEqual(line.opacity >= 0.5, increased)
+                }
+            }
+        }
+    }
+
     func testIonDriftObstaclesStandOutInEveryTheme() throws {
         var game = IonDriftGame()
         game.start(width: 320)
         game.gates = [.init(x: 200, top: 70, gap: 78)]
         game.photons = []
-        func luminance(_ pixel: ArraySlice<UInt8>) -> Double {
-            zip([0.2126, 0.7152, 0.0722], pixel).reduce(0) { sum, channel in
-                let value = Double(channel.1) / 255
-                return sum + channel.0 * (value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
-            }
-        }
-        let themes = XenonTheme.Collection.allCases.map { ($0.rawValue, $0.palette) }
-            + [("Private", .privateDefault), ("Private Christmas", .privateChristmas)]
         for (name, theme) in themes {
             for scheme in [ColorScheme.light, .dark] {
                 let bytes = try pixels(showing: IonDriftStageCanvas(kind: .offline, date: .distantPast, game: game,
@@ -234,7 +324,7 @@ final class SupportStoreTests: XCTestCase {
                     size: CGSize(width: 320, height: 232), style: scheme == .light ? .light : .dark)
                 func shown(x: Int, y: Int) -> Double {
                     let start = (y * 2 * 640 + x * 2) * 4
-                    return luminance(bytes[start..<start + 3])
+                    return luminance(SIMD3(bytes[start..<start + 3].map(Double.init)) / 255)
                 }
                 // The gate's left edge, and the opening below it that the Spark flies through.
                 let edge = shown(x: 200, y: 40), opening = shown(x: 200, y: 110)

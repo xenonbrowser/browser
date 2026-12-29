@@ -407,9 +407,13 @@ private struct NoticePill<Content: View>: View {
         .foregroundStyle(theme.ink)
         .padding(.trailing, 4)
         .frame(minHeight: 44)
-        .background(theme.panel.opacity(0.84), in: shape)
+        .background(theme.panel(opacity: 0.84), in: shape)
         .floatingBrowserControl(in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.75).allowsHitTesting(false))
+        .overlay {
+            if !theme.increasedContrast && !theme.reduceTransparency {
+                shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.75).allowsHitTesting(false)
+            }
+        }
         .shadow(color: theme.secondary.opacity(compact ? 0.08 : 0.18), radius: compact ? 3 : 9, y: compact ? 1 : 4)
         .contentShape(Capsule())
         .geometryGroup()

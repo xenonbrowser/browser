@@ -878,11 +878,11 @@ struct LibraryRow: View {
                                 .kerning(suggestion ? -0.3 : 0)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             if let detail {
-                                Text(detail).font(.subheadline).foregroundStyle(tintForDetail)
+                                Text(detail).font(.subheadline).foregroundStyle(theme.detailInk)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                             }
                             if let status {
-                                Text(status).font(.footnote.weight(.medium)).foregroundStyle(tintForDetail)
+                                Text(status).font(.footnote.weight(.medium)).foregroundStyle(theme.detailInk)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -927,8 +927,6 @@ struct LibraryRow: View {
         .listRowSeparator(tint == nil ? .hidden : .automatic)
     }
 
-    private var tintForDetail: Color { theme.ink.opacity(0.72) }
-
     /// Opening a library never contacts a site. Favorites also keep their custom marks.
     @ViewBuilder private func artwork(_ tint: Color) -> some View {
         let size = suggestion ? 44 : min(iconSize, 64)
@@ -942,12 +940,16 @@ struct LibraryRow: View {
     }
 }
 
+extension Color {
+    var statusBadgeBackground: Color { opacity(0.14) }
+}
+
 extension View {
     func statusBadge(tint: Color) -> some View {
         font(.footnote.weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(tint.opacity(0.14), in: Capsule())
+            .background(tint.statusBadgeBackground, in: Capsule())
     }
 
     /// Opens a saved download the same way from the Downloads list and the finished-download notice.

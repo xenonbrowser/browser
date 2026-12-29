@@ -7,6 +7,23 @@ struct SupportPolicyTests {
 
     private let storage = TestStorage()
 
+    @Test func whiteGlyphContrast() {
+        let palettes = ThemeCollection.allCases.map { ($0.rawValue, $0.accents) }
+            + [("Private", ThemeCollection.privateAccents)]
+        for (name, colors) in palettes {
+            for hex in [colors.0, colors.1, colors.2] {
+                func linear(_ shift: Int) -> Float {
+                    let c = Float((hex >> shift) & 255) / 255
+                    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+                }
+                let fill = ThemeCollection.glyphFill(SIMD3(linear(16), linear(8), linear(0)))
+                let luminance = 0.2126 * fill.x + 0.7152 * fill.y + 0.0722 * fill.z
+                let contrast = 1.05 / (luminance + 0.05)
+                #expect(contrast >= 4.5, "\(name), #\(String(hex, radix: 16))")
+            }
+        }
+    }
+
     @Test func explicitChoiceSurvivesTurningAutomaticHolidaysOffAndBackOn() throws {
         let defaults = storage.defaults
         let christmas = try Date("2026-12-22T12:00:00Z", strategy: .iso8601)

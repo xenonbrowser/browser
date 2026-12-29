@@ -73,7 +73,7 @@ struct AppearanceChoice<Preview: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 17))
         .overlay {
             RoundedRectangle(cornerRadius: 17)
-                .strokeBorder(selected ? theme.tint : theme.ink.opacity(0.09), lineWidth: selected ? 2 : 0.6)
+                .strokeBorder(selected ? theme.tint : theme.border(0.09), lineWidth: selected ? 2 : 0.6)
         }
         .contentShape(Rectangle())
     }

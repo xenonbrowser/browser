@@ -97,11 +97,11 @@ struct SheetSearchField: View {
         let ink = theme.ink
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(ink.opacity(0.72))
+                .foregroundStyle(theme.detailInk)
                 .accessibilityHidden(true)
             // A selection binding also reports every caret move, ahead of the letter that caused it.
             // On a busy main thread that draws the field with older text and drops letters.
-            TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
+            TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(theme.detailInk))
                 .textFieldStyle(.plain)
                 .focused(focus ?? $ownFocus)
                 .task {
@@ -134,9 +134,8 @@ struct SheetSearchField: View {
         .padding(.trailing, query.isEmpty ? 14 : 0)
         .frame(minHeight: 46)
         .foregroundStyle(ink)
-        .background(theme.panel,
-                    in: Capsule())
-        .overlay(Capsule().stroke(ink.opacity(0.12), lineWidth: 0.5))
+        .background(theme.panel, in: Capsule())
+        .overlay(Capsule().stroke(theme.border(0.12), lineWidth: theme.increasedContrast ? 1 : 0.5))
     }
 }
 
@@ -278,10 +277,18 @@ private struct XenonPanel: ViewModifier {
     let material: Material?
 
     func body(content: Content) -> some View {
-        if let material {
-            content.background(material, in: .rect(cornerRadius: radius))
-        } else {
-            content.background(theme.panel, in: .rect(cornerRadius: radius))
+        let shape = RoundedRectangle(cornerRadius: radius)
+        content.background {
+            if let material, !theme.reduceTransparency {
+                shape.fill(material)
+            } else {
+                shape.fill(theme.panel)
+            }
+        }
+        .overlay {
+            if theme.increasedContrast {
+                shape.strokeBorder(theme.border(0.12)).allowsHitTesting(false)
+            }
         }
     }
 }
@@ -370,14 +377,18 @@ private struct BrowserGlass<Outline: Shape>: View {
     var body: some View {
         let festive = theme.collection == .christmas
         let tint = festive ? theme.primary.opacity(0.09) : nil
-        if #available(iOS 26, *) {
+        if theme.reduceTransparency {
+            shape.fill(theme.paper)
+        } else if #available(iOS 26, *) {
             Color.clear.glassEffect(.regular.tint(tint), in: shape)
         } else {
             shape.fill(.regularMaterial)
                 .overlay { if let tint { shape.fill(tint) } }
                 .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
         }
-        if festive {
+        if theme.increasedContrast || theme.reduceTransparency {
+            shape.stroke(theme.border(0.3), lineWidth: 1).allowsHitTesting(false)
+        } else if festive {
             shape.stroke(.white.opacity(0.48), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }

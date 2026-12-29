@@ -466,7 +466,7 @@ struct FeedbackComposerView: View {
                 if draft.hasVisibleAreaImage {
                     Text("This page scrolls inside a panel, so only the visible area was captured.")
                         .font(.footnote)
-                        .foregroundStyle(theme.ink.opacity(0.7))
+                        .foregroundStyle(theme.detailInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let imageError = store.imageError {
@@ -510,7 +510,7 @@ struct FeedbackComposerView: View {
             Spacer()
             Text("Screenshots \(draft.images.count)/\(XenonFeedbackDraft.maxImages)")
                 .font(.footnote.monospacedDigit())
-                .foregroundStyle(theme.ink.opacity(0.7))
+                .foregroundStyle(theme.detailInk)
         }
         .foregroundStyle(theme.tint)
         .animation(motion, value: transfer != nil)
@@ -721,7 +721,7 @@ struct FeedbackComposerView: View {
     private func confirmationView(_ confirmation: FeedbackConfirmation) -> some View {
         ContentUnavailableView {
             Label("Feedback Sent", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(theme.success)
         } description: {
             VStack(spacing: 8) {
                 Text("Reference \(confirmation.reference)")

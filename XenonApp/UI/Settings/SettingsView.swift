@@ -256,7 +256,7 @@ struct SettingsView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
-                            Text(match.page.location).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
+                            Text(match.page.location).font(.subheadline).foregroundStyle(theme.detailInk)
                         }
                     } icon: {
                         icon(match.page)

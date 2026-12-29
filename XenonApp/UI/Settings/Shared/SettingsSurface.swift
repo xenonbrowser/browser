@@ -7,7 +7,7 @@ extension XenonTheme {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium)).imageScale(.medium).foregroundStyle(.white)
                 .frame(width: 31, height: 31)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                .background(GlyphGradient(start: color), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
         } else {
             Image(systemName: symbol)
@@ -42,7 +42,7 @@ private struct SettingsFormStyle: FormStyle {
         List {
             configuration.content
                 .listRowBackground(theme.panel)
-                .listRowSeparatorTint(theme.ink.opacity(0.14))
+                .listRowSeparatorTint(theme.border(0.14))
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(22)

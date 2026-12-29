@@ -519,7 +519,7 @@ struct ProfileMenu: View {
                     if next.id != current.id || profiles.focus != nil {
                         LabeledContent("New Browsing", value: next.name)
                             .font(.subheadline)
-                            .foregroundStyle(theme.secondary)
+                            .foregroundStyle(theme.detailInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(profiles.choices) { item in
@@ -534,6 +534,7 @@ struct ProfileMenu: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(theme.ink)
+            .presentationBackground(theme.paper)
             .browserPalette(theme)
             .onDisappear {
                 let action = pending

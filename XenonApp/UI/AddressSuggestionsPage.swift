@@ -196,8 +196,10 @@ struct AddressSuggestionsPage: View {
                             .animation(motion, value: scrolled)
                     }
                 }
+            } else if theme.reduceTransparency {
+                theme.paper.ignoresSafeArea()
             } else {
-                Rectangle().fill(.regularMaterial).ignoresSafeArea()
+                Rectangle().fill(theme.increasedContrast ? Material.thick : .regular).ignoresSafeArea()
             }
         }
         .task(id: edit) {
