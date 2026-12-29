@@ -969,7 +969,23 @@ final class SessionViewportTests: BrowserSessionTestCase {
         await fulfillment(of: [pinned], timeout: 15)
         let y = try await view.evaluateJavaScript("document.querySelector('nav').getBoundingClientRect().top")
         XCTAssertEqual(y as? Int, 0)
-        for y in stride(from: 200, through: 183, by: -1) { view.scrollView.contentOffset.y = CGFloat(y) }
+        if #available(iOS 26, *) {
+            for y in stride(from: 200, through: 183, by: -1) { view.scrollView.contentOffset.y = CGFloat(y) }
+        } else {
+            // Older WebKit can discard a burst of native offsets in one turn. Drive
+            // the same pull from the page, one point per frame, before moving its frame.
+            let pulled = try await underHostCeiling("The page did not finish the pull") {
+                try await view.callAsyncJavaScript("""
+                    for (let y = 199; y >= 183; y--) {
+                        await new Promise(requestAnimationFrame);
+                        scrollTo(0, y);
+                    }
+                    return scrollY;
+                    """, arguments: [:], contentWorld: .page) as? Int
+            }
+            XCTAssertEqual(pulled ?? nil, 183)
+            try await rendered("WebKit reached the end of the pull") { view.scrollView.contentOffset.y == 183 }
+        }
         XCTAssertEqual(view.frame.minY, 0, accuracy: 1)
         try await exercise(tab, view)
     }

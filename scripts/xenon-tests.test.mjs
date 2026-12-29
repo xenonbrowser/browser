@@ -1224,10 +1224,17 @@ test("compact owners select the rail and keyboard cases without promoting other 
     "XenonUITests/EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage",
     "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
   ];
+  const resize = [
+    "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
+    "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnAddressKeyboard",
+    "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnUnfold",
+    "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnSplitView",
+  ];
   const cover = [
     "XenonUITests/EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked",
     "XenonUITests/EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection",
     ...layout,
+    ...resize,
     "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover",
   ];
   assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover);
@@ -1240,9 +1247,13 @@ test("compact owners select the rail and keyboard cases without promoting other 
     assert.ok(!pad.some(id => id.endsWith("/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays")), owner);
     assert.ok(pad.includes(shortRail) && !handset.includes(shortRail) && handset.includes(phoneKeyboard), owner);
     assert.equal(handset.length, 4, owner);
-    const overview = ["XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"];
-    assert.deepEqual(duo, owner === "UI/TabOverview" ? overview :
-      ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? cover : [], owner);
+    const expected = {
+      "UI/TabOverview": ["XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"],
+      "UI/BrowserChrome": cover,
+      "UI/BrowserRootView": cover,
+      "Browser/BrowserWebView": resize,
+    };
+    assert.deepEqual(duo, expected[owner] ?? [], owner);
   }
 });
 

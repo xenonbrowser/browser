@@ -827,11 +827,18 @@ private struct BrowserPage: View {
                     .browserPageFrame(size, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
                                       showTabs: showTabs)
             } else {
+                let viewport = CGSize(width: size.width, height: size.height + bleed.top + bleed.bottom)
                 BrowserWebView(tab: tab, top: websiteTop, topIsFinal: cameraBelow || (addressOwnsTopRow && tab.controlsAside),
-                               atWindowTop: atWindowTop,
+                               atWindowTop: atWindowTop, paneSize: viewport, addressEdge: addressEdge,
                                keepsBarsBelowTop: tab.siteSettings(tab.url).clearCamera
                                    ?? layouts.clearsCamera(layout).wrappedValue,
                                defaultZoom: layouts.zoom(layout).wrappedValue, folded: layout == .compact, onPinchClosed: showTabs)
+                    // Give WebKit the destination once. The outer pane still moves and clips the
+                    // page as Split View opens or closes, including the area under the controls.
+                    .frame(width: viewport.width, height: viewport.height)
+                    .transaction { $0.animation = nil }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
                     .overlay {
                         if !tab.snapshots.hasDrawn {
                             ZStack {
