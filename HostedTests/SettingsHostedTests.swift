@@ -74,6 +74,22 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testAddingToolbarButtonKeepsNearbyChoicesInView() async throws {
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.settings(.toolbars), variant: .fastPadPortrait)
+        try await press("Toolbar Buttons", in: window)
+        try await settledElement("Show Share", in: window)
+        _ = try await requireElementScrolling("Show Markup", in: window)
+        let neighbor = try await settledElement("Show Export PDF", in: window)
+        XCTAssertTrue(isHittable(neighbor, in: window))
+
+        try await press("Show Markup", in: window)
+        try await awaitNoElement("Show Markup", in: window)
+        try await commitDisplay(of: window)
+        let next = try XCTUnwrap(accessible("Show Export PDF", in: window), "The list jumped away from the next choice")
+        XCTAssertTrue(isHittable(next, in: window))
+    }
+
     func testClassicToolbarDoesNotOfferAnIneffectiveStatusBarSwitch() async throws {
         let host = try await toolbarBrowser { defaults in
             defaults.set(BrowserStyle.classic.rawValue, forKey: BrowserStyle.openKey)
