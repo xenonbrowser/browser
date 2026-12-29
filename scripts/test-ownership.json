@@ -351,7 +351,14 @@
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "duoResize": [
+      "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
+      "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnAddressKeyboard",
+      "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnUnfold",
+      "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnSplitView"
+    ],
     "coverLayout": [
+      "@duoResize",
       "XenonUITests/EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection",
       "XenonUITests/EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked",
       "@browserLayout",
@@ -1598,6 +1605,7 @@
     "UI/TabOverview": "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide",
     "UI/WalkthroughPages": "XenonUITests/SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold",
     "UI/BrowserRootView": "@coverLayout",
+    "Browser/BrowserWebView": "@duoResize",
     "UI/BrowserChrome": "@coverLayout",
     "UI/BrowserControls": "@browserLayout",
     "UI/Feedback/ScreenshotMarkup": "@feedbackImages"

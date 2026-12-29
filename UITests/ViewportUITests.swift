@@ -1,6 +1,98 @@
 import XCTest
 
 final class ViewportUITests: BrowserUITests {
+    func testDuoPageResizesOnceOnHalfTurn() throws {
+        try checkResize("Half turn", landscape: true) { _, _ in
+            try requireDuoCover(orientation: .landscapeRight)
+        }
+    }
+
+    func testDuoPageResizesOnceOnAddressKeyboard() throws {
+        try checkResize("Address keyboard") { _, address in
+            XCTAssertTrue(address.isHittable)
+            address.tap()
+            waitForAddressKeyboard()
+            app.keyboards.firstMatch.waitForRest()
+        }
+    }
+
+    func testDuoPageResizesOnceOnUnfold() throws {
+        try checkResize("Unfold") { page, address in
+            try setDuoPosture(.open)
+            address.waitForFrame { $0.midY < self.windowFrame.midY }
+            page.waitForFrame { $0.width > 700 }
+        }
+    }
+
+    func testDuoPageResizesOnceOnSplitView() throws {
+        try checkResize("Split View", open: true) { page, _ in
+            openPageMenu()
+            chooseMenuItem("Tab Actions", "Open Split View")
+            page.waitForFrame { $0.width <= self.windowFrame.width / 2 + 1 }
+        }
+    }
+
+    private func checkResize(_ name: String, landscape: Bool = false, open: Bool = false,
+                             action: (XCUIElement, XCUIElement) throws -> Void) throws {
+        try XCTSkipUnless(simulatorHinge() != nil, "Requires the Duo displays")
+        if !landscape { XCUIDevice.shared.orientation = .portrait }
+        if open { fold(to: .pi) }
+        configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Top",
+                   "-xenon.address.startPage": "NO", "-xenon.pill.bottom": "NO",
+                   "-xenon.toolbars.clearCamera": "YES", "-xenon.toolbars.clearCamera.open": "YES"])
+        let html = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <body style="margin:0;height:3000px;background:#bde;font:17px system-ui">
+        <main style="padding:600px 20px">Reading here</main>
+        <span id="counts" style="position:fixed;top:100px;left:20px"></span>
+        <script>
+        let events = 0, sizes = 0, previous;
+        function report() {
+          const current = [visualViewport.width, visualViewport.height].join('x');
+          if (previous && current !== previous) sizes++;
+          previous = current;
+          document.querySelector('#counts').textContent = 'Resizes ' + events + ' ' + sizes;
+        }
+        addEventListener('resize', () => { events++; report() });
+        visualViewport.addEventListener('resize', report);
+        onload = () => requestAnimationFrame(() => { scrollTo(0, 400); report() });
+        </script>
+        """
+        let server = try LocalPageFixture(timeout: uiTimeout) { _ in ("text/html", Data(html.utf8)) }
+        origin = server
+        launchOntoRestoredPage(try server.url(), title: "Viewport")
+        if open {
+            app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        } else {
+            try requireDuoCover(orientation: landscape ? .landscapeLeft : .portrait)
+        }
+        let page = app.webViews.firstMatch
+        let line = page.staticTexts["Reading here"]
+        let counter = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Resizes '")).firstMatch
+        let address = app.textFields["Address"].firstMatch
+        XCTAssertTrue(counter.appears() && address.appears())
+        line.waitForFrame { (100...350).contains($0.minY) }
+        func counts() throws -> [Int] {
+            let values = counter.label.split(separator: " ").dropFirst().compactMap { Int($0) }
+            XCTAssertEqual(values.count, 2)
+            return values
+        }
+        address.waitForRest()
+        line.waitForRest()
+        let before = try counts()
+        let y = line.frame.minY
+        let width = page.frame.width
+        try action(page, address)
+        address.waitForRest()
+        line.waitForRest()
+        let changes = zip(try counts(), before).map(-)
+        attachScreenshot(named: name)
+        XCTAssertEqual(line.frame.minY, y, accuracy: 2, name)
+        XCTAssertTrue(changes.allSatisfy { (0...1).contains($0) },
+                      "\(name) window resizes and visual viewport changes: \(changes)")
+        if abs(page.frame.width - width) > 1 { XCTAssertEqual(changes, [1, 1], name) }
+    }
+
     func testFixedBarsFollowTheCameraWhenTurningTheDuoCover() throws {
         // Exercise a cover launch after another display owned the original session, even on a fresh simulator.
         configure(["-xenon.profilePreferences": #"{ original = { "browser.originalScene.v1" = "previous-display"; }; }"#])

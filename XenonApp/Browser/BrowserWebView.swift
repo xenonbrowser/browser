@@ -10,6 +10,8 @@ struct BrowserWebView: UIViewRepresentable {
     var topIsFinal = false
     /// Whether this pane touches the top edge of the window (false for the lower half of a horizontal split).
     let atWindowTop: Bool
+    var paneSize: CGSize = .zero
+    var addressEdge: VerticalEdge = .bottom
     /// Whether the page stays below that band, with its own fixed bars clear of the status icons, or fills
     /// the window and starts inset, so that it scrolls up under them.
     let keepsBarsBelowTop: Bool
@@ -85,10 +87,18 @@ struct BrowserWebView: UIViewRepresentable {
         if scroll.bounces != bounces { scroll.bounces = bounces }
         // iOS fades what scrolls under the status bar. A lower pane has none, so the fade would veil a site's header.
         if #available(iOS 26, *), scroll.topEdgeEffect.isHidden == atWindowTop { scroll.topEdgeEffect.isHidden = !atWindowTop }
-        if host.bottom != tab.pageBottom { host.bottom = tab.pageBottom }
+        // Chrome publishes its bottom on the next update. It can arrive after the top
+        // has already started moving, or be the only edge that needs to move.
+        let shown = tab.controls == .shown
+        let bottomChanged = host.bottom != tab.pageBottom
+        let toolbarChange = host.controlsShown != shown || (bottomChanged && host.bottomControlsShown != shown)
+        if bottomChanged {
+            host.bottom = tab.pageBottom
+            host.bottomControlsShown = shown
+        }
         if host.keepsBarsBelowTop != keepsBarsBelowTop { host.keepsBarsBelowTop = keepsBarsBelowTop }
         if host.pinsItsBottom != tab.pinsItsBottom { host.pinsItsBottom = tab.pinsItsBottom }
-        if host.controlsShown != (tab.controls == .shown) { host.controlsShown = tab.controls == .shown }
+        host.controlsShown = shown
         // Where the web view takes no obscured insets, WebKit hangs a page's bottom bar as far below its place
         // as the page rests inset below the status band. A page with such a bar is held below the band instead.
         let framed = !host.usesObscuredInsets && tab.pinsItsBottom
@@ -112,22 +122,32 @@ struct BrowserWebView: UIViewRepresentable {
         context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
         let insetChanged = scroll.contentInset.top != layout.inset
-        let animated = host.window != nil && context.environment.browserAnimation != nil
+        // A change of layout replaces even an in-flight toolbar slide. Keep its scroll
+        // offset and insets in the same update as the new page size.
+        let pane = PageHost.Pane(size: paneSize, folded: folded, addressEdge: addressEdge,
+                                 editing: tab.editingAddress, topIsFinal: topIsFinal)
+        let samePane = host.pane == pane
+        host.pane = pane
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour, floor: tab.floorColour) }
         // WebKit places a page's pinned bars where the page will come to rest, at once, even inside a UIView
         // animation: a tab bar would drop below the window and ride back up. Wherever WebKit lays the page
         // out against these edges, they move frame by frame instead, and the page with them.
-        let edges = Coordinator.Edges(band: layout.band, inset: layout.inset, bottom: tab.pageBottom.obscured)
+        // WebKit already shortens the visual viewport for the keyboard. Keep the
+        // address reservation behind it so the page never expands between the two.
+        let bottom = tab.editingAddress ? tab.pageBottom.expanded : tab.pageBottom.obscured
+        let edges = Coordinator.Edges(band: layout.band, inset: layout.inset, bottom: bottom)
         let standing = Coordinator.Edges(band: host.band, inset: scroll.contentInset.top, bottom: host.shownBottom)
+        let animated = host.window != nil && context.environment.browserAnimation != nil && samePane
+            && (toolbarChange || context.coordinator.slidingTo == edges)
         if animated, host.usesObscuredInsets || (layout.clipsToBounds && !insetChanged),
            edges != standing || context.coordinator.slidingTo == edges {
             context.coordinator.slideEdges(of: host, from: standing, to: edges, lift: layout.offset - from)
             return
         }
         context.coordinator.stopBandAnimation()
+        host.setBackdrop(tab.bandColour, floor: tab.floorColour)
         host.shownBottom = edges.bottom
         if bandChanged || insetChanged {
             host.band = layout.band
@@ -146,7 +166,7 @@ struct BrowserWebView: UIViewRepresentable {
                 UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
                                animations: settle)
             } else {
-                settle()
+                UIView.performWithoutAnimation(settle)
             }
         }
     }
@@ -192,6 +212,15 @@ struct BrowserWebView: UIViewRepresentable {
         var sliding = false
         var keepsBarsBelowTop = false { didSet { if keepsBarsBelowTop != oldValue { setNeedsLayout() } } }
         var pinsItsBottom = false { didSet { if pinsItsBottom != oldValue { setNeedsLayout() } } }
+        struct Pane: Equatable {
+            let size: CGSize
+            let folded: Bool
+            let addressEdge: VerticalEdge
+            let editing: Bool
+            let topIsFinal: Bool
+        }
+        var pane: Pane?
+        var bottomControlsShown = true
         var controlsShown = true { didSet { if controlsShown != oldValue { setNeedsLayout() } } }
         /// Whether WebKit has yet to seat the page that just took the web view, which it does at the top it is
         /// told of. Until then that top is the whole band, wherever the page before it was scrolled to.
@@ -247,9 +276,18 @@ struct BrowserWebView: UIViewRepresentable {
             revealField(rising: true)
         }
 
+        private func fitsInPane(_ scroll: UIScrollView) -> Bool {
+            scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1
+        }
+
         private func holdBottom() {
-            guard revealsInside, typedBottom == nil, page?.isTyping == true else { return }
-            typedBottom = shownBottom
+            guard typedBottom == nil, let page, page.isTyping else { return }
+            // A one-screen form can measure the keyboard itself from the difference
+            // between its layout and visual viewports. Keep the former stable too.
+            guard revealsInside || fitsInPane(page.scrollView) else { return }
+            // Chrome can publish zero before WebKit reports focus. The expanded
+            // inset keeps the pre-keyboard height unless the toolbars were hidden.
+            typedBottom = controlsShown ? bottom.expanded : shownBottom
             layoutPageIfReady()
         }
 
@@ -326,7 +364,7 @@ struct BrowserWebView: UIViewRepresentable {
             // WebKit slides the page up under a rising keyboard, and the field is already on its way up inside it.
             // A page it zooms into for small text is its to place, and so is one that has come to scroll.
             if revealsInside, keyboard?.hiding == false, page?.isTyping == true,
-               scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1,
+               fitsInPane(scroll),
                scroll.contentOffset.y != -scroll.contentInset.top, scroll.zoomScale == scroll.minimumZoomScale,
                !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
                 UIView.performWithoutAnimation { scroll.contentOffset.y = -scroll.contentInset.top }
