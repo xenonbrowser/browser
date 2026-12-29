@@ -184,8 +184,8 @@ struct PageErrorView: View {
     private var stageSection: some View {
         VStack(spacing: 2) {
             ZStack {
-                TimelineView(Self.stageSchedule(for: drift.game.phase, active: scenePhase == .active,
-                                                covered: isCovered)) { timeline in
+                let stage = TimelineView(Self.stageSchedule(for: drift.game.phase, active: scenePhase == .active,
+                                                            covered: isCovered)) { timeline in
                     IonDriftStageCanvas(
                         kind: error.kind,
                         date: timeline.date,
@@ -211,9 +211,15 @@ struct PageErrorView: View {
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(stageAccessibilityLabel)
-                .accessibilityHint(error.allowsMiniGame ? "Double-tap to play Ion Drift" : "")
-                .accessibilityAddTraits(error.allowsMiniGame ? .isButton : .isImage)
                 .accessibilityIdentifier("PageErrorStage")
+
+                if error.allowsMiniGame {
+                    stage.accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Double-tap to play Ion Drift")
+                        .accessibilityAction { handleStageTap() }
+                } else {
+                    stage.accessibilityAddTraits(.isImage)
+                }
 
                 if drift.game.phase != .idle {
                     VStack {
@@ -274,6 +280,8 @@ struct PageErrorView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("IonDriftCue")
+                    // The stage owns the same play and replay action for VoiceOver.
+                    .accessibilityHidden(true)
                 }
             }
         }
@@ -327,6 +335,7 @@ struct PageErrorView: View {
         .overlay(Capsule().stroke(palette.badgeBorder, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("PageErrorBadge")
+        .accessibilityHidden(true)
     }
 
     private func hostPill(_ host: String) -> some View {

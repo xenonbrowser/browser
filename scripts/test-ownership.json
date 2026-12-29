@@ -1176,6 +1176,7 @@
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
+      "XenonTests/AddressHostedTests/testOfflineStageOffersOneVoiceOverActionAndAnnouncesTheScore",
       "XenonTests/AddressHostedTests/testIdleErrorPageSchedulesNoIonDriftFrames",
       "XenonTests/AddressHostedTests/testSharePresentsTheShareSheetOnAFailedPage",
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",

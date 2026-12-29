@@ -287,6 +287,22 @@ final class AddressHostedTests: HostedView {
         try await dismissShareSheet(in: window)
     }
 
+    func testOfflineStageOffersOneVoiceOverActionAndAnnouncesTheScore() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let error = PageError.classify(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
+                                       localizedDescription: "Offline", destination: URL(string: "https://example.test"))
+        let window = try host.mount(PageErrorView(tab: tab, error: error))
+        let stage = try await settledElement("PageErrorStage", in: window)
+        XCTAssertTrue(stage.accessibilityTraits.contains(.button))
+        XCTAssertEqual(stage.accessibilityLabel, "Ion Drift mini-game")
+        XCTAssertEqual(stage.accessibilityHint, "Double-tap to play Ion Drift")
+        XCTAssertNil(accessible("IonDriftCue", in: window))
+        XCTAssertNil(accessible(error.badge, in: window))
+        XCTAssertTrue(HostedAccessibility.activate(stage))
+        try await awaitElement("IonDriftScore", in: window)
+    }
+
     func testIdleErrorPageSchedulesNoIonDriftFrames() {
         func frames(_ phase: IonDriftGame.Phase, covered: Bool = false) -> [Date] {
             let schedule = PageErrorView.stageSchedule(for: phase, active: true, covered: covered)
