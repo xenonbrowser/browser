@@ -49,6 +49,7 @@ extension ToolbarButton {
 struct ToolbarEditor<Resting: View>: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var order: ToolbarButton.Order
     @State private var editingMore = false
     let pane: CGSize
@@ -94,8 +95,8 @@ struct ToolbarEditor<Resting: View>: View {
                 let tray = frames.tray
                 let row = CGFloat(buttons.firstIndex(of: .handle) ?? 0) + 0.5
                 let anchor = CGPoint(x: pill.midX - tray.minX, y: pill.minY + side * row - scroll - tray.minY)
-                let origin = UnitPoint(x: placement.onRight ? 1 : 0, y: min(1, max(0, anchor.y / tray.height)))
-                BrowserPopover(width: tray.width, anchor: anchor, header: { header }) { palette }
+                let origin = UnitPoint(x: placement.onRight ? 1 : 0, y: min(1, max(0, anchor.y / max(1, tray.height))))
+                BrowserPopover(width: tray.width, anchor: anchor, header: { header(width: tray.width) }) { palette }
                     .frame(height: tray.height)
                     .transition(.scale(scale: 0.84, anchor: origin).combined(with: .opacity))
                     .position(x: tray.midX, y: tray.midY)
@@ -138,24 +139,31 @@ struct ToolbarEditor<Resting: View>: View {
         .animation(editing ? motion : nil, value: order)
     }
 
-    private var header: some View {
-        HStack(spacing: 4) {
-            if let settings {
-                BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
-                               feedback: .actionOwned, action: settings)
+    private func header(width: CGFloat) -> some View {
+        let stacked = width < 240 || dynamicTypeSize.isAccessibilitySize
+        let picker = Picker("Customize Toolbar", selection: $editingMore) {
+            Text("Toolbar").tag(false)
+            Text("More").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 210, minHeight: 44)
+        .disabled(lift != nil)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                if let settings {
+                    BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
+                                   feedback: .actionOwned, action: settings)
+                }
+                Spacer(minLength: 0)
+                if !stacked {
+                    picker
+                    Spacer(minLength: 0)
+                }
+                BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background { Circle().fill(.primary).padding(5) }
             }
-            Spacer(minLength: 0)
-            Picker("Customize Toolbar", selection: $editingMore) {
-                Text("Toolbar").tag(false)
-                Text("More").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 210, minHeight: 44)
-            .disabled(lift != nil)
-            Spacer(minLength: 0)
-            BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
-                .foregroundStyle(Color(uiColor: .systemBackground))
-                .background { Circle().fill(.primary).padding(5) }
+            if stacked { picker }
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, 8)

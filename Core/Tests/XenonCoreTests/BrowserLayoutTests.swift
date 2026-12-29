@@ -550,6 +550,14 @@ struct BrowserLayoutTests {
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))
     }
 
+    @Test func toolbarTrayCollapsesBeforeThePaneHasHeight() {
+        let pane = CGSize(width: 320, height: 0)
+        let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false,
+                                               beside: false, onRight: true, fraction: 1, handle: true) { _, _ in 0 }
+        let tray = BrowserLayout.toolbarEditor(pane: pane, placement: placement, slots: 3).tray
+        #expect(tray.size.height == 0)
+    }
+
     @Test(arguments: [CGSize(width: 320, height: 568), CGSize(width: 844, height: 320),
                       CGSize(width: 466, height: 562), CGSize(width: 951, height: 600)])
     func toolbarEditorKeepsBothSurfacesInsideThePane(pane: CGSize) {

@@ -5,6 +5,19 @@ import XCTest
 import XenonCore
 
 final class EdgeToolbarHostedTests: HostedView {
+    func testEditorSeparatesThePickerFromTheActionsWhenSpaceIsTight() async throws {
+        for variant in [HostedVariant(size: CGSize(width: 320, height: 720)),
+                        HostedVariant(size: HostedSize.padPortrait, style: .dark, textSize: .accessibilityLarge)] {
+            let host = try await toolbarBrowser()
+            let window = try host.mount(.browser, variant: variant)
+            try await edit(window)
+            let done = try await settledElement("Done", in: window).accessibilityFrame
+            let picker = try XCTUnwrap(elements(in: window) { $0 is UISegmentedControl }.first)
+            XCTAssertGreaterThanOrEqual(picker.accessibilityFrame.minY, done.maxY)
+            hostedScene.dismantleWindows()
+        }
+    }
+
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
     private let fullRail = "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"
 
