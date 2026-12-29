@@ -603,6 +603,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         cancelPageWork()
         processRiskGrace?.cancel()
         processRiskGrace = nil
+        // A previous recovery may still be waiting for a resource on this new trip.
+        attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         if currentNavigation != nil, !finished {
             navigationSuspendedInBackground = true
@@ -1694,7 +1696,9 @@ extension BrowserTab: WKNavigationDelegate {
         }
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
-        let wasRendered = hasRenderedDocument
+        let hadPage = hasRenderedDocument || navigationSuspendedInBackground
+        // A first load has yet to record its visit. Restoring a saved page never adds one.
+        let countsAsVisit = !hasRenderedDocument && reconstruction == nil
         let wasForm = loadedFromForm || submittingForm
         let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
@@ -1714,7 +1718,7 @@ extension BrowserTab: WKNavigationDelegate {
             }
         }
         let scheme = destination.scheme?.lowercased() ?? ""
-        if wasRendered,
+        if hadPage,
            mayReload,
            !wasForm,
            pageAccess() != .locked,
@@ -1724,10 +1728,10 @@ extension BrowserTab: WKNavigationDelegate {
             attemptedProcessRecovery = true
             clearBackgroundSuspension()
             if isSceneBackgrounded() || !isDisplayedInWindow() {
-                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: false,
+                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
                                           deferredUntilForeground: true)
             } else {
-                queueLoad(destination, prefersBundled: true, countsAsVisit: false)
+                queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit)
             }
             return
         }

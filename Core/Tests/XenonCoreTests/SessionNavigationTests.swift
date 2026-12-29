@@ -795,7 +795,7 @@ extension BrowserSessionTests {
 
     /// WebKit resets the page and calls its delegate before this request returns.
     /// A kill alone can leave the old page answering after other tests have run.
-    @MainActor private func endProcess(of view: WKWebView) throws {
+    @MainActor func endProcess(of view: WKWebView) throws {
         final class Termination: NSObject, WKNavigationDelegate {
             let tab: BrowserTab
             var terminatedView: WKWebView?

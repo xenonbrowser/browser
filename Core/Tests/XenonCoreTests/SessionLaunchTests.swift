@@ -1082,11 +1082,28 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         // Time the held request from the load, not from WebKit launching the page's process.
         guard await pageProcessAnswers(view) else { return }
-        let navigation = try XCTUnwrap(view.load(URLRequest(url: try local.url("/page"))))
-        tab.webView(view, didStartProvisionalNavigation: navigation)
+        tab.load(try local.url("/page"))
+        let navigation = try XCTUnwrap(tab.currentNavigation)
         await fulfillment(of: [requested], timeout: 15)
         try await exercise(browser, tab, view, navigation, local) { held.signal() }
         await browser.tabManager.noteLeaving().value
+    }
+
+    func testBackgroundProcessLossBeforeFirstCommitResumesOnReturn() async throws {
+        try await withLoadInFlight { browser, tab, view, _, local, release in
+            XCTAssertFalse(tab.hasRenderedDocument)
+            browser.noteBackgrounding()
+            try endProcess(of: view)
+            XCTAssertNil(tab.pageError, "Losing the first document in the background should defer its load")
+            guard tab.pageError == nil else { return }
+            XCTAssertFalse(view.isLoading)
+            XCTAssertEqual(local.count("/page"), 1)
+            release()
+            guard await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+            XCTAssertEqual(view.url, try local.url("/page"))
+            XCTAssertEqual(local.count("/page"), 2)
+            XCTAssertEqual(browser.profile.history.first(where: { $0.url == view.url })?.visitCount, 1)
+        }
     }
 
     func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
@@ -1214,6 +1231,35 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testLaterBackgroundTripRecoversAnUnfinishedReload() async throws {
+        // Let the first page finish, then hold the last byte of the recovery.
+        let release = DispatchGroup()
+        let (browser, tab, local) = try await foldingPage {
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Page was never released") }
+        }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        browser.noteBackgrounding()
+        try endProcess(of: view)
+        do {
+            release.enter()
+            defer { release.leave() }
+            browser.returnToForeground()
+            try await rendered("The recovery committed") { local.count("/page") == 2 && tab.hasRenderedDocument }
+            XCTAssertFalse(tab.finished)
+
+            browser.noteBackgrounding()
+            try endProcess(of: view)
+            XCTAssertNil(tab.pageError, "A later trip to the background should allow another recovery")
+            guard tab.pageError == nil else { return }
+            XCTAssertFalse(view.isLoading)
+            XCTAssertEqual(local.count("/page"), 2)
+        }
+        guard await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+        XCTAssertEqual(local.count("/page"), 3)
+        XCTAssertEqual(browser.profile.history.first(where: { $0.url == view.url })?.visitCount, 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
     func testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit() async throws {
         let (browser, tab, local) = try await foldingPage()
         defer { withExtendedLifetime(local) {} }
@@ -1305,10 +1351,10 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
-    private func foldingPage() async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
+    private func foldingPage(resumeHTML: (@Sendable () -> Void)? = nil) async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
         let fixture = try BrowserFixture()
         addTeardownBlock { fixture.remove() }
-        let local = try LocalPageFixture { path in
+        let local = try LocalPageFixture(resumeHTML: resumeHTML) { path in
             ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8))
         }
         let browser = await fixture.browser()
