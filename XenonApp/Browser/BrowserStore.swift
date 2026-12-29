@@ -307,10 +307,13 @@ final class BrowserStore {
         var bookmarks: [Bookmark] {
             didSet {
                 libraryRevision += 1
+                bookmarkAddresses = nil
                 bookmarkIDs = nil
                 invalidateSuggestions()
             }
         }
+
+        @ObservationIgnored var bookmarkAddresses: Set<String>?
 
         // Built on demand for bookmark editing. Duplicate imported URLs must still block a save
         // when one of the copies is the bookmark being edited.
@@ -345,7 +348,8 @@ final class BrowserStore {
             set { favorites = Favorites(newValue) }
         }
         var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
-        var readingList: [Bookmark]
+        var readingList: [Bookmark] { didSet { readingAddresses = nil } }
+        @ObservationIgnored var readingAddresses: Set<String>?
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
         var shieldExceptions: Set<String>
         var searchHistory: [PastSearch] = []

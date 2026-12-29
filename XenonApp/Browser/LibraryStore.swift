@@ -168,8 +168,20 @@ final class LibraryStore {
         remove(shortcut.id, from: \.shortcuts, key: Keys.shortcuts, kind: .favoriteRemoved)
     }
 
+    /// Pass the observed list even on a cache hit so menus follow edits in every window.
+    func contains(_ url: URL, in pages: some Sequence<Bookmark>, index: inout Set<String>?) -> Bool {
+        let address = url.absoluteString
+        if let index { return index.contains(address) }
+        guard profile.hydrateLibrary == nil else {
+            return pages.contains { $0.url.absoluteString == address }
+        }
+        let addresses = Set(pages.lazy.map { $0.url.absoluteString })
+        index = addresses
+        return addresses.contains(address)
+    }
+
     func isInReadingList(_ url: URL) -> Bool {
-        profile.readingList.contains { $0.url.absoluteString == url.absoluteString }
+        contains(url, in: profile.readingList, index: &profile.readingAddresses)
     }
 
     func toggleReadingList(for tab: BrowserTab) { togglePage(of: tab, toggleReadingList(_:_:)) }
@@ -355,7 +367,7 @@ final class LibraryStore {
     }
 
     func isBookmarked(_ url: URL) -> Bool {
-        profile.bookmarks.contains { $0.url.absoluteString == url.absoluteString }
+        contains(url, in: profile.bookmarks, index: &profile.bookmarkAddresses)
     }
 
     func toggleBookmark(for tab: BrowserTab) { togglePage(of: tab, toggleBookmark(_:_:)) }
