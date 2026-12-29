@@ -3,6 +3,74 @@ import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    private func openDuoSplit(_ posture: DuoPosture) throws -> XCUIElementQuery {
+        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom",
+                   "-xenon.pill.bottom": "NO", "-xenon.defaultBrowser.offerDone": "YES"])
+        try setDuoPosture(posture)
+        openPageMenu()
+        chooseMenuItem("Tab Actions", "Open Split View")
+        let addresses = app.textFields.matching(identifier: "Address")
+        XCTAssertTrue(settles { addresses.count == 2 })
+        return addresses
+    }
+
+    func testLaptopKeyboardKeepsSplitPagesStacked() throws {
+        let addresses = try openDuoSplit(.laptop)
+        let middle = windowFrame.midY
+        let upper = addresses.element(boundBy: 0), lower = addresses.element(boundBy: 1)
+        for (field, word) in [(lower, "lower"), (upper, "upper")] {
+            upper.waitForFrame { $0.maxY < middle }
+            lower.waitForFrame { $0.minY > middle }
+            field.waitForRest()
+            XCTAssertTrue(settles { field.isHittable })
+            field.tap()
+            waitForAddressKeyboard()
+            let keyboard = app.keyboards.firstMatch
+            keyboard.waitForRest()
+            // The lower editor moves ahead of the other field in accessibility order.
+            // Find the field that actually received the keystrokes after it moved.
+            app.typeText(word)
+            let editor = addresses.matching(NSPredicate(format: "value == %@", word)).firstMatch
+            XCTAssertTrue(editor.appears())
+            editor.waitForRest()
+            attachScreenshot(named: "\(word) address")
+            XCTAssertGreaterThan(editor.frame.width, windowFrame.width / 2, "Editing flipped the pages into columns")
+            XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1)
+            XCTAssertTrue(editor.isHittable)
+            endAddressEditing()
+        }
+        lower.waitForFrame { $0.minY > middle }
+    }
+
+    func testClosingDuoKeepsTheRightAddressSelection() throws {
+        let addresses = try openDuoSplit(.open)
+        let right = addresses.element(boundBy: 1)
+        let middle = windowFrame.midX
+        right.waitForFrame { $0.minX > middle }
+        right.waitForRest()
+        XCTAssertTrue(settles { right.isHittable })
+        right.tap()
+        waitForAddressKeyboard()
+        right.typeText("cobalt")
+        waitForAddress(right, toEqual: "cobalt")
+        right.waitForRest()
+        right.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).doubleTap()
+        try setDuoPosture(.closed)
+        XCTAssertTrue(settles { addresses.count == 1 })
+        let cover = addresses.firstMatch
+        cover.waitForRest()
+        XCTAssertEqual(cover.value as? String, "cobalt", "Folding discarded the active address")
+        // No tap to restore focus. Typing must replace precisely the selected word.
+        cover.typeText("jade")
+        waitForAddress(cover, toEqual: "jade")
+        attachScreenshot(named: "Closed onto the right address")
+        try setDuoPosture(.open)
+        XCTAssertTrue(settles { addresses.count == 2 })
+        right.waitForFrame { $0.minX > middle }
+        waitForAddress(right, toEqual: "jade")
+        attachScreenshot(named: "Both addresses restored")
+    }
+
     func testBookDragMovesBothControlsOverOneStartPage() throws {
         // A launch argument for the side would override the drag. Start on either saved edge.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs",

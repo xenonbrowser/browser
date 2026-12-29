@@ -595,8 +595,17 @@ public struct BrowserLayout {
     public let companion: CGRect?
     public let supportsSplit: Bool
 
-    public init(size: CGSize, division: CGRect?, split: Bool, onRight: Bool = true) {
-        let bounds = CGRect(origin: .zero, size: size)
+    public init(size: CGSize, division: CGRect?, split: Bool, onRight: Bool = true,
+                window: CGSize? = nil, keyboardHeight: CGFloat = 0) {
+        let window = window ?? size
+        supportsSplit = window.width >= (Self.usesCompactToolbar(in: window) ? 700 : 640)
+        let split = split && supportsSplit
+        var bounds = CGRect(origin: .zero, size: size)
+        // A keyboard can cover the entire lower page. Only a stacked split needs the part
+        // behind it to locate the fold. Flat and side-by-side pages keep their usable height.
+        if split, let division, division.width > division.height {
+            bounds.size.height += max(0, keyboardHeight)
+        }
         // A vertical division can extend through the top and bottom safe areas. A horizontal
         // one wider than this window belongs to the previous display, even if it still intersects.
         if let gap = division, gap.width <= bounds.width, gap.intersects(bounds), !gap.isEmpty {
@@ -612,18 +621,16 @@ public struct BrowserLayout {
                 companion = split ? second : nil
                 regions = split ? nil : (first, second)
                 chrome = !split && vertical ? (onRight ? second : first) : primary
-                supportsSplit = true
                 return
             }
         }
         regions = nil
-        supportsSplit = size.width >= 640
-        if split && supportsSplit {
+        if split {
             let width = floor(size.width / 2)
             primary = CGRect(x: 0, y: 0, width: width, height: size.height)
             companion = CGRect(x: width, y: 0, width: size.width - width, height: size.height)
         } else {
-            primary = bounds
+            primary = CGRect(origin: .zero, size: size)
             companion = nil
         }
         chrome = primary

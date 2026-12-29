@@ -7,6 +7,8 @@
     "AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine": {"boundary": "system-ui", "reason": "The software keyboard must deliver Return to the wrapped address editor."},
     "AddressUITests/testSwipingBackFromAFailedLinkShowsThePageAgain": {"boundary": "webkit-gesture", "reason": "A real WebKit back swipe must restore the page behind the failed navigation."},
     "EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage": {"boundary": "duo-hinge", "reason": "Only a live half-open hinge supplies the reserved division while dragging the toolbar across the start page."},
+    "EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection": {"boundary": "duo-hinge", "reason": "Folding a live split across displays must preserve the first responder and selected word."},
+    "EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked": {"boundary": "duo-hinge", "reason": "Only the live hinge and system keyboard expose the changing reserved region over the lower page."},
     "EdgeToolbarUITests/testCustomizeToolbarFromTheHandle": {"boundary": "e2e-smoke", "reason": "Exercise the full hold, customize, drag and save journey from the live toolbar."},
     "EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout": {"boundary": "duo-hinge", "reason": "Folding and unfolding must switch the live browser between the two saved layouts."},
     "EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch": {"boundary": "cold-relaunch", "reason": "The dismissed tester tip must stay dismissed in a fresh app process."},

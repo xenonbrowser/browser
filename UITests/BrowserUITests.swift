@@ -533,13 +533,20 @@ class BrowserUITests: XCTestCase {
         orientation = posture == .laptop ? .landscapeLeft : .portrait
         XCUIDevice.shared.orientation = orientation
         fold(to: posture == .closed ? 0 : posture == .open ? .pi : .pi / 2)
-        app.windows.firstMatch.waitForFrame { frame in
+        // Editing can put an auxiliary window first. Read the largest window from one
+        // snapshot, since the order can change between the count and a frame query.
+        var frame = CGRect.zero
+        XCTAssertTrue(settles {
+            guard let screen = try? app.snapshot(),
+                  let largest = screen.children.filter({ $0.elementType == .window }).map(\.frame)
+                    .max(by: { $0.width * $0.height < $1.width * $1.height }) else { return false }
+            frame = largest
             switch posture {
-            case .closed: frame.width < 500 && frame.height > frame.width
-            case .book, .open: frame.width > frame.height && frame.height > 600
-            case .laptop: frame.height > frame.width && frame.width > 600
+            case .closed: return frame.width < 500 && frame.height > frame.width
+            case .book, .open: return frame.width > frame.height && frame.height > 600
+            case .laptop: return frame.height > frame.width && frame.width > 600
             }
-        }
+        }, "Duo did not reach \(posture), largest window \(frame)")
     }
 
     /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright by default. `scripts/test-selection.mjs`

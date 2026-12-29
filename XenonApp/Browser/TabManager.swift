@@ -78,6 +78,7 @@ final class TabManager {
         didSet {
             // Choosing an empty group is a new selection even when both IDs are nil.
             closedSelectionDuringRestore = nil
+            splitIsActive = false
             if selectedTabID == nil { splitTabID = nil }
             if let tab = selectedTab, !tab.isPrivate { lastRegularTabID = tab.id }
             if let oldValue, oldValue != selectedTabID {
@@ -94,6 +95,7 @@ final class TabManager {
 
     var splitTabID: UUID? {
         didSet {
+            if splitTabID == nil { splitIsActive = false }
             if let oldValue, oldValue != splitTabID { tabs.first { $0.id == oldValue }?.dialogs.cancelHiddenPanel() }
             if splitTabID != oldValue, !browser.isBackgrounded, let tab = splitTab, !browser.privacy.isLocked(tab) {
                 tab.resumeAfterForeground()
@@ -170,6 +172,16 @@ final class TabManager {
     var splitTab: BrowserTab? {
         guard let splitTabID else { return nil }
         return tabs.first { $0.id == splitTabID }
+    }
+
+    /// Remember the side, so changing tabs within it keeps commands and Handoff on that side.
+    /// Narrowing a window never swaps the two tabs or changes the saved selection.
+    private var splitIsActive = false
+    var activeTab: BrowserTab? { splitIsActive ? splitTab ?? selectedTab : selectedTab }
+
+    func activatePane(_ tab: BrowserTab) {
+        guard let splitTabID, tab.id == selectedTabID || tab.id == splitTabID else { return }
+        splitIsActive = tab.id == splitTabID
     }
 
     private func restore(_ saved: [SavedTab], replacing start: BrowserTab,

@@ -8,7 +8,7 @@ struct BrowserRootView: View {
     @Environment(\.verticalSizeClass) private var vertical
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
-    @State private var activePane: UUID?
+    @FocusedValue(\.browserTab) private var focusedTab
     @State private var showsTabOverview = false
     /// Whether the tab overview has taken the screen from the page it opened over, whose controls are then gone.
     @State private var overviewCovers = false
@@ -48,7 +48,7 @@ struct BrowserRootView: View {
     }
 
     @State private var viewportSize = CGSize.zero
-    @State private var hasActiveFold = false
+    @State private var windowDivision: CGRect?
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     /// The window's own size sorts its settings, and the display it is on its Browser Layout.
     @State private var windowLayout = ToolbarLayout.compact
@@ -67,16 +67,17 @@ struct BrowserRootView: View {
     /// Minutes away after which Xenon comes back on a start page; 0 never does.
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
-    var body: some View {
+    private var browserScene: some View {
         let acceptsCommands = !browser.showsWalkthrough && !showsTabOverview && !showsSettings && sheet == nil
-        NavigationStack { workspace.statusClusterInCorner() }
+        return NavigationStack { workspace.statusClusterInCorner() }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(\.browserTab, acceptsCommands ? browser.tabManager.selectedTab : nil)
-        // The system hands a default browser its links here, and a page handed over from another device.
-        .onChange(of: browser.tabManager.selectedTabID) { _, _ in activePane = nil }
+        .focusedSceneValue(\.browserTab, acceptsCommands ? browser.tabManager.activeTab : nil)
+        .onChange(of: focusedTab?.id) { _, _ in
+            if let focusedTab { browser.tabManager.activatePane(focusedTab) }
+        }
         .background {
             if scenePhase == .active, !showsTabOverview, !showsSettings, sheet == nil,
-               let tab = browser.tabManager.splitTab?.id == activePane ? (browser.tabManager.splitTab ?? browser.tabManager.selectedTab) : browser.tabManager.selectedTab {
+               let tab = browser.tabManager.activeTab {
                 PageActivity(tab: tab)
                 if acceptsCommands, browser.privacy.isLocked(tab) {
                     // Like the empty tab overview, the lock has no page menu to carry the shortcuts.
@@ -91,6 +92,10 @@ struct BrowserRootView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        browserScene
         .fullScreenCover(isPresented: Bindable(browser).showsWalkthrough) {
             OnboardingWalkthrough(teachesFeedback: !browser.profile.feedbackTipSeen)
         }
@@ -343,7 +348,7 @@ struct BrowserRootView: View {
                                       crashReport: presentation.destination == .crashReport,
                                       fromPrivate: tab?.isPrivate ?? settings.fromPrivate,
                                       stillHappening: presentation.feedback?.report) { page in
-                        XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: hasActiveFold, layouts: layouts)
+                        XenonDiagnosticsSnapshot(of: page, in: browser, window: browserWindow, folded: windowDivision != nil, layouts: layouts)
                     }
                     .id(presentation.report)
                 } else {
@@ -435,17 +440,35 @@ struct BrowserRootView: View {
             let metrics = WindowMetrics(window: viewportSize, workspace: windowSize(in: proxy),
                                         bottom: windowScene?.browserWindow?.safeAreaInsets.bottom ?? proxy.safeAreaInsets.bottom)
             let splitTab = browser.tabManager.splitTab
-            let layout = BrowserLayout(size: proxy.size, division: Self.division(in: proxy),
-                                       split: splitTab != nil, onRight: buttonsOnRight)
+            let keyboard = max(0, proxy.safeAreaInsets.bottom - metrics.bottom)
+            // The usable area may no longer intersect the division. Ask the full-window
+            // background for it in that case, converting back to safe content coordinates.
+            let division = Self.division(in: proxy) ?? (keyboard > 0 && metrics.window == metrics.workspace
+                ? windowDivision?.offsetBy(dx: -proxy.safeAreaInsets.leading, dy: -proxy.safeAreaInsets.top) : nil)
+            let layout = BrowserLayout(size: proxy.size, division: division, split: splitTab != nil,
+                                       onRight: buttonsOnRight, window: metrics.workspace, keyboardHeight: keyboard)
+            let front = browser.tabManager.activeTab
+            let primary = layout.companion == nil ? front : browser.tabManager.selectedTab
+            let companionOnly = splitTab != nil && primary === splitTab
+            let stacked = (layout.companion?.minY ?? 0) > 0
+            let lifting = stacked && keyboard > 0 && splitTab.flatMap { pageControls[$0.id] }?.editingAddress == true
             // Each pane's page, and above it each pane's controls.
             let panes = { (controls: Bool) in
                 ZStack(alignment: .topLeading) {
-                    if let tab = browser.tabManager.selectedTab {
+                    // Keep each side in the same SwiftUI branch even when it fills the window.
+                    // Moving an editor to the other branch discards its selection and responder.
+                    if let tab = primary, !companionOnly {
                         pane(tab, layout: layout, controls: controls, metrics: metrics, in: proxy)
-                        if let frame = layout.companion, let splitTab {
-                            pane(splitTab, layout: layout, companion: frame, controls: controls, metrics: metrics, in: proxy)
-                                .transition(.opacity)
-                        }
+                            .opacity(controls && lifting ? 0 : 1)
+                            .allowsHitTesting(!controls || !lifting)
+                            .accessibilityHidden(controls && lifting)
+                    }
+                    if let splitTab, layout.companion != nil || companionOnly {
+                        // Only the editor and suggestions rise. Both pages stay on their own sides of the fold.
+                        let frame = controls && lifting
+                            ? layout.primary.intersection(CGRect(origin: .zero, size: proxy.size)) : layout.companion
+                        pane(splitTab, layout: layout, companion: frame, controls: controls, metrics: metrics, in: proxy)
+                            .transition(.opacity)
                     }
                 }
                 .animation(motion, value: splitTab != nil)
@@ -458,7 +481,7 @@ struct BrowserRootView: View {
             .overlay {
                 // With no tab in front, the overview is what there is to show.
                 if showsTabOverview || browser.tabManager.selectedTab == nil {
-                    let tab = browser.tabManager.selectedTab
+                    let tab = front
                     let window = CGRect(origin: .zero, size: proxy.size)
                     let address = address(over: window, in: proxy)
                     let overviewPadding = overviewHeaderPadding(in: proxy)
@@ -473,7 +496,7 @@ struct BrowserRootView: View {
                                 pageInsets: proxy.safeAreaInsets,
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 covers: $overviewCovers, openSettings: {
-                                    openSettings(isPrivate: $0, tab: browser.tabManager.selectedTab)
+                                    openSettings(isPrivate: $0, tab: tab)
                                 }, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.tabManager.currentGroup),
@@ -550,9 +573,9 @@ struct BrowserRootView: View {
                     guard #available(iOS 27.1, *) else { return [] }
                     return proxy.reservedRegions(kind: .occlusion).map(\.frame)
                 } action: { occlusions = $0 }
-                .onGeometryChange(for: Bool.self) { Self.division(in: $0) != nil } action: { folded in
-                    hasActiveFold = folded
-                    if folded { deviceFolds = true }
+                .onGeometryChange(for: CGRect?.self) { Self.division(in: $0) } action: { division in
+                    windowDivision = division
+                    if division != nil { deviceFolds = true }
                 }
                 .ignoresSafeArea()
         }
@@ -583,7 +606,7 @@ struct BrowserRootView: View {
                   !regions.contains(where: { $0.tab === tab }) else { return }
             regions.append((tab, extended(frame)))
         }
-        include(browser.tabManager.selectedTab, in: primary)
+        include(companion == nil ? browser.tabManager.activeTab : browser.tabManager.selectedTab, in: primary)
         include(browser.tabManager.splitTab, in: companion)
         return regions
     }
@@ -706,7 +729,7 @@ struct BrowserRootView: View {
         .browserPalette(palette(for: tab))
         .environment(\.snowPane, tab.id)
         .focusedValue(\.browserTab, tab)
-        .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
+        .gesture(TabPan(enabled: layout.companion != nil, onTouch: { browser.tabManager.activatePane(tab) }))
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         .position(x: page.midX, y: page.midY)
     }

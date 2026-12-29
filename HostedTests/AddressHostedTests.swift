@@ -63,6 +63,26 @@ final class AddressHostedTests: HostedView {
         try await coverArticle(split: true)
     }
 
+    func testKeyboardFocusChoosesThePaneKeptInANarrowWindow() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let other = tabs.newTab(isPrivate: true, select: false)
+        tabs.openInSplitView(other)
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.duoInnerLandscape, style: .dark))
+        let address = "Address, Private Browsing"
+        try await awaitElement(address, in: window)
+        // Command-L can focus a field without a tap. Its pane stays active after editing ends.
+        tabs.perform(.focusAddress, in: other)
+        try await awaitCondition("Companion editing") { other.editingAddress }
+        try await press("Cancel", in: window)
+        try await awaitCondition("Companion stopped editing") { !other.editingAddress }
+        window.frame.size = HostedSize.duoOuter
+        try await awaitCondition("Only one pane remains") {
+            self.elements(in: window) { $0 is UITextView }.count == 1
+        }
+        XCTAssertNotNil(accessible(address, in: window), "The window kept the unfocused regular page")
+    }
+
     func testTypingReplacesOnlyTheCompletedAddressSuffix() async throws {
         let host = try await HostedBrowser(in: self)
         let tab = host.browser.tabManager.newTab(isPrivate: true)
