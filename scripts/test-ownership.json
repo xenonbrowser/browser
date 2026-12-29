@@ -954,6 +954,7 @@
     "UI/AddressField": [
       "@address",
       "XenonTests/AddressHostedTests/testSwitchingAppsDismissesAnUntouchedAddress",
+      "XenonTests/AddressHostedTests/testSwitchingAppsLowersTheAddressAndKeepsTheDraft",
       "XenonTests/AddressHostedTests/testDividerResizeHoldsTheAddressAboveTheReturningKeyboard",
       "@coveredPage",
       "@completions",

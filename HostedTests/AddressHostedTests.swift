@@ -79,26 +79,40 @@ final class AddressHostedTests: HostedView {
     }
 
     func testDividerResizeHoldsTheAddressAboveTheReturningKeyboard() async throws {
+        try await checkAddressDraft(resizing: true)
+    }
+
+    func testSwitchingAppsLowersTheAddressAndKeepsTheDraft() async throws {
+        try await checkAddressDraft(resizing: false)
+    }
+
+    private func checkAddressDraft(resizing: Bool) async throws {
         let clock = CoverClock(expected: nil)
         let host = try await HostedBrowser(in: self, clock: clock)
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
         let window = try host.mount(.browser)
         let root = try XCTUnwrap(window.rootViewController)
-        root.additionalSafeAreaInsets.bottom = 190
+        let keyboardHeight: CGFloat = 190
+        root.additionalSafeAreaInsets.bottom = keyboardHeight
         let field = try await edit(tab, in: window)
         field.insertText("alpine trains")
         try await awaitElement("alpine trains, Search", in: window)
         let before = try await settledElement("Cancel", in: window).accessibilityFrame
-        let checked = clock.expectFinish("Checked the handoff during the drag")
+        let checked = clock.expectFinish("Checked the keyboard handoff")
         try await handOffKeyboard(field, in: window)
         await fulfillment(of: [clock.started], timeout: 15)
-        window.frame.size.width += 300
+        if resizing { window.frame.size.width += 300 }
         root.additionalSafeAreaInsets.bottom = 0
-        try await settledElement("Cancel", in: window) { $0.accessibilityFrame.midX > before.midX + 100 }
+        if resizing {
+            try await settledElement("Cancel", in: window) { $0.accessibilityFrame.midX > before.midX + 100 }
+        }
         clock.advance()
         await fulfillment(of: [checked], timeout: 15)
-        let during = try await settledElement("Cancel", in: window).accessibilityFrame
-        XCTAssertEqual(during.midY, before.midY, accuracy: 1)
+        try await settledElement("Address", in: window) { $0 is UITextView }
+        XCTAssertEqual(field.text, "alpine trains")
+        try await awaitElement("alpine trains, Search", in: window)
+        let after = try await settledElement("Cancel", in: window).accessibilityFrame
+        XCTAssertEqual(after.midY, before.midY + (resizing ? 0 : keyboardHeight), accuracy: 1)
         XCTAssertTrue(field.becomeFirstResponder())
         field.insertText(" by rail")
         try await awaitElement("alpine trains by rail, Search", in: window)
