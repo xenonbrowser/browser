@@ -1,1 +1,5 @@
-{"entries": [{"category": "Added", "summary": "Xenon keeps Local Browsing Stats on your device for features and troubleshooting, never counting private tabs. Turn them off in Settings › Privacy & Security."}]}
+{"entries": [
+  {"category": "Added", "summary": "Local Browsing Stats stay on your device and in its backups."},
+  {"category": "Added", "summary": "Private tabs and Unrecorded Sites never count toward your stats."},
+  {"category": "Added", "summary": "Turning off Local Browsing Stats in Settings › Privacy & Security erases them."}
+]}

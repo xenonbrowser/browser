@@ -1,6 +1,7 @@
 {"entries": [
-  {"category": "Fixed", "summary": "History keeps your visit counts and latest visit when the clock moves back."},
-  {"category": "Fixed", "summary": "Imported bookmarks now show the right characters in names and links."},
-  {"category": "Fixed", "summary": "Failed downloads are easier to retry and show why a file couldn’t be saved after you reopen Xenon."},
-  {"category": "Fixed", "summary": "Full Page Screenshot handles solid colors and small differences in page size, and you can try again right after cancelling."}
+  {"category": "Fixed", "summary": "History preserves visit counts and your latest visit when the clock moves back."},
+  {"category": "Fixed", "summary": "Imported bookmarks show the correct characters in titles and links."},
+  {"category": "Fixed", "summary": "Failed downloads are easier to retry and show the cause after you reopen Xenon."},
+  {"category": "Fixed", "summary": "Full Page Screenshot handles solid colors and small changes in page size."},
+  {"category": "Fixed", "summary": "You can retry a full page screenshot immediately after cancelling."}
 ]}

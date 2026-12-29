@@ -1,1 +1,1 @@
-{"entries":[{"category":"Fixed","summary":"When you choose Omit site in a problem report, page errors no longer reveal the website."}]}
+{"entries": [{"category": "Fixed", "summary": "Choosing Omit site hides the website in reported page errors too."}]}

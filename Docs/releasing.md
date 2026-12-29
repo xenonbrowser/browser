@@ -26,6 +26,20 @@ On a rebuild, “What to Test” covers just the changes since the preceding bui
 Each tagged version starts as a GitHub prerelease. The [distribution workflow](../site/README.md#distribution-rollout)
 checks which build people can install and promotes the existing release when that build reaches the App Store.
 
+Review the final wording in the PR that adds the fragment. Check it against the change and read it alongside
+related unreleased notes. Keep the action, useful conditions and any privacy or data loss warning.
+
+If a later PR corrects **unreleased** copy, verify the fragment has never shipped, including in a rebuild.
+Keep the original file and the same fixes. In that same commit, record each reviewed edit on one line of
+`changelog.d/edits.tsv`, with three tab-separated fields in this order:
+
+1. The repository-relative fragment path.
+2. The full first-parent commit that added it on main.
+3. The exact edited blob ID from `git hash-object <path>`.
+
+The release history reader checks all three before keeping the original PR and fix attribution. An ordinary
+edit remains ambiguous. Never use this for a different fix, a replacement ticket or a published note.
+
 To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
 Pipeline or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
 The commit must be newer than the last published build. The workflow verifies and publishes that commit with the

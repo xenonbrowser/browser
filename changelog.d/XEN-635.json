@@ -1,1 +1,6 @@
-{"entries":[{"category":"Fixed","summary":"Translation pauses on hidden tabs. Pages open and scroll more smoothly, closed tabs and downloads free up memory, and scrolling follows each profile’s Hide Toolbars setting."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Translation pauses in hidden tabs."},
+  {"category": "Fixed", "summary": "Pages open and scroll more smoothly."},
+  {"category": "Fixed", "summary": "Closed tabs and finished downloads release memory sooner."},
+  {"category": "Fixed", "summary": "Scrolling respects each profile’s Hide Toolbars setting."}
+]}

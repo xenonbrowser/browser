@@ -1,1 +1,4 @@
-{"entries": [{"category": "Fixed", "summary": "Xenon uses less power on error pages and during Christmas snowfall, and opens Tabs, Settings, feedback and the walkthrough more smoothly."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Error pages and Christmas snowfall use less power."},
+  {"category": "Fixed", "summary": "Tabs, Settings, feedback and the welcome tour open more smoothly."}
+]}

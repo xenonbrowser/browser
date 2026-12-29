@@ -1,6 +1,6 @@
 {"entries": [
-  {"category": "Fixed", "summary": "An earlier link can no longer take over after you leave the page or lock private tabs."},
-  {"category": "Security", "summary": "Xenon now reads tab icons without interference from the page’s scripts."},
-  {"category": "Fixed", "summary": "Links on the same site stay in Xenon even when the address uses different capital letters."},
-  {"category": "Fixed", "summary": "On iPhone, cancelling a link keeps the current page’s desktop or mobile setting."}
+  {"category": "Fixed", "summary": "Old links no longer open after you leave a page or lock private tabs."},
+  {"category": "Security", "summary": "Page scripts can’t interfere when Xenon reads tab icons."},
+  {"category": "Fixed", "summary": "Same-site links stay in Xenon even when the domain’s capitalization changes."},
+  {"category": "Fixed", "summary": "On iPhone, cancelling a link preserves the current desktop or mobile view."}
 ]}

@@ -1,1 +1,5 @@
-{"entries":[{"category":"Fixed","summary":"Xenon reopens your last regular tab after private browsing, keeps the rest of a saved list if one entry is damaged, and remembers up to 100 recently closed pages."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Leaving private browsing restores your last regular tab."},
+  {"category": "Fixed", "summary": "One damaged entry no longer hides the rest of your tabs or saved pages."},
+  {"category": "Fixed", "summary": "Recently Closed remembers up to 100 pages."}
+]}

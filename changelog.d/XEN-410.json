@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Links sent to a locked window now open there when you turn off the profile lock in another window."}]}
+{"entries": [{"category": "Fixed", "summary": "Waiting links open in the right window when you disable profile lock elsewhere."}]}

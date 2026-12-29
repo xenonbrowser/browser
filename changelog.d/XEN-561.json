@@ -1,1 +1,4 @@
-{"entries": [{"category": "Fixed", "summary": "On iPhone Duo, opening the keyboard keeps Split View stacked, and folding the phone closed keeps your page and the address you’re typing."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Opening the keyboard keeps Split View stacked on iPhone Duo."},
+  {"category": "Fixed", "summary": "Folding iPhone Duo closed preserves your active page and partially typed address."}
+]}

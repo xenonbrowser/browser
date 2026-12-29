@@ -1,8 +1,6 @@
-{
-  "entries": [
-    { "category": "Fixed", "summary": "Sign-in windows can tell the original page when you’ve signed in, even after a redirect." },
-    { "category": "Fixed", "summary": "Downloads that open in a new tab now return you to the page you started from." },
-    { "category": "Fixed", "summary": "Links to email, phone and other apps no longer leave an empty tab behind." },
-    { "category": "Fixed", "summary": "Tabs that a website closes while you’re using another profile stay closed when you reopen Xenon." }
-  ]
-}
+{"entries": [
+  {"category": "Fixed", "summary": "Sites recognize successful sign-ins from pop-up windows even after redirects."},
+  {"category": "Fixed", "summary": "Downloads in new tabs return you to the original page."},
+  {"category": "Fixed", "summary": "Links to other apps no longer leave empty tabs behind."},
+  {"category": "Fixed", "summary": "Tabs closed by a website while you’re in another profile stay closed after restart."}
+]}

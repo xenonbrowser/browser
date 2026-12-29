@@ -1,1 +1,1 @@
-{"entries":[{"category":"Fixed","summary":"Typing in the Library search field stays responsive even with thousands of bookmarks or history entries."}]}
+{"entries": [{"category": "Fixed", "summary": "Library search keeps up with typing, even with thousands of entries."}]}

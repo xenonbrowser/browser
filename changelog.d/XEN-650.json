@@ -1,1 +1,1 @@
-{"entries": [{"category": "Changed", "summary": "Pages do less work as they load with Dark Pages off or Page Zoom at 100%."}]}
+{"entries": [{"category": "Changed", "summary": "Xenon skips extra processing when Dark Pages is off or zoom is at 100%."}]}

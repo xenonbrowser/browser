@@ -1,1 +1,5 @@
-{"entries": [{"category": "Security", "summary": "Private tabs keep copied links and certificate details on this device, skip app icon downloads and clear leftover PDFs and screenshots after an interruption."}]}
+{"entries": [
+  {"category": "Security", "summary": "Links and certificate details copied from private tabs stay on this device."},
+  {"category": "Security", "summary": "Private tabs skip app icon downloads."},
+  {"category": "Security", "summary": "Private tabs clear leftover PDFs and screenshots after interruptions."}
+]}

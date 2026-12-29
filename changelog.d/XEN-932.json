@@ -1,1 +1,8 @@
-{"entries":[{"category":"Changed","summary":"Settings groups tabs, website defaults, reading and privacy by task. Search still finds settings by their old names."},{"category":"Added","summary":"Adjust Reader fonts, colors and text size in Settings, and see a sample as you make changes."},{"category":"Added","summary":"Inspect website data by category and delete data for several sites at once."},{"category":"Added","summary":"Try your toolbar layout on a practice page before returning to a tab."},{"category":"Added","summary":"Add or edit saved website settings without visiting the site."},{"category":"Added","summary":"Flip your Xenon Pass in About to see your browsing stats and share the card as an image."}]}
+{"entries": [
+  {"category": "Changed", "summary": "Settings groups controls by task and still recognizes their old names in search."},
+  {"category": "Added", "summary": "Preview Reader fonts, colors and text sizes as you adjust them in Settings."},
+  {"category": "Added", "summary": "Review website data by category and delete it for several sites at once."},
+  {"category": "Added", "summary": "Try your toolbar layout on a practice page."},
+  {"category": "Added", "summary": "Add or edit saved website settings without visiting the site."},
+  {"category": "Added", "summary": "Flip your Xenon Pass in About to see your stats and share the card as an image."}
+]}

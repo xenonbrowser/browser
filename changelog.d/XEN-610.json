@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Holding the side toolbar handle opens Customize Toolbar even when Xenon is busy, without hiding the toolbars."}]}
+{"entries": [{"category": "Fixed", "summary": "Holding the side toolbar handle opens Customize Toolbar without hiding the toolbars, even when Xenon is busy."}]}

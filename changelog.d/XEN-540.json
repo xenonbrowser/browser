@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Export PDF and Markup now keep the whole page without adding blank margins when you zoom in or out."}]}
+{"entries": [{"category": "Fixed", "summary": "Export PDF and Markup capture the full page without extra margins at any zoom."}]}

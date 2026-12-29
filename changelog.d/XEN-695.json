@@ -1,1 +1,4 @@
-{"entries":[{"category":"Security","summary":"Page reports now leave sign-in codes and tokens out of shared addresses. Xenon Dev also hides page addresses and titles in diagnostic reports."}]}
+{"entries": [
+  {"category": "Security", "summary": "Page reports omit sign-in codes and tokens from shared addresses."},
+  {"category": "Security", "summary": "Xenon Dev hides page addresses and titles in diagnostic reports."}
+]}

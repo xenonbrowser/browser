@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "When you open a link from another app and switch profiles on the lock screen, the link now opens in the profile you choose."}]}
+{"entries": [{"category": "Fixed", "summary": "Incoming links follow the profile you choose on the lock screen."}]}

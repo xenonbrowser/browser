@@ -1,9 +1,7 @@
-{
-  "entries": [
-    {"category": "Fixed", "summary": "Files with names that start with dots now appear in Downloads so you can open or delete them."},
-    {"category": "Security", "summary": "Background downloads now require HTTPS."},
-    {"category": "Security", "summary": "New downloads, saved site icons and feedback screenshots have stronger protection when your device is locked."},
-    {"category": "Security", "summary": "Screenshots you attach to feedback stay out of device backups."},
-    {"category": "Security", "summary": "Xenon can read your saved Kagi sign-in only while your device is unlocked."}
-  ]
-}
+{"entries": [
+  {"category": "Fixed", "summary": "Downloads shows files whose names start with a dot."},
+  {"category": "Security", "summary": "Background downloads now require HTTPS."},
+  {"category": "Security", "summary": "New downloads, saved site icons and feedback screenshots have stronger protection while your device is locked."},
+  {"category": "Security", "summary": "Screenshots you attach to feedback stay out of device backups."},
+  {"category": "Security", "summary": "Xenon can access your saved Kagi sign-in only while your device is unlocked."}
+]}

@@ -1,1 +1,4 @@
-{"entries": [{"category": "Fixed", "summary": "Shields keep blocking after a restart and across windows, and filter lists and Clean Tracking Links can retry missed updates when you return to Xenon."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Shields keeps blocking ads and trackers across windows and after restarts."},
+  {"category": "Fixed", "summary": "Filter lists and Clean Tracking Links retry missed updates when you return."}
+]}

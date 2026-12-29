@@ -1,1 +1,4 @@
-{"entries": [{"category": "Changed", "summary": "Typing an address, opening the start page and editing favorites or bookmarks are more responsive with a large library."}]}
+{"entries": [
+  {"category": "Changed", "summary": "With large libraries, address suggestions and the start page appear faster."},
+  {"category": "Changed", "summary": "Editing bookmarks and favorites feels faster in large libraries."}
+]}

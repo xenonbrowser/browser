@@ -1,7 +1,5 @@
-{
-  "entries": [
-    {"category": "Fixed", "summary": "Downloads with very long names now finish, even when you save a second copy."},
-    {"category": "Fixed", "summary": "Xenon tries again from the page when a site refuses a direct download."},
-    {"category": "Security", "summary": "Downloaded files show their real extension even when a site tries to disguise it with invisible characters."}
-  ]
-}
+{"entries": [
+  {"category": "Fixed", "summary": "Downloads with long filenames finish even when you save a second copy."},
+  {"category": "Fixed", "summary": "Xenon retries from the page if a site refuses a direct download."},
+  {"category": "Security", "summary": "Downloaded files show their real extensions despite hidden characters in filenames."}
+]}

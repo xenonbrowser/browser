@@ -1,1 +1,1 @@
-{"entries": [{"category": "Security", "summary": "When a private tab locks, its share sheet closes and keyboard shortcuts can no longer reveal its address or control the page."}]}
+{"entries": [{"category": "Security", "summary": "Locking a private tab closes its share sheet and blocks shortcuts that could reveal or control the page."}]}
