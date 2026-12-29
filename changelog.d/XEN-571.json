@@ -1,7 +1,7 @@
-{
-  "entries": [
-    { "category": "Fixed", "summary": "Search results can load again after iOS frees memory, and downloads from them can continue in the background." },
-    { "category": "Fixed", "summary": "Xenon asks before reloading a page would send a form again. Changing site settings leaves the form alone." },
-    { "category": "Added", "summary": "Pull down at the top of a page to reload it." }
-  ]
-}
+{"entries": [
+  {"category": "Fixed", "summary": "Search results can reload after iOS frees memory."},
+  {"category": "Fixed", "summary": "Downloads from search results can continue in the background."},
+  {"category": "Fixed", "summary": "Xenon asks before a reload resends a form."},
+  {"category": "Fixed", "summary": "Changing website settings no longer resubmits forms."},
+  {"category": "Added", "summary": "Pull down at the top of a page to reload it."}
+]}

@@ -1,1 +1,4 @@
-{"entries":[{"category":"Fixed","summary":"Updates for reports you follow arrive more reliably when notifications are slow or setup fails."},{"category":"Fixed","summary":"Retrying a feedback report no longer shows the previous send confirmation."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Report updates arrive more reliably when notifications are delayed or setup fails."},
+  {"category": "Fixed", "summary": "Retrying a feedback report no longer shows the previous send confirmation."}
+]}

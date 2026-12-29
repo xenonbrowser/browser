@@ -1,1 +1,4 @@
-{"entries": [{"category": "Fixed", "summary": "Toolbar gestures, tab switches, feedback reports and settings changes now give more consistent taps. Pulling the tab stack responds more smoothly."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Toolbar gestures, tab switches, reports and settings changes give more consistent haptic feedback."},
+  {"category": "Fixed", "summary": "Pulling the tab stack feels smoother."}
+]}

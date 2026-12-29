@@ -1,5 +1,8 @@
 ## Change
 
+For app changes, read the [release note](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes)
+alongside related unreleased entries. Check that each line describes one change a reader can recognize.
+
 ## Regression proof
 
 ## Validation

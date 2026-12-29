@@ -1,8 +1,6 @@
-{
-  "entries": [
-    {"category": "Fixed", "summary": "Xenon finishes saving your tabs and their previews more reliably when you switch apps."},
-    {"category": "Fixed", "summary": "Opening a link or shortcut as Xenon starts or returns to the foreground no longer leaves an extra blank tab."},
-    {"category": "Fixed", "summary": "Closing the start page while your tabs are loading brings back the tab you were viewing."},
-    {"category": "Fixed", "summary": "Changing or removing a Kagi Session Link now takes effect across windows even if you close the window where you changed it."}
-  ]
-}
+{"entries": [
+  {"category": "Fixed", "summary": "Switching apps saves tabs and previews more reliably."},
+  {"category": "Fixed", "summary": "Opening links or shortcuts as Xenon starts or resumes no longer creates blank tabs."},
+  {"category": "Fixed", "summary": "Closing the start page while tabs load restores your previous tab."},
+  {"category": "Fixed", "summary": "Kagi Session Link changes persist across windows even after the original window closes."}
+]}

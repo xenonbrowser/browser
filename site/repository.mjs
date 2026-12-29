@@ -32,26 +32,33 @@ export function releaseSources(online, head = "HEAD", { required = false, parseF
     }
 
     const log = git(["log", "--first-parent", "--reverse", "--no-renames", "--no-abbrev",
-      "--raw", "--format=@%H %s", head, "--", ":(top)changelog.d/*.json"]);
+      "--raw", "--format=@%H %s", head, "--", ":(top)changelog.d/*.json", ":(top)changelog.d/edits.tsv"]);
     const sources = [];
     const live = new Map();
-    let commit, pr;
-    for (const line of log.split("\n")) {
-      if (line.startsWith("@")) {
-        commit = line.slice(1, 41);
-        pr = Number(line.match(/\(#(\d+)\)$/u)?.[1]) || null;
-        continue;
+    for (const block of log.split(/^@/mu).slice(1)) {
+      const [subject, ...lines] = block.split("\n");
+      const commit = subject.slice(0, 40);
+      const pr = Number(subject.match(/\(#(\d+)\)$/u)?.[1]) || null;
+      // A copy review must travel with the exact edit. Never infer ownership
+      // from a matching ticket, PR title or similar wording.
+      const review = block.match(/^:\d+ 100644 [a-f0-9]+ ([a-f0-9]+) [AM]\tchangelog\.d\/edits\.tsv$/mu);
+      const edits = review && new Set(git(["cat-file", "blob", review[1]]).split("\n"));
+      for (const line of lines) {
+        const change = line.match(/^:\d+ (\d+) [a-f0-9]+ ([a-f0-9]+) (.)\t(changelog\.d\/[^/]+\.json)$/u);
+        if (!change) continue;
+        const [, mode, blob, action, path] = change;
+        const old = live.get(path);
+        if (action === "M" && mode === "100644" && old?.pr && edits?.has([path, old.commit, blob].join("\t"))) {
+          old.blob = blob;
+          continue;
+        }
+        if (old) old.until = commit;
+        live.delete(path);
+        if (mode !== "100644") continue;
+        const source = { commit, path, blob, pr: action === "A" ? pr : null, edited: action !== "A" };
+        sources.push(source);
+        live.set(path, source);
       }
-      const change = line.match(/^:\d+ (\d+) [a-f0-9]+ ([a-f0-9]+) (.)\t(changelog\.d\/[^/]+\.json)$/u);
-      if (!change) continue;
-      const [, mode, blob, action, path] = change;
-      const old = live.get(path);
-      if (old) old.until = commit;
-      live.delete(path);
-      if (mode !== "100644") continue;
-      const source = { commit, path, blob, pr: action === "A" ? pr : null, edited: action !== "A" };
-      sources.push(source);
-      live.set(path, source);
     }
     if (!sources.length) return [];
     const ids = [...new Set(sources.map(s => s.blob))].join("\n") + "\n";

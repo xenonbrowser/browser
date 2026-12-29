@@ -1,3 +1,4 @@
 {"entries": [
-  {"category": "Security", "summary": "Dark Pages keeps private stylesheets out of other sites and limits how often a page can trigger a theme update."}
+  {"category": "Security", "summary": "Dark Pages respects site permissions when reading stylesheets."},
+  {"category": "Security", "summary": "Dark Pages limits how often a site can trigger theme updates."}
 ]}

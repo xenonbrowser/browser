@@ -3,6 +3,13 @@
 # when a maintainer requests a review, not on every push.
 inheritance: true
 reviews:
+  path_instructions:
+    - path: "changelog.d/*.json"
+      instructions: |
+        Review each summary as the final copy readers will see. Suggest a concrete rewrite when it
+        buries the benefit, repeats another note, explains implementation details or bundles unrelated
+        outcomes. Aim for 8–14 words, allowing more for important conditions, defaults or privacy choices.
+        Verify the wording against the change. A skip needs a reason and no visible change.
   auto_review:
     drafts: true
     auto_incremental_review: false

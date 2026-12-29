@@ -1,5 +1,1 @@
-{
-  "entries": [
-    { "category": "Security", "summary": "Changing zoom, content blockers or other website settings in a private tab no longer saves the site’s name." }
-  ]
-}
+{"entries": [{"category": "Security", "summary": "Changing settings in a private tab no longer saves the site’s name."}]}

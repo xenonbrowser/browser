@@ -1,1 +1,4 @@
-{"entries":[{"category":"Changed","summary":"Xenon uses less memory when adult site exclusion is off and stays more responsive at launch, when switching profiles and while typing feedback."}]}
+{"entries": [
+  {"category": "Changed", "summary": "Xenon uses less memory with adult site exclusion off."},
+  {"category": "Changed", "summary": "Xenon responds faster at launch, when switching profiles and while typing feedback."}
+]}

@@ -1,1 +1,4 @@
-{"entries":[{"category":"Fixed","summary":"Browsing and saving pages stay responsive even with a large library or a long history."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "Browsing and saving pages stay responsive with large libraries and long histories."},
+  {"category": "Fixed", "summary": "If you downgrade Xenon after this update, older versions can’t read your upgraded library."}
+]}

@@ -1,1 +1,4 @@
-{"entries": [{"category": "Fixed", "summary": "On a half-open iPhone Duo, Favorites and lists scroll separately on opposite sides of the fold. Narrow windows give page titles more room."}]}
+{"entries": [
+  {"category": "Fixed", "summary": "On a half-open iPhone Duo, Favorites and lists scroll separately on either side of the fold."},
+  {"category": "Fixed", "summary": "Page titles have more room in narrow windows."}
+]}

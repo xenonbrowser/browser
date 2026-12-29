@@ -1022,6 +1022,25 @@ test("CRLF at the final annotated bullet survives publication", async t => {
   assert.deepEqual(history(publication([current])), [current]);
 });
 
+test("only the reviewed draft keeps the original fix and PR across a copy edit", t => {
+  const { git, sha, commit } = uploadFixture(t);
+  const path = "changelog.d/XEN-2.json";
+  const summary = "Reopen your windows.";
+  writeFileSync(path, JSON.stringify({ entries: [{ category: "Added", summary }] }));
+  const blob = git("hash-object", path);
+  writeFileSync("changelog.d/edits.tsv", [path, sha, blob].join("\t") + "\n");
+  const edited = commit(3, "Pin tabs.");
+  const changes = head => {
+    git("update-ref", "refs/remotes/origin/main", head);
+    return fixEvidence([]).changes.filter(c => c.fragment === "XEN-2.json");
+  };
+  const [fix, extra] = changes(edited);
+  assert.deepEqual([fix.state, fix.commit, fix.pr, extra], ["present", sha, 2, undefined]);
+  const { notes } = buildNotes({ sha: edited, tag: "v1.6.0", store: null, delta: "", releases: [] });
+  assert.ok(notes.includes(summary + " <!-- " + fix.anchors[0] + " -->"));
+  assert.deepEqual(changes(commit(2, "Replace the note.")).map(c => c.state), ["removed", "ambiguous"]);
+});
+
 test("superseded malformed fragments remain ambiguous without blocking a corrected archive", async t => {
   const { prepare, git, commit } = uploadFixture(t);
   writeFileSync("changelog.d/XEN-3.json", "{");

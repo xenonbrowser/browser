@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Scrolling back up no longer pauses the page or pulls fixed buttons down as the toolbars return."}]}
+{"entries": [{"category": "Fixed", "summary": "Pages and fixed buttons stay steady as you scroll the toolbars back into view."}]}
