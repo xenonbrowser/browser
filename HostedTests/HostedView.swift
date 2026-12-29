@@ -247,6 +247,20 @@ struct Stillness<Value: Equatable> {
     }
 }
 
+extension BrowserSessionTestCase {
+    /// Self-sizing rows and sliding controls can move after their first layout.
+    @discardableResult
+    func settledElement(_ name: String, in view: NSObject, matching matches: @escaping (NSObject) -> Bool = { _ in true },
+                        file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
+        var stillness = Stillness<CGRect>()
+        return try await control(name, in: view, matching: { element in
+            guard matches(element) else { return false }
+            let frame = element.accessibilityFrame
+            return !frame.isEmpty && stillness.settles(at: frame)
+        }, file: file, line: line)
+    }
+}
+
 /// Reuse the session fixture's accessibility traversal, display waits and key-window restoration.
 @MainActor
 class HostedView: BrowserSessionTestCase {
@@ -522,18 +536,6 @@ extension HostedView {
         let frame = row.accessibilityFrame
         XCTAssertTrue(HostedAccessibility.activate(row), name)
         return frame
-    }
-
-    /// Self-sizing rows and sliding controls can move after their first layout.
-    @discardableResult
-    func settledElement(_ name: String, in view: NSObject, matching matches: @escaping (NSObject) -> Bool = { _ in true },
-                        file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
-        var stillness = Stillness<CGRect>()
-        return try await control(name, in: view, matching: { element in
-            guard matches(element) else { return false }
-            let frame = element.accessibilityFrame
-            return !frame.isEmpty && stillness.settles(at: frame)
-        }, file: file, line: line)
     }
 
     func closeSettings(in window: UIWindow, searched: Bool = false) async throws {
