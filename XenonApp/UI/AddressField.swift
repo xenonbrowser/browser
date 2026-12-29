@@ -6,6 +6,9 @@ struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserWindow) private var window
+    @Environment(\.keyboardElsewhere) private var keyboardElsewhere
+    @EnvironmentObject private var scene: BrowserScene
     @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     @Binding var isEditing: Bool
@@ -20,6 +23,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @ViewBuilder let pageTools: () -> Tools
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
+    @State private var resizedDuringHandoff = false
     @State private var text = ""
     @State private var selection: TextSelection?
     /// The text as Xenon last set it, so its own changes are not read as typing.
@@ -131,14 +135,30 @@ struct AddressField<Leading: View, Tools: View>: View {
             // tap belongs to the editor, even if the user hasn't typed anything yet.
             selection = editing && !text.isEmpty ? TextSelection(range: text.startIndex..<text.endIndex) : nil
         }
-        // Dragging the system Split View divider hides the keyboard and briefly
-        // takes focus before the resize begins. Keep the same edit when iOS
-        // returns focus, including the typed prefix and selected completion.
+        // Both a tap in the other app and a divider drag take focus before
+        // UIKit reports a resize. Hold the keyboard edge through that gap.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
             if isFocused, isEditing,
                note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool == false,
                note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect == .zero {
+                resizedDuringHandoff = false
                 handoffInset = safeBottom
+            }
+        }
+        .onChange(of: window.size) {
+            if handoffInset != nil { resizedDuringHandoff = true }
+        }
+        .task(id: handoffInset != nil && !isFocused) {
+            guard handoffInset != nil, !isFocused else { return }
+            // A slow drag can outlast the delay. Keep the hold until focus
+            // returns if the window moved or the divider is still down.
+            do { try await tab.clock.sleep(for: .milliseconds(350)) } catch { return }
+            guard !Task.isCancelled, !resizedDuringHandoff, !isFocused, handoffInset != nil else { return }
+            if #available(iOS 26, *), scene.windowScene?.effectiveGeometry.isInteractivelyResizing == true { return }
+            withAnimation(motion) {
+                keyboardElsewhere.wrappedValue = true
+                handoffInset = nil
+                if typed.isEmpty { isEditing = false }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
