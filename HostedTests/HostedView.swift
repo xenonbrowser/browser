@@ -564,8 +564,8 @@ extension HostedView {
         let screen = try XCTUnwrap(view.window).screen.coordinateSpace
         let script = """
             const button = [...document.querySelectorAll('button')].find(b => b.textContent === name);
-            const r = button.getBoundingClientRect(), scale = visualViewport.scale;
-            return [r.x + scrollX, r.y + scrollY, r.width, r.height].map(n => n * scale);
+            const r = button.getBoundingClientRect();
+            return [r.x + scrollX, r.y + scrollY, r.width, r.height];
             """
         var pending = false
         var result: Result<CGRect, Error>?
@@ -577,7 +577,9 @@ extension HostedView {
                     pending = false
                     if case let .failure(error) = reply { result = .failure(error); return }
                     guard case let .success(value) = reply, let r = value as? [Double], r.count == 4 else { return }
-                    let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
+                    // The scale a page reports can stay wrong after its window changes. The scroll view has the one on screen.
+                    let zoom = view.scrollView.zoomScale
+                    let rect = CGRect(x: r[0] * zoom, y: r[1] * zoom, width: r[2] * zoom, height: r[3] * zoom)
                     let frame = view.scrollView.convert(rect, to: screen)
                     if !frame.isEmpty && ready(frame) { result = .success(frame) }
                 }
