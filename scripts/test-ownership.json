@@ -1303,6 +1303,7 @@
     ],
     "UI/BrowserControls": [
       "@pillDrag",
+      "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
       "XenonTests/StartPageHostedTests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
       "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
       "@settings",

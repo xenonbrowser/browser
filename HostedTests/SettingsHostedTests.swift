@@ -539,8 +539,9 @@ final class SettingsHostedTests: HostedView {
         let search = try await awaitElement("Search Settings", in: window)
         XCTAssertTrue(isHittable(search, in: window))
         XCTAssertFalse(search is UITextField)
-        let row = try await awaitElement("Browser Theme", in: window)
         let done = try await awaitElement("Done", in: window)
+        // In a cold process the list's first frame sits lower than where it rests.
+        let row = try await settledElement("Browser Theme", in: window)
         let inset = row.accessibilityFrame.minY - done.accessibilityFrame.minY
         try await press("Search Settings", in: window)
         let input = try await field(in: window) { $0.isFirstResponder }

@@ -81,7 +81,6 @@ extension Binding where Value == TextSelection? {
 struct SheetSearchField: View {
     @Environment(\.browserTheme) private var theme
     @FocusState private var ownFocus: Bool
-    @State private var selection: TextSelection?
     let prompt: String
     @Binding var query: String
     var submit: () -> Void = {}
@@ -100,8 +99,9 @@ struct SheetSearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(ink.opacity(0.72))
                 .accessibilityHidden(true)
-            TextField(prompt, text: $query, selection: $selection.valid(in: query),
-                      prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
+            // A selection binding also reports every caret move, ahead of the letter that caused it.
+            // On a busy main thread that draws the field with older text and drops letters.
+            TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
                 .textFieldStyle(.plain)
                 .focused(focus ?? $ownFocus)
                 .task {
@@ -119,7 +119,7 @@ struct SheetSearchField: View {
                     let original = query
                     await Task.yield()
                     guard !Task.isCancelled, focused, query == original else { return }
-                    selection = TextSelection(range: query.startIndex..<query.endIndex)
+                    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
