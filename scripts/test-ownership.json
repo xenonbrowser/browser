@@ -1021,6 +1021,9 @@
     ],
     "UI/NewTabView": [
       "XenonTests/StartPageHostedTests/testSmallHeaderRaisesFavoritesAndKeepsCustomizeClear",
+      "XenonTests/StartPageHostedTests/testEditingAWebsiteKeepsTheStartPageGutter",
+      "XenonTests/StartPageHostedTests/testEditingBelowWindowButtonsKeepsTheStartPageHeaderClear",
+      "XenonTests/StartPageHostedTests/testMovedAddressLeavesTheStartPageContentClearOfTheOldRail",
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
