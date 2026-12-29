@@ -42,6 +42,7 @@ struct SettingsView: View {
     @AppStorage(XenonTheme.Collection.themeKey) var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
     @State private var query = ""
+    @State private var cached: (input: Search, matches: [SettingsPage.Match])?
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @State private var pageWidth: CGFloat?
@@ -75,17 +76,35 @@ struct SettingsView: View {
         catalog.selectedIcon(for: store.iconName ?? store.installedIconName)
     }
 
+    /// A control can become available without a change to the text, for example after unfolding.
+    private struct Search: Hashable, Sendable {
+        let query: String
+        let hasHighlights, christmasWeek, following, defaultBrowser: Bool
+        let wideLayout, canHideStatusBar, canHide, edgeTab: Bool
+    }
+
+    private var search: Search? {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return Search(query: query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
+                      christmasWeek: christmasWeek, following: reports?.visible == true,
+                      defaultBrowser: browser.profile.defaultBrowser.eligible, wideLayout: window.layout != .compact,
+                      canHideStatusBar: layouts.canHideStatusBar(in: window.layout, style: layouts.style(on: window.display)),
+                      canHide: layouts.hiding(window.layout).wrappedValue != ToolbarHiding.never.rawValue,
+                      edgeTab: recall.style == .edgeTab)
+    }
+
     var body: some View {
+        let input = search
         NavigationStack(path: $path) {
             Form {
-                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if let input {
+                    if let cached, cached.input == input { results(cached.matches) }
+                } else {
                     ForEach(SettingsPage.groups, id: \.title) { group in
                         Section(group.title) {
                             ForEach(group.pages) { page in row(page) }
                         }
                     }
-                } else {
-                    results
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
@@ -100,6 +119,13 @@ struct SettingsView: View {
             }
             .navigationDestination(for: SettingsPage.Match.self) { match in
                 destination(match.page, focus: match.control).settingsPage(match.page.title)
+            }
+            .background {
+                // Clearing and retyping can happen in one frame. Give the lookup its own
+                // identity so a coalesced change callback cannot swallow the last query.
+                if let input, cached?.input != input {
+                    Color.clear.task { await findMatches(for: input) }.id(input)
+                }
             }
             .task {
                 catalog = await AppIconCatalog.loadBundled()
@@ -183,14 +209,19 @@ struct SettingsView: View {
         }
     }
 
+    private func findMatches(for input: Search) async {
+        let matches = await Task.detached(priority: .userInitiated) {
+            SettingsPage.search(input.query, hasHighlights: input.hasHighlights, christmasWeek: input.christmasWeek,
+                                following: input.following, defaultBrowser: input.defaultBrowser,
+                                wideLayout: input.wideLayout, canHideStatusBar: input.canHideStatusBar,
+                                canHide: input.canHide, edgeTab: input.edgeTab)
+        }.value
+        guard !Task.isCancelled, input == search else { return }
+        cached = (input, matches)
+    }
+
     /// The controls a search names, each a way to the page that holds it.
-    @ViewBuilder private var results: some View {
-        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek, following: reports?.visible == true,
-                                          defaultBrowser: browser.profile.defaultBrowser.eligible,
-                                          wideLayout: window.layout != .compact, canHideStatusBar: layouts.canHideStatusBar(in: window.layout, style: layouts.style(on: window.display)),
-                                          canHide: layouts.hiding(window.layout).wrappedValue != ToolbarHiding.never.rawValue,
-                                          edgeTab: recall.style == .edgeTab)
+    @ViewBuilder private func results(_ matches: [SettingsPage.Match]) -> some View {
         if matches.isEmpty {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")

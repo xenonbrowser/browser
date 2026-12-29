@@ -20,12 +20,25 @@ extension BrowserTab {
     /// The tab's own data store, a private tab's included. Nil before the tab has a page.
     private var dataStore: WKWebsiteDataStore? { loadedWebView?.configuration.websiteDataStore }
 
-    /// What the page's site has stored in the tab's own data store. Nil for a page the tab has left meanwhile.
+    fileprivate struct SiteDataPage: Equatable {
+        let tab: UUID
+        let document: Int
+        let host: String?
+    }
+
+    /// A load handler can still write cookies after commit. Take the panel's one automatic
+    /// reading when loading ends, independently of changes to the certificate.
+    fileprivate var siteDataPage: SiteDataPage? {
+        guard !isLoading else { return nil }
+        return SiteDataPage(tab: id, document: documents, host: shownAddress?.host(percentEncoded: false))
+    }
+
+    /// Nil while loading or if the tab leaves the page during the read.
     func siteDataRecords() async -> [WKWebsiteDataRecord]? {
-        let page = shownAddress
-        guard let host = page?.host(percentEncoded: false), let store = dataStore else { return [] }
+        guard let page = siteDataPage else { return nil }
+        guard let host = page.host, let store = dataStore else { return [] }
         let records = await store.records().filter { host.isHost(within: $0.displayName) }
-        return shownAddress == page ? records : nil
+        return siteDataPage == page ? records : nil
     }
 
     func removeSiteData(_ records: [WKWebsiteDataRecord]) async {
@@ -123,13 +136,16 @@ struct ConnectionPanel<Tools: View>: View {
         // A page has no trust of its own until it commits, so look again at commit, at the end of loading and when its
         // security changes.
         .task(id: PageState(url: tab.shownAddress, committed: tab.committed, isLoading: tab.isLoading, connection: connection)) {
-            async let certificateCheck = tab.serverCertificates()
-            if let records = await tab.siteDataRecords() { siteData = records }
-            let checked = await certificateCheck
+            let checked = await tab.serverCertificates()
             guard !Task.isCancelled else { return }
             // Until the new page commits, the last page is still on screen and its certificate still describes it.
             if checked != nil || tab.committed || !tab.isLoading { certificates = checked }
             checkedCertificates = !tab.isLoading
+        }
+        .task(id: tab.siteDataPage) {
+            siteData = nil
+            let records = await tab.siteDataRecords()
+            if !Task.isCancelled { siteData = records }
         }
         // The moment a new page commits, the last page's certificate no longer describes what is on screen.
         .onChange(of: tab.committed) { _, committed in
@@ -214,12 +230,13 @@ struct ConnectionPanel<Tools: View>: View {
             }
         }
         Button("Remove Cookies and Site Data", systemImage: "trash", role: .destructive) {
-            guard let records = siteData else { return }
+            guard let records = siteData, let origin = tab.siteDataPage else { return }
             removing = true
             Task {
+                defer { removing = false }
                 await tab.removeSiteData(records)
-                siteData = await tab.siteDataRecords()
-                removing = false
+                guard tab.siteDataPage == origin, let remaining = await tab.siteDataRecords() else { return }
+                siteData = remaining
             }
         }
         .disabled((count ?? 0) == 0 || removing)

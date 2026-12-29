@@ -302,47 +302,47 @@ struct ToolbarEditor<Resting: View>: View {
         let target = lift.flatMap { index(for: $0.button, at: $0.point) }
         let source = buttons.firstIndex { $0 == lift?.button }
         return ScrollView {
-            VStack(spacing: 0) {
-                ForEach(Array(buttons.enumerated()), id: \.element) { index, item in
-                    // Keep the source mounted until the gesture ends, including a cancelled drag.
-                    let compacted = index - (index > (source ?? index) ? 1 : 0)
-                    let position = compacted + (compacted >= (target ?? buttons.count) ? 1 : 0)
-                    slot(item, index: index)
-                        .opacity(source == index ? 0 : 1)
-                        .offset(y: target == nil ? 0 : CGFloat(position - index) * side)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
+                let angle = motion == nil ? 0 : 2 * sin(time.date.timeIntervalSinceReferenceDate * 26)
+                VStack(spacing: 0) {
+                    ForEach(Array(buttons.enumerated()), id: \.element) { index, item in
+                        // Keep the source mounted until the gesture ends, including a cancelled drag.
+                        let compacted = index - (index > (source ?? index) ? 1 : 0)
+                        let position = compacted + (compacted >= (target ?? buttons.count) ? 1 : 0)
+                        slot(item, index: index, angle: index.isMultiple(of: 2) ? angle : -angle)
+                            .opacity(source == index ? 0 : 1)
+                            .offset(y: target == nil ? 0 : CGFloat(position - index) * side)
+                    }
+                    if showsMore {
+                        BrowserControl(title: "Edit More", symbol: "ellipsis.circle") { editingMore = true }
+                            .frame(width: side, height: side)
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("toolbar.slot.more")
+                    }
                 }
-                if showsMore {
-                    BrowserControl(title: "Edit More", symbol: "ellipsis.circle") { editingMore = true }
-                        .frame(width: side, height: side)
-                        .foregroundStyle(.primary)
-                        .accessibilityIdentifier("toolbar.slot.more")
-                }
+                .animation(motion, value: target)
             }
-            .animation(motion, value: target)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scroll = y }
     }
 
-    private func slot(_ item: ToolbarButton, index: Int) -> some View {
+    private func slot(_ item: ToolbarButton, index: Int, angle: Double) -> some View {
         // Allow a swipe to reveal clipped slots. A hold lifts one for editing instead.
         let overflows = CGFloat(slotCount) * side > pane.height
         return Group {
             if item == order.locked {
                 glyph(item).lockedToolbarItem(item.title)
             } else {
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
-                    let angle = sin(time.date.timeIntervalSinceReferenceDate * 26 + Double(index) * .pi)
-                    glyph(item)
-                        .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
-                        .overlay {
-                            if motion == nil { Circle().strokeBorder(.primary).padding(5) }
-                        }
-                }
-                .editorButton(item, action: item == .handle ? "Done" : "Remove from Toolbar") {
-                    if item == .handle { done() } else { remove(item) }
-                }
+                glyph(item)
+                    .rotationEffect(.degrees(angle))
+                    .overlay {
+                        if motion == nil { Circle().strokeBorder(.primary).padding(5) }
+                    }
+                    .editorButton(item, action: item == .handle ? "Done" : "Remove from Toolbar") {
+                        if item == .handle { done() } else { remove(item) }
+                    }
             }
         }
         .contentShape(Rectangle())

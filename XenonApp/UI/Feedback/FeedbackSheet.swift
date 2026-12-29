@@ -261,15 +261,9 @@ struct FeedbackComposerView: View {
         .task(id: store.offersFollow) {
             if store.offersFollow, store.reports?.loaded == false { await store.reports?.load() }
         }
-        .task(id: draft.images) {
-            var loaded: [UUID: UIImage] = [:]
-            for image in draft.images {
-                guard let data = await store.imageData(for: image) else { continue }
-                loaded[image.id] = await Task.detached(priority: .userInitiated) {
-                    UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
-                }.value
-            }
-            if !Task.isCancelled { thumbnails = loaded }
+        .onChange(of: draft.images) { _, images in
+            let remaining = Set(images.map(\.id))
+            thumbnails = thumbnails.filter { remaining.contains($0.key) }
         }
     }
 
@@ -618,6 +612,16 @@ struct FeedbackComposerView: View {
                 .foregroundStyle(.white, .black.opacity(0.75))
                 .offset(x: 12, y: -12)
             }
+        }
+        .task(id: image.id) {
+            // Each ForEach child owns its read, so changing a sibling never restarts it.
+            guard thumbnails[image.id] == nil, let data = await store.imageData(for: image),
+                  !Task.isCancelled else { return }
+            let thumbnail = await Task.detached(priority: .userInitiated) {
+                UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
+            }.value
+            guard !Task.isCancelled, draft.images.contains(image) else { return }
+            thumbnails[image.id] = thumbnail
         }
         .padding([.top, .trailing], 12)
     }
