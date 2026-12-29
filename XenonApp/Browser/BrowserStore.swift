@@ -289,7 +289,41 @@ final class BrowserStore {
             }
         }
         var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
-        var bookmarks: [Bookmark] { didSet { libraryRevision += 1; invalidateSuggestions() } }
+        var bookmarks: [Bookmark] {
+            didSet {
+                libraryRevision += 1
+                bookmarkIDs = nil
+                invalidateSuggestions()
+            }
+        }
+
+        // Built on demand for bookmark editing. Duplicate imported URLs must still block a save
+        // when one of the copies is the bookmark being edited.
+        private var bookmarkIDs: [URL: Set<UUID>]?
+
+        @concurrent private static func index(_ pages: [Bookmark]) async -> [URL: Set<UUID>] {
+            var ids = [URL: Set<UUID>]()
+            for page in pages {
+                guard !Task.isCancelled else { return [:] }
+                ids[page.url, default: []].insert(page.id)
+            }
+            return ids
+        }
+
+        func prepareBookmarkIndex() async {
+            guard bookmarkIDs == nil else { return }
+            let revision = libraryRevision
+            let ids = await Self.index(bookmarks)
+            guard revision == libraryRevision, !Task.isCancelled else { return }
+            bookmarkIDs = ids
+        }
+
+        func canUse(_ url: URL, forBookmark id: UUID) -> Bool {
+            guard let bookmarkIDs else { return false }
+            guard let existing = bookmarkIDs[url] else { return true }
+            return existing.count == 1 && existing.contains(id)
+        }
+
         var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
         var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
         var readingList: [Bookmark]

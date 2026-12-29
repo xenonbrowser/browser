@@ -19,6 +19,8 @@ final class PrivacyController {
     /// Whether a locked private side has been opened since the app last left the screen.
     private(set) var privateUnlocked = false {
         didSet {
+            // A window can relock while its open tabs are being ranked for an address or favorite.
+            browser.library.invalidateSuggestions()
             // Disabling the shared lock also makes other windows' private tabs available.
             if !privateIsLocked {
                 if privacyUpdateTask == nil, !privacyUpdateNeeded {

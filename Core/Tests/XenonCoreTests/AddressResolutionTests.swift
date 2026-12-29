@@ -5,6 +5,41 @@ import Testing
 
 @Suite("Address resolution")
 struct AddressResolutionTests {
+    @Test func shortEditsKeepOnlyTwentyEligiblePages() throws {
+        let root = try #require(URL(string: "https://example.org/"))
+        let bookmarks = (0..<10_000).map { Bookmark(title: "Page", url: root.appending(path: String($0))) }
+        var checked = 0
+        let local = AddressSuggestions.LocalResults("h", visited: [], bookmarks: bookmarks, favorites: []) { url in
+            checked += 1
+            return url == bookmarks[0].url || url == bookmarks[1].url
+        }
+        #expect(checked == 22)
+        #expect(local.pages(besides: []).map(\.url) == bookmarks[2..<8].map(\.url))
+        let listed = Set(bookmarks[2..<21].map(\.url))
+        #expect(local.pages(besides: listed).map(\.url) == [bookmarks[21].url])
+    }
+
+    @available(iOS 26, macOS 26, *)
+    @Test @MainActor func rapidEditsSendOnlyTheLastSuggestionRequest() async throws {
+        let urls = try ["ca", "cat", "cats"].map { query in
+            try #require(SearchEngine.duckDuckGo.suggestionsURL(for: query))
+        }
+        var requests = [URL]()
+        // Start each edit up to its first suspension, then replace it before the main actor yields.
+        var pending = [Task<[String], Never>]()
+        for url in urls {
+            pending.last?.cancel()
+            pending.append(Task.immediate { @MainActor in
+                await AddressSuggestions.ProviderResults.fetch(url) { request in
+                    requests.append(request)
+                    throw URLError(.notConnectedToInternet)
+                }
+            })
+        }
+        for task in pending { _ = await task.value }
+        #expect(requests == [urls[2]])
+    }
+
     @Test func sectionsPrioritizeOpenTabsAndDeduplicateRecalledAndRemoteSearches() throws {
         let url = try #require(URL(string: "https://example.org/guide"))
         let tab = OpenTabCandidate(id: UUID(), title: "Guide", displayHost: "example.org", url: url)
@@ -627,7 +662,7 @@ extension AddressResolutionTests {
             for _ in 0..<1_000 { #expect(BrowserAddressResolver().bangResolver.table === table) }
             #expect(BrowserAddressResolver(savedLink: true).bangResolver.table === builtIn)
             let favorites = (0..<500).map { QuickLink(title: "Site \($0)", address: "site\($0).example") }
-            let ranked = await AddressSuggestions.LocalResults.rank("site1", visited: [], bookmarks: [], favorites: favorites).value
+            let ranked = await AddressSuggestions.Library(visited: [], bookmarks: [], favorites: favorites).rank("site1").value
             #expect(!ranked.sites.isEmpty)
             #expect(BangTable.builds.withLock { $0 } == builds)
         }

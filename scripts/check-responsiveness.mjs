@@ -115,6 +115,8 @@ const feedbackPresentation = [
   [/\b(?:captureFeedbackSnapshot|takeSnapshot)\s*\(/, "Present Report a Problem independently of snapshots."],
 ];
 
+const notConcurrent = /^(?!(?:@\w+(?:\([^()]*\))?\s+|\w+\s+)*?@concurrent\b)/;
+
 // Each entry applies its rules to the named declarations, extensions included, or to all code under `root`. A name
 // matches at any nesting, so Profile is also BrowserStore.Profile. `except` leaves out the declarations that own the work.
 const policy = [
@@ -201,6 +203,16 @@ const policy = [
   { root: app, in: ["SiteIcons.warm()"], rules: [
     [/\bfetch\s*\(|\bdownloads\b|URLSession/, "Warm icons from the device alone."],
   ] },
+  { root: app, in: ["TabManager.pages()", "TabManager.warmIcons()", "TabManager.revealStartPage()"], rules: [
+    [/\bbookmarks\s*\.\s*(?:filter|map|compactMap)\b/, "Select the visible bookmark batch before mapping pages."],
+    [/\bAddressSuggestions\.site\b/, "Resolve library icon hosts off the main actor."],
+  ] },
+  { root: app, in: ["LibraryStore.favoriteOffers()"], rules: [
+    [/\bAddressSuggestions\.mostVisited\b/, "Rank favorite offers off the main actor."],
+  ] },
+  { root: app, in: ["FavoriteEditor"], rules: [
+    [/\bbookmarks\s*\.\s*(?:contains|first|filter)\b/, "Check bookmark destinations using the profile's URL index."],
+  ] },
   { root: app, in: ["NewTabView.viewport()"], rules: [
     [/\bcontent\(\)(?!\s*:\s*nil)/, "Draw the start page's content only once the store reports it ready."],
   ] },
@@ -239,9 +251,15 @@ const policy = [
   { root: app, in: ["BrowserProfiles", "FocusProfile", "BrowsingFocusFilter"], rules: [
     [outsideDetachedTask("FileManager.default"), "Remove profile files off the main actor."],
   ] },
+  { root: app, in: ["TabManager.bookmarkPages()", "TabManager.iconSites()", "FavoriteOffers.sections()", "Profile.index()"], rules: [
+    [notConcurrent, "Build bookmark indexes, icon lists and favorite offers off the main actor."],
+  ] },
+  { root: core, in: ["OpenTabCandidate.suggestions()"], rules: [
+    [notConcurrent, "Match and filter open tabs off the main actor."],
+  ] },
   // WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.
   { root: app, in: ["prepare", "compile", "linkRules"].map(method => `FilterLists.${method}()`), rules: [
-    [/^(?!(?:@\w+(?:\([^()]*\))?\s+|\w+\s+)*?@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
+    [notConcurrent, "Prepare and compile filter lists outside the main actor."],
   ] },
   { root: core, in: ["XenonFeedbackStore"], rules: [
     [/\.write\(to:|\.createDirectory\(|FileManager\.default\.removeItem\(/, "Stage feedback screenshots outside the main actor."],

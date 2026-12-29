@@ -200,37 +200,81 @@ public struct SiteSuggestion: Hashable, Identifiable, Sendable {
 
 /// What the address field offers while it is typed in.
 public enum AddressSuggestions {
-    /// Shared by the address field and its suggestion page for the lifetime of one edit.
-    public final class LocalResults: Sendable {
-        public static func rank(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark],
-                                favorites: [QuickLink], excluding: @escaping @Sendable (URL) -> Bool = { _ in false })
-            -> Task<LocalResults, Never> {
-            Task.detached(priority: .userInitiated) {
-                LocalResults(typed, visited: visited, bookmarks: bookmarks,
-                             favorites: favorites.compactMap { BrowserAddressResolver.resolveSaved($0.address) },
-                             excluding: excluding)
-            }
+    fileprivate typealias OwnSites = (weights: [String: Double], fronts: [String: URL])
+
+    /// One immutable library snapshot per revision and privacy context. Only the host index is shared
+    /// across edits. A superseded edit must never publish a partially built index.
+    public actor Library {
+        private let visited: [HistoryEntry]
+        private let bookmarks: [Bookmark]
+        private let favorites: [QuickLink]
+        private var index: OwnSites?
+
+        public init(visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [QuickLink]) {
+            self.visited = visited
+            self.bookmarks = bookmarks
+            self.favorites = favorites
         }
 
+        private func sites(at now: Date) -> OwnSites {
+            if let index { return index }
+            var saved = [URL]()
+            for link in favorites {
+                guard !Task.isCancelled else { return ([:], [:]) }
+                if let url = BrowserAddressResolver.resolveSaved(link.address) { saved.append(url) }
+            }
+            let built = own(visited: visited, bookmarks: bookmarks, saved: saved, now: now)
+            if !Task.isCancelled { index = built }
+            return built
+        }
+
+        public nonisolated func rank(_ typed: String, excluding: @escaping @Sendable (URL) -> Bool = { _ in false })
+            -> Task<LocalResults, Never> {
+            Task.detached(priority: .userInitiated) { [self] in
+                let now = Date()
+                let index = await sites(at: now)
+                return LocalResults(typed, visited: visited, bookmarks: bookmarks, index: index,
+                                    now: now, excluding: excluding)
+            }
+        }
+    }
+
+    /// Shared by the address field and its suggestion page for the lifetime of one edit.
+    public final class LocalResults: Sendable {
         public let typed: String
         public let sites: [SiteSuggestion]
         private let pages: [(title: String, url: URL, symbol: String)]
 
-        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL],
-                    now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) {
+        public convenience init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL],
+                                now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) {
+            self.init(typed, visited: visited, bookmarks: bookmarks,
+                      index: own(visited: visited, bookmarks: bookmarks, saved: favorites, now: now),
+                      now: now, excluding: excluding)
+        }
+
+        fileprivate init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], index: OwnSites,
+                         now: Date, excluding: (URL) -> Bool) {
             self.typed = typed
-            sites = AddressSuggestions.sites(typed, visited: visited, saved: bookmarks.map(\.url) + favorites,
-                                              limit: 6, now: now, excluding: excluding)
-            guard !Task.isCancelled else { pages = []; return }
+            sites = AddressSuggestions.sites(typed, index: index, limit: 6, excluding: excluding)
+            // Keep room for the direct address, site tiles and open tabs removed at display time.
+            // Bookmarks come first and shadow history even when only the older title matches.
+            typealias Page = (title: String, url: URL, symbol: String, weight: Double)
             var seen = Set<URL>()
-            let saved = bookmarks.filter { seen.insert($0.url).inserted }
-                .map { (title: $0.title, url: $0.url, symbol: "bookmark", weight: Double.infinity) }
-            let history = visited.filter { seen.insert($0.url).inserted }
-                .map { (title: $0.title, url: $0.url, symbol: "clock", weight: $0.weight(at: now)) }
-            pages = AddressSuggestions.matches(typed, in: saved + history, limit: .max,
-                                                orderedBy: { $0.weight > $1.weight }) {
-                [$0.title, $0.url.host ?? "", $0.url.absoluteString]
-            }.filter { !excluding($0.url) }.map { ($0.title, $0.url, $0.symbol) }
+            let candidates = (0..<(bookmarks.count + visited.count)).lazy.map { i -> Page in
+                if i < bookmarks.count {
+                    let page = bookmarks[i]
+                    return (page.title, page.url, "bookmark", .infinity)
+                }
+                let visit = visited[i - bookmarks.count]
+                return (visit.title, visit.url, "clock", visit.weight(at: now))
+            }
+            pages = AddressSuggestions.matches(typed, in: candidates, limit: 20,
+                                               orderedBy: { $0.weight > $1.weight },
+                                               eligible: { !excluding($0.url) },
+                                               unbeatable: { $0.weight == .infinity }) {
+                guard seen.insert($0.url).inserted else { return [] }
+                return [$0.title, $0.url.host ?? "", $0.url.absoluteString]
+            }.map { ($0.title, $0.url, $0.symbol) }
         }
 
         public func pages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
@@ -271,7 +315,9 @@ public enum AddressSuggestions {
         }
 
         @MainActor public static func fetch(_ url: URL?, using transport: @MainActor (URL) async throws -> (Data, URLResponse)) async -> [String] {
-            guard let url, !Task.isCancelled, let (data, response) = try? await transport(url),
+            guard let url, !Task.isCancelled else { return [] }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return [] }
+            guard !Task.isCancelled, let (data, response) = try? await transport(url),
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
             return SearchEngine.suggestions(fromOpenSearch: data)
         }
@@ -298,24 +344,37 @@ public enum AddressSuggestions {
 
     /// The items every typed word starts a word of, best first: a text that starts with what was typed, then
     /// the rest in their given order. `texts` names an item's searchable texts, most telling first.
-    public static func matches<Item>(_ typed: String, in items: [Item], limit: Int,
+    public static func matches<Item>(_ typed: String, in items: some Sequence<Item>, limit: Int,
                                      orderedBy: ((Item, Item) -> Bool)? = nil,
+                                     eligible: (Item) -> Bool = { _ in true },
+                                     unbeatable: (Item) -> Bool = { _ in false },
                                      texts: (Item) -> [String]) -> [Item] {
         let words = typed.lowercased().split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return [] }
+        guard !words.isEmpty, limit > 0 else { return [] }
         let whole = words.joined(separator: " ")
-        var leading: [Item] = [], others: [Item] = []
+        var best: [(leading: Bool, item: Item)] = []
         for item in items {
-            if Task.isCancelled { return [] }
+            guard !Task.isCancelled else { return [] }
             let candidates = texts(item).map { $0.lowercased() }
             guard words.allSatisfy({ word in candidates.contains { startsAWord(word, in: $0) } }) else { continue }
-            if candidates.contains(where: { $0.hasPrefix(whole) }) { leading.append(item) } else { others.append(item) }
+            let leading = candidates.contains { $0.hasPrefix(whole) }
+            retain((leading, item), in: &best, limit: limit, eligible: eligible(item)) { a, b in
+                a.leading != b.leading ? a.leading : orderedBy?(a.item, b.item) ?? false
+            }
+            if best.count == limit, let last = best.last, last.leading,
+               orderedBy == nil || unbeatable(last.item) { break }
         }
-        if let orderedBy {
-            leading.sort(by: orderedBy)
-            others.sort(by: orderedBy)
-        }
-        return Array((leading + others).prefix(limit))
+        return best.map(\.item)
+    }
+
+    /// Insert after equal scores to preserve input order. Check privacy only for a contender,
+    /// before it can displace any eligible result.
+    private static func retain<Item>(_ item: Item, in best: inout [Item], limit: Int,
+                                     eligible: @autoclosure () -> Bool, before: (Item, Item) -> Bool) {
+        guard limit > 0, best.count < limit || before(item, best[best.count - 1]), eligible() else { return }
+        if best.count == limit { best.removeLast() }
+        let position = best.firstIndex { before(item, $0) } ?? best.endIndex
+        best.insert(item, at: position)
     }
 
     /// Whether `start` begins the text or a word in it. A match after an ASCII letter or digit is the middle of
@@ -346,8 +405,7 @@ public enum AddressSuggestions {
 
     /// The user's own sites: how much each counts, by how often and how lately it was visited, and its front
     /// page.
-    private static func own(visited: [HistoryEntry], saved: [URL],
-                            now: Date) -> (weights: [String: Double], fronts: [String: URL]) {
+    private static func own(visited: [HistoryEntry], bookmarks: [Bookmark] = [], saved: [URL], now: Date) -> OwnSites {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
             guard url.isWebAddress, let scheme = url.scheme?.lowercased(),
@@ -359,8 +417,18 @@ public enum AddressSuggestions {
             }
         }
         // A saved site counts as five fresh visits.
-        saved.forEach { count($0, 5) }
-        visited.forEach { count($0.url, $0.weight(at: now)) }
+        for page in bookmarks {
+            guard !Task.isCancelled else { return ([:], [:]) }
+            count(page.url, 5)
+        }
+        for url in saved {
+            guard !Task.isCancelled else { return ([:], [:]) }
+            count(url, 5)
+        }
+        for visit in visited {
+            guard !Task.isCancelled else { return ([:], [:]) }
+            count(visit.url, visit.weight(at: now))
+        }
         return (weights, fronts)
     }
 
@@ -378,9 +446,14 @@ public enum AddressSuggestions {
     /// characters are typed.
     public static func sites(_ typed: String, visited: [HistoryEntry], saved: [URL], limit: Int,
                              now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) -> [SiteSuggestion] {
+        sites(typed, index: own(visited: visited, saved: saved, now: now), limit: limit, excluding: excluding)
+    }
+
+    private static func sites(_ typed: String, index: OwnSites, limit: Int,
+                              excluding: (URL) -> Bool) -> [SiteSuggestion] {
         let start = typed.lowercased().trimmingCharacters(in: .whitespaces)
-        guard !start.isEmpty else { return [] }
-        let (weights, fronts) = own(visited: visited, saved: saved, now: now)
+        guard !start.isEmpty, !Task.isCancelled else { return [] }
+        let (weights, fronts) = index
         // 0 when the host or the name starts with what was typed, 1 when a later label or word does.
         func rank(host: String, name: String?) -> Int? {
             let name = name?.lowercased() ?? ""
@@ -388,25 +461,32 @@ public enum AddressSuggestions {
             let site = host.split(separator: ".").dropLast().joined(separator: ".")
             return startsAWord(start, in: site) || startsAWord(start, in: name) ? 1 : nil
         }
-        var found: [(rank: Int, weight: Double, site: SiteSuggestion)] = []
+        var found: [(rank: Int, weight: Double, host: String, site: SiteSuggestion)] = []
+        func offer(_ site: SiteSuggestion, host: String, rank: Int, weight: Double) {
+            retain((rank, weight, host, site), in: &found, limit: limit, eligible: !excluding(site.url)) {
+                ($0.rank, -$0.weight, $0.host) < ($1.rank, -$1.weight, $1.host)
+            }
+        }
         for (host, weight) in weights {
             if Task.isCancelled { return [] }
-            guard let rank = rank(host: host, name: names[host]), let front = fronts[host], !excluding(front) else { continue }
-            found.append((rank, weight, SiteSuggestion(name: names[host] ?? host, url: front, isOwn: true)))
+            guard let rank = rank(host: host, name: names[host]), let front = fronts[host] else { continue }
+            offer(SiteSuggestion(name: names[host] ?? host, url: front, isOwn: true), host: host, rank: rank, weight: weight)
         }
         if start.count >= 2 {
-            for (place, known) in WellKnownSites.all.enumerated() where weights[known.host] == nil {
+            for (place, known) in WellKnownSites.all.enumerated() {
+                guard !Task.isCancelled else { return [] }
+                guard weights[known.host] == nil else { continue }
                 // A site kept under another's name, such as "open.spotify.com", is found by its name alone:
                 // "open" and "store" are not what anyone calls it.
                 let host = known.host.split(separator: ".").count > 2 ? "" : known.host
                 guard let rank = rank(host: host, name: known.name),
-                      let front = URL(string: "https://" + known.host + "/"), !excluding(front) else { continue }
+                      let front = URL(string: "https://" + known.host + "/") else { continue }
                 // Below every site of the user's own, in the list's order.
-                found.append((rank, -Double(place) - 1, SiteSuggestion(name: known.name, url: front, isOwn: false)))
+                offer(SiteSuggestion(name: known.name, url: front, isOwn: false),
+                      host: known.host, rank: rank, weight: -Double(place) - 1)
             }
         }
-        return found.sorted { ($0.rank, -$0.weight, $0.site.host) < ($1.rank, -$1.weight, $1.site.host) }
-            .prefix(limit).map(\.site)
+        return found.map(\.site)
     }
 
     /// The rest of an address the user has started: the first of `hosts` that begins with what was typed,
@@ -722,7 +802,7 @@ extension BrowserPreferences {
     }
 }
 
-/// Only tabs the browser has already cleared for suggestion may enter this list.
+/// An immutable snapshot of an unlocked tab in the same browsing mode.
 public struct OpenTabCandidate: Identifiable, Sendable {
     public let id: UUID
     public let title: String
@@ -734,6 +814,18 @@ public struct OpenTabCandidate: Identifiable, Sendable {
         self.title = title
         self.displayHost = displayHost
         self.url = url
+    }
+
+    @concurrent public static func suggestions(in tabs: [Self], matching typed: String?,
+                                               excluding: @Sendable (URL) -> Bool) async -> [Self] {
+        func eligible(_ tab: Self) -> Bool {
+            guard let url = tab.url else { return false }
+            return !excluding(url)
+        }
+        guard let typed else { return tabs.filter(eligible) }
+        return AddressSuggestions.matches(typed, in: tabs, limit: 3, eligible: eligible) {
+            [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
+        }
     }
 }
 
@@ -751,9 +843,7 @@ public struct AddressSuggestionSections {
         let direct = resolved?.kind == .direct ? resolved?.url : nil
         address = direct
         sites = local?.sites.filter { $0.url != direct } ?? []
-        tabs = AddressSuggestions.matches(typed, in: openTabs, limit: 3) {
-            [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
-        }
+        tabs = openTabs
         let listed = Set(sites.map(\.url) + tabs.compactMap(\.url) + [direct].compactMap { $0 })
         pages = local?.pages(besides: listed) ?? []
 

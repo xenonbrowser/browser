@@ -114,7 +114,8 @@ extension BrowserSessionTests {
         let ranked = await browser.library.suggestions(for: "news.example", in: start).value
         XCTAssertTrue(ranked.pages(besides: []).isEmpty)
         XCTAssertTrue(ranked.sites.isEmpty)
-        XCTAssertTrue(browser.library.suggestedTabs(in: start).isEmpty)
+        let suggested = await browser.library.suggestedTabs(in: start)
+        XCTAssertTrue(suggested.isEmpty)
         XCTAssertEqual(browser.profile.history.map(\.url), [other])
         browser.tabManager.close(page)
         XCTAssertTrue(browser.tabManager.recentlyClosed.isEmpty)
@@ -1482,7 +1483,8 @@ extension BrowserSessionTests {
         let ranked = await browser.library.suggestions(for: "videos.example.xxx", in: start).value
         XCTAssertTrue(ranked.pages(besides: []).isEmpty)
         XCTAssertTrue(ranked.sites.isEmpty)
-        XCTAssertTrue(browser.library.suggestedTabs(in: start).isEmpty)
+        let suggested = await browser.library.suggestedTabs(in: start)
+        XCTAssertTrue(suggested.isEmpty)
 
         browser.tabManager.close(page)
         XCTAssertFalse(browser.tabManager.recentlyClosed.contains { $0.url == adultTLD })
@@ -1525,7 +1527,8 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.privacy.isLocked(existing))
         XCTAssertTrue(browser.privacy.privateIsLocked)
         XCTAssertTrue(browser.tabManager.listedTabs(private: true).isEmpty)
-        XCTAssertTrue(browser.library.suggestedTabs(in: fresh).isEmpty)
+        let suggested = await browser.library.suggestedTabs(in: fresh)
+        XCTAssertTrue(suggested.isEmpty)
 
         browser.open(URL(string: "xenon://private")!)
         let fromShortcut = try XCTUnwrap(browser.tabManager.selectedTab)
@@ -1679,8 +1682,16 @@ extension BrowserSessionTests {
     func testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions() async throws {
         let history = try await LockedHistory()
         defer { history.fixture.remove() }
+        let tab = try XCTUnwrap(history.first.tabManager.selectedTab)
+        func favoriteHosts() async -> [String] {
+            await history.first.library.favoriteOffers(in: tab).flatMap(\.pages).compactMap { $0.url.host }
+        }
+        let unlocked = await favoriteHosts()
+        XCTAssertTrue(unlocked.contains("locked-history.example"))
         history.relock()
         try await history.assertOffersHistory(false, in: history.first)
+        let locked = await favoriteHosts()
+        XCTAssertFalse(locked.contains("locked-history.example"))
     }
 
     func testLockedHistoryRejectsAFailedOrStaleApproval() async throws {

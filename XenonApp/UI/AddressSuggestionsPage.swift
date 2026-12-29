@@ -29,8 +29,11 @@ struct AddressSuggestionsPage: View {
     private struct Edit: Equatable {
         let typed: String
         let revision: Int
+        let tabID: UUID
+        let openTabs: Bool
     }
-    @State private var ranked: (revision: Int, results: AddressSuggestions.LocalResults)?
+    @State private var ranked: (tabID: UUID, revision: Int, results: AddressSuggestions.LocalResults)?
+    @State private var matched: (edit: Edit, tabs: [(candidate: OpenTabCandidate, tab: BrowserTab)])?
     @State private var remote = AddressSuggestions.ProviderResults()
     @AppStorage(ToolbarOptions.suggestionsKey) private var searchSuggestions = true
     @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
@@ -47,19 +50,19 @@ struct AddressSuggestionsPage: View {
     var body: some View {
         let engine = browser.profile.preferences.searchEngine
         let requestURL = providerURL
-        let edit = Edit(typed: typed, revision: browser.library.suggestionRevision)
+        let edit = Edit(typed: typed, revision: browser.library.suggestionRevision, tabID: tab.id, openTabs: openTabs)
         // Keep this tab's matches through typing, but never show a removed bookmark or cleared visit.
-        let local = ranked?.revision == edit.revision ? ranked?.results : nil
-        let candidates = openTabs ? browser.library.suggestedTabs(in: tab) : []
+        let local = ranked?.tabID == tab.id && ranked?.revision == edit.revision ? ranked?.results : nil
+        let matches = matched?.edit == edit ? matched?.tabs ?? [] : []
+        let tabs = matches.filter { $0.tab.url == $0.candidate.url && !browser.privacy.isLocked($0.tab) }
         let sections = AddressSuggestionSections(
             typed: typed, engine: engine, local: local,
-            openTabs: candidates.map { OpenTabCandidate(id: $0.id, title: $0.title, displayHost: $0.displayHost, url: $0.url) },
+            openTabs: tabs.map(\.candidate),
             pastSearches: pastSearches ? browser.library.suggestedActivity(in: tab).searches : [],
             provider: remote.rows(for: requestURL)
         )
         let address = sections.address
         let sites = sections.sites
-        let tabs = sections.tabs.compactMap { match in candidates.first { $0.id == match.id } }
         let pages = sections.pages
         let searches = sections.searches
         let sky = onStartPage && artwork && address == nil && !sites.isEmpty
@@ -90,7 +93,7 @@ struct AddressSuggestionsPage: View {
                 }
                 if !tabs.isEmpty {
                     StartHeading("Open Tabs")
-                    ForEach(tabs) { other in
+                    ForEach(tabs.map(\.tab)) { other in
                         if let url = other.shownAddress, let host = other.displayHost {
                             LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
                                        accessoryTitle: "Switch to Tab", suggestion: true) { _ in
@@ -200,7 +203,15 @@ struct AddressSuggestionsPage: View {
             let work = browser.library.suggestions(for: typed, in: tab)
             let results = await work.value
             guard !work.isCancelled, !Task.isCancelled else { return }
-            ranked = (edit.revision, results)
+            ranked = (edit.tabID, edit.revision, results)
+        }
+        .task(id: edit) {
+            guard edit.openTabs, !Task.isCancelled else { return }
+            let candidates = await browser.library.suggestedTabs(in: tab, matching: typed)
+            guard !Task.isCancelled, browser.library.suggestionRevision == edit.revision else { return }
+            matched = (edit, candidates.compactMap { match in
+                browser.tabManager.tabs.first { $0.id == match.id }.map { (match, $0) }
+            })
         }
         // The local sections stay on screen while the provider answers the current edit.
         .task(id: requestURL) {
