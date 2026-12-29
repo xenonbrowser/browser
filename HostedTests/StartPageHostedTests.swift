@@ -6,6 +6,26 @@ import XCTest
 import XenonCore
 
 final class StartPageHostedTests: HostedView {
+    func testReduceMotionKeepsTheMarkStillWhenTapped() async throws {
+        let host = try await HostedBrowser(in: self)
+        let snow = SnowMotion()
+        let window = try host.mount(StartPageMark().browserPalette(.christmas.previewingBackground)
+            .environment(\.snowpack, snow)
+            .environment(\._accessibilityReduceMotion, true)
+            .padding(40).background(Color.black))
+        let button = try await settledElement("Make Xenon sparkle", in: window)
+        let bounds = window.convert(button.accessibilityFrame, from: window.screen.coordinateSpace)
+        let samples = [-1.0, 1.0].map { CGPoint(x: bounds.midX + $0 * (bounds.width / 2 + 2), y: bounds.midY) }
+        let before = try await windowPixels(window, at: samples)
+        let tap = Date.now
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        XCTAssertLessThan(snow.force(at: tap, orientation: .portrait).dy, 0, "The tap must still nudge the snow")
+        // The mark advances only on drawn frames. Its halo must stay dark after the tap.
+        for _ in 0..<6 { try await commitDisplay(of: window) }
+        let after = try await windowPixels(window, at: samples)
+        XCTAssertEqual(after.map(\.green), before.map(\.green), "The mark lit up: \(after)")
+    }
+
     func testEditingAWebsiteKeepsTheStartPageGutter() async throws {
         let host = try await favorites(count: 4)
         host.defaults.set(0.0, forKey: "xenon.pill.fraction")
