@@ -116,7 +116,7 @@ struct NewTabView: View {
     private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
-         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil,
+         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat, previewInsets: EdgeInsets? = nil,
          previewHeight: CGFloat = .infinity, margins: EdgeInsets = EdgeInsets()) {
         self.margins = margins
         self.tab = tab
@@ -149,7 +149,17 @@ struct NewTabView: View {
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.glowKey) private var glow = true
-    private var contentTop: CGFloat { (margins.top > 0 ? 0 : topInset) + (controlsEdge == .top ? controlsHeight : 0) }
+    // Move Aside can put the address on a row beyond the old rail. Follow this tab’s
+    // actual edge and reach, keeping any extra space its editor needs while typing.
+    private var address: (edge: VerticalEdge, height: CGFloat) {
+        guard let placement = controls[tab.id] else { return (controlsEdge, controlsHeight) }
+        let edge = placement.addressEdge
+        let reach = edge == .top ? placement.insets.top : placement.insets.bottom
+        let reserved = edge == controlsEdge ? controlsHeight : 0
+        return (edge, max(reserved, BrowserLayout.addressRoom(reach: reach)))
+    }
+
+    private var contentTop: CGFloat { (margins.top > 0 ? 0 : topInset) + (address.edge == .top ? address.height : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground, support: store) }
     @ViewBuilder private var airborneSnow: some View {
@@ -313,8 +323,8 @@ struct NewTabView: View {
             .onTapGesture {
                 UIApplication.shared.hideKeyboard()
             }
-            .safeAreaInset(edge: controlsEdge, spacing: 0) {
-                Color.clear.frame(height: glow && controlsEdge == .top ? 0 : controlsHeight)
+            .safeAreaInset(edge: address.edge, spacing: 0) {
+                Color.clear.frame(height: glow && address.edge == .top ? 0 : address.height)
             }
         }
     }

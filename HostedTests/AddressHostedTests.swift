@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -5,6 +6,49 @@ import XCTest
 import XenonCore
 
 final class AddressHostedTests: HostedView {
+    func testNarrowAddressMakesRoomForTheHostBeforeTheProfile() async throws {
+        let host = try await toolbarBrowser { defaults in
+            defaults.set("Top", forKey: AddressPosition.foldedKey)
+            defaults.set(1.0, forKey: "xenon.pill.fraction")
+        }
+        host.profiles.showsIcon = true
+        try await host.load(LocalPageFixture { _ in ("text/html", Data("<title>Local</title>".utf8)) })
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        tab.controlsAside = true
+        let window = try host.mount(.browser, variant: .init(size: CGSize(width: 320, height: 720)))
+        try await settledElement("Xenon menu", in: window)
+        XCTAssertNil(accessible("Address bar profile", in: window))
+        let address = try XCTUnwrap(accessible("Address", in: window) { $0 is UITextView })
+        XCTAssertGreaterThan(address.accessibilityFrame.width, 72)
+    }
+
+    func testPullingAMovedAddressInwardOpensTabOverview() async throws {
+        for top in [true, false] {
+            let host = try await toolbarBrowser()
+            let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+            tab.controlsAside = true
+            var opened = false
+            let chrome = host.chrome(for: tab, size: HostedSize.phone, atTop: !top) { opened = true }
+            let window = try host.mount(chrome.ignoresSafeArea())
+            let frame = try await settledElement("Address", in: window) { $0 is UITextView }.accessibilityFrame
+            let start = CGPoint(x: frame.midX, y: frame.midY)
+            let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
+            XCTAssertEqual(start.y < bounds.midY, top)
+            try await gesture(in: window, from: start, to: CGPoint(x: start.x, y: start.y + (top ? 100 : -100)))
+            XCTAssertTrue(opened, "Address at top: \(top)")
+            hostedScene.dismantleWindows()
+        }
+    }
+
+    func testStartPageCentersItsPromptWithoutWebsiteControls() async throws {
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        let address = try await settledElement("Address", in: window) { $0 is UITextView }.accessibilityFrame
+        let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
+        XCTAssertNil(accessible("No website connection", in: window))
+        XCTAssertEqual(address.midX, bounds.midX, accuracy: 1)
+    }
+
     private func replaceSuffix(_ field: UITextView) async throws {
         XCTAssertTrue(field.isFirstResponder)
         field.insertText("x")

@@ -44,6 +44,12 @@ struct LayoutPreferences: DynamicProperty {
     func clearsCamera(_ layout: ToolbarLayout) -> Binding<Bool> { layout == .compact ? $clearsCameraFolded : $clearsCameraOpen }
     func zoom(_ layout: ToolbarLayout) -> Binding<Double> { layout == .compact ? $foldedZoom : $openZoom }
 
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+
+    func canHideStatusBar(in layout: ToolbarLayout, style: BrowserStyle) -> Bool {
+        supportsMultipleWindows && layout == .wide && style == .xenon
+    }
+
     /// Kept for a display and not for a window's size: pass `BrowserWindow.display`, not its `layout`.
     func style(on display: ToolbarLayout) -> BrowserStyle {
         BrowserStyle(stored: display == .compact ? foldedStyle : openStyle)
@@ -191,6 +197,7 @@ struct PageControls: PreferenceKey, Equatable {
     }
 
     let rail: CGRect?
+    let addressEdge: VerticalEdge
     let insets: EdgeInsets
     let editingAddress: Bool
     /// Suggestions, or the start page that stands in while the address is typed in, hide the whole page.
@@ -204,7 +211,8 @@ struct PageControls: PreferenceKey, Equatable {
         self.editingAddress = editingAddress
         self.coversPage = coversPage
         self.offersFeedbackIntro = offersFeedbackIntro
-        let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
+        addressEdge = controls.addressAtTop ? .top : .bottom
+        let top = controls.addressAtTop && controls.address.minY >= 0 ? controls.address.maxY : 0
         rail = hasButtons && !controls.bar ? controls.buttons : nil
         let side = rail.map { controls.onRight ? size.width - $0.minX : $0.maxX } ?? 0
         let leading = controls.onRight == (direction == .rightToLeft)
@@ -237,8 +245,8 @@ struct BrowserChrome: View {
     let addressAtTop: Bool
     /// The Browser Layout of the display the window is on.
     let style: BrowserStyle
-    /// The inset under this pane, including any docked keyboard.
-    let safeBottom: CGFloat
+    var bleed = EdgeInsets()
+    private var safeBottom: CGFloat { bleed.bottom }
     let hasKeyboard: Bool
     /// How far an iPad window's own buttons reach along the row of an address at the top.
     var windowControls: CGFloat = 0
@@ -377,13 +385,16 @@ struct BrowserChrome: View {
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         // Keep the outside edge anchored to the top of the pane or the keyboard as lines wrap.
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
-        let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
+        let reach = atTop ? address.maxY : editingSize.height - address.minY
+        let controlsHeight = BrowserLayout.addressRoom(reach: reach) + growth + held
         ZStack {
             if isEditing {
                 // The editing surface covers the page, even when the field occupies just one leaf.
                 ZStack {
                     if showStartPage, !onStartPage {
-                        NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight, margins: margins)
+                        NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight,
+                                   topInset: bleed.top, sideInset: bleed.leading, paneWidth: size.width, margins: margins)
+                            .environment(\.pageControls, [tab.id: pageControls])
                     } else if !showStartPage, typed.isEmpty {
                         Color.black.opacity(0.4)
                             .ignoresSafeArea()
@@ -423,14 +434,20 @@ struct BrowserChrome: View {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, isPrivate: tab.isPrivate,
                                             action: browser.haptics.action { showToolbars() })
                 // The nub follows the finger, though not off its own edge.
-                .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
+                .offset(x: inward * max(inward * drag.width, 0), y: controls.bar ? 0 : drag.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                     .updating($drag) { value, state, _ in state = value.translation }
                     .onEnded { value in
                         let move = value.translation
                         let drop = CGPoint(x: nub.midX + move.width, y: nub.midY + move.height)
                         let across = (drop.x + chrome.minX > page.midX) != controls.onRight
-                        if across || abs(move.height) >= abs(move.width) {
+                        let vertical = abs(move.height) >= abs(move.width)
+                        if controls.bar && vertical { return }
+                        if controls.bar && across {
+                            guard pinnedRight == nil else { return }
+                            withAnimation(motion) { switchEdge() }
+                            browser.haptics.play(.tap)
+                        } else if across || vertical {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
                             showToolbars()
@@ -438,8 +455,8 @@ struct BrowserChrome: View {
                         }
                     })
                 .accessibilityValue(tab.displayHost ?? "")
-                .accessibilityActions { moveActions }
-                .help("Show toolbars. Drag to move the buttons.")
+                .accessibilityActions { moveActions(bar: controls.bar) }
+                .help(controls.bar ? "Show toolbars. Drag across to switch edges." : "Show toolbars. Drag to move the buttons.")
                 .position(x: nub.midX, y: nub.midY + band)
                 .transition(.offset(x: -inward * BrowserLayout.recallTarget(for: nub.size).width).combined(with: .opacity))
             }
@@ -448,7 +465,7 @@ struct BrowserChrome: View {
             // fills nothing.
             if !tucked || (typingOnPage && holdsAddress) {
                 let anchor = atTop ? UnitPoint.top : .bottom
-                addressPill
+                addressPill(controls)
                     .frame(width: address.width, height: isEditing ? nil : address.height)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { editorHeight = $0 }
@@ -626,9 +643,10 @@ struct BrowserChrome: View {
         }
     }
 
-    private var addressPill: some View {
+    private func addressPill(_ controls: BrowserLayout.Controls) -> some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
-                     handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) },
+                     handoffInset: $handoffInset, safeBottom: safeBottom, restingWidth: controls.address.width,
+                     profileSettings: { openSettings(.profiles) },
                      pageTools: { connectionTools }) {
             pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
@@ -642,8 +660,11 @@ struct BrowserChrome: View {
         .onChange(of: tab.id) { popout = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-            let pull = addressAtTop ? drag.translation.height : -drag.translation.height
-            if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
+            let pull = controls.addressAtTop ? drag.translation.height : -drag.translation.height
+            if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) {
+                showTabs()
+                browser.haptics.play(.open)
+            }
         })
     }
 
@@ -655,7 +676,7 @@ struct BrowserChrome: View {
                 if buttons.hasMenu { moreButtons(buttons) }
             }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
-                .accessibilityActions { if !hasHandle { moveActions } }
+                .accessibilityActions { if !hasHandle { moveActions() } }
         }
         // The pill follows the finger, so the drag is measured against the screen.
         .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -689,10 +710,12 @@ struct BrowserChrome: View {
     }
 
     /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
-    @ViewBuilder private var moveActions: some View {
+    @ViewBuilder private func moveActions(bar: Bool = false) -> some View {
         Button("Move to the other edge", action: switchEdge)
-        Button("Move up") { fraction = max(fraction - 0.1, 0) }
-        Button("Move down") { fraction = min(fraction + 0.1, 1) }
+        if !bar {
+            Button("Move up") { fraction = max(fraction - 0.1, 0) }
+            Button("Move down") { fraction = min(fraction + 0.1, 1) }
+        }
         Button(asideTitle) { tab.controlsAside.toggle() }
     }
 

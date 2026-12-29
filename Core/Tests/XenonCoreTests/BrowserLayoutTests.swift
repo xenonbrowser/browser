@@ -138,6 +138,27 @@ struct BrowserLayoutTests {
                                                   pane: CGSize(width: 834, height: 1158)) == 0)
     }
 
+    @Test(arguments: [CGFloat(240), 320], [4, 8])
+    func narrowAddressesKeepTheirOwnRowWhenMovedAside(width: CGFloat, slots: Int) {
+        let pane = CGSize(width: width, height: 720)
+        for top in [true, false] {
+            func controls(aside: Bool) -> BrowserLayout.Controls {
+                BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: top, windowControls: 62,
+                                       atBottom: false, beside: false, onRight: true, fraction: top ? 1 : 0,
+                                       handle: true, aside: aside) { room, _ in min(room, slots) }
+            }
+            let home = controls(aside: false), moved = controls(aside: true)
+            #expect(!moved.address.intersects(home.buttons))
+            #expect(!moved.address.intersects(home.address))
+            #expect(moved.address.width >= 220)
+            #expect(moved.address.minX >= 0 && moved.address.maxX <= width)
+            #expect(!moved.address.intersects(moved.buttons))
+            #expect(!moved.address.intersects(CGRect(x: 21, y: 11, width: 41, height: 22)))
+        }
+        let blocked = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: true, windowControls: width)
+        #expect(blocked.size.width >= 0 && !blocked.isNull)
+    }
+
     @Test func addressPillSitsInTheLaneOrFloatsInsideThePane() {
         let cover = CGSize(width: 466, height: 562)
         let lane = CGRect(x: 0, y: -68, width: 276, height: 68)
@@ -532,6 +553,14 @@ struct BrowserLayoutTests {
         #expect(layout.primary.intersection(division).isEmpty)
         #expect(companion.intersection(division).isEmpty)
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))
+    }
+
+    @Test func toolbarTrayCollapsesBeforeThePaneHasHeight() {
+        let pane = CGSize(width: 320, height: 0)
+        let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false,
+                                               beside: false, onRight: true, fraction: 1, handle: true) { _, _ in 0 }
+        let tray = BrowserLayout.toolbarEditor(pane: pane, placement: placement, slots: 3).tray
+        #expect(tray.size.height == 0)
     }
 
     @Test(arguments: [CGSize(width: 320, height: 568), CGSize(width: 844, height: 320),

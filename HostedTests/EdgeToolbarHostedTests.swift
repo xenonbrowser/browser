@@ -5,6 +5,44 @@ import XCTest
 import XenonCore
 
 final class EdgeToolbarHostedTests: HostedView {
+    func testEditorSeparatesThePickerFromTheActionsWhenSpaceIsTight() async throws {
+        for variant in [HostedVariant(size: CGSize(width: 320, height: 720)),
+                        HostedVariant(size: HostedSize.padPortrait, style: .dark, textSize: .accessibilityLarge)] {
+            let host = try await toolbarBrowser()
+            let window = try host.mount(.browser, variant: variant)
+            try await edit(window)
+            let done = try await settledElement("Done", in: window).accessibilityFrame
+            let picker = try XCTUnwrap(elements(in: window) { $0 is UISegmentedControl }.first)
+            XCTAssertGreaterThanOrEqual(picker.accessibilityFrame.minY, done.maxY)
+            hostedScene.dismantleWindows()
+        }
+    }
+
+    func testBottomBarEdgeTabLeavesTheSideToolbarHeightAlone() async throws {
+        let host = try await toolbarBrowser { defaults in
+            defaults.set(true, forKey: ToolbarOptions.bottomKey)
+            defaults.set(true, forKey: ToolbarOptions.rightKey)
+            defaults.set(0.25, forKey: "xenon.pill.fraction")
+            defaults.set(HiddenToolbars.edgeTab.rawValue, forKey: HiddenToolbars.key)
+        }
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        tab.controls = .away
+        let window = try host.mount(.browser, variant: portrait)
+        let frame = try await settledElement("Show toolbars", in: window).accessibilityFrame
+        let start = CGPoint(x: frame.midX - 5, y: frame.midY)
+        try await gesture(in: window, from: start, to: CGPoint(x: start.x, y: start.y - 160))
+        try await settledElement("Show toolbars", in: window) { $0.accessibilityFrame == frame }
+        XCTAssertEqual(host.defaults.double(forKey: "xenon.pill.fraction"), 0.25)
+        let center = window.convert(window.bounds, to: window.screen.coordinateSpace).midX
+        try await gesture(in: window, from: start, to: CGPoint(x: center - 100, y: start.y))
+        let crossed = try await settledElement("Show toolbars", in: window) { $0.accessibilityFrame.midX < center }
+        XCTAssertEqual(host.defaults.double(forKey: "xenon.pill.fraction"), 0.25)
+        let left = crossed.accessibilityFrame
+        try await gesture(in: window, from: CGPoint(x: left.midX + 5, y: left.midY),
+                          to: CGPoint(x: left.midX + 100, y: left.midY))
+        try await awaitElement("Tabs", in: window)
+    }
+
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
     private let fullRail = "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"
 

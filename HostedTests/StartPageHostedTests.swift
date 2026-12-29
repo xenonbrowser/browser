@@ -6,6 +6,31 @@ import XCTest
 import XenonCore
 
 final class StartPageHostedTests: HostedView {
+    func testEditingAWebsiteKeepsTheStartPageGutter() async throws {
+        let host = try await favorites(count: 4)
+        host.defaults.set(0.0, forKey: "xenon.pill.fraction")
+        try await host.load(LocalPageFixture { _ in ("text/html", Data("<title>Local</title>".utf8)) })
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let rail = try await settledElement("Toolbar handle", in: window).accessibilityFrame
+        _ = try await edit(tab, in: window)
+        let header = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertLessThanOrEqual(header.maxX, rail.minX)
+    }
+
+    func testEditingBelowWindowButtonsKeepsTheStartPageHeaderClear() async throws {
+        let host = try await favorites(count: 1)
+        try await host.load(LocalPageFixture { _ in ("text/html", Data("<title>Local</title>".utf8)) })
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let size = CGSize(width: 240, height: 720)
+        let chrome = host.chrome(for: tab, size: size, atTop: true, windowControls: 62)
+        let window = try host.mount(chrome, variant: .init(size: size))
+        _ = try await edit(tab, in: window)
+        let cancel = try await settledElement("Cancel", in: window).accessibilityFrame
+        let header = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertGreaterThanOrEqual(header.minY, cancel.maxY)
+    }
+
     private func favorites(count: Int, first: URL? = nil) async throws -> HostedBrowser {
         try await HostedBrowser(in: self) { fixture in
             let links = (1...count).map { index in
@@ -38,6 +63,19 @@ final class StartPageHostedTests: HostedView {
         let colors = try await windowPixels(window, at: samples)
         XCTAssertGreaterThan(colors[1].red, max(colors[0].red, colors[2].red),
                              "The dark center should follow the mark across the fold")
+    }
+
+    func testMovedAddressLeavesTheStartPageContentClearOfTheOldRail() async throws {
+        let host = try await favorites(count: 4)
+        host.defaults.set("Bottom", forKey: AddressPosition.foldedKey)
+        host.defaults.set("handle,tabs,settings,share", forKey: ToolbarButton.key)
+        host.defaults.set(0.0, forKey: "xenon.pill.fraction")
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        tab.controlsAside = true
+        let window = try host.mount(.browser, variant: .init(size: CGSize(width: 320, height: 720)))
+        let menu = try await settledElement("Xenon menu", in: window).accessibilityFrame
+        let mark = try await settledElement("Make Xenon sparkle", in: window).accessibilityFrame
+        XCTAssertLessThanOrEqual(menu.maxY, mark.minY)
     }
 
     func testTopAddressLeavesTheStartPageMarkClear() async throws {
