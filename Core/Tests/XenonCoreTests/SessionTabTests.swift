@@ -1737,6 +1737,33 @@ extension BrowserSessionTests {
         XCTAssertFalse(history.second.privacy.historyLocked)
     }
 
+    func testUnrelatedDefaultsWriteSkipsAllLoadedTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.tabManager.finishRestoration()
+        let tabs = [first, second].flatMap { window in
+            (0..<10).map { _ in window.tabManager.newTab(select: false) }
+        }
+        for tab in tabs { _ = tab.displayWebView() }
+        defer { for tab in tabs { tab.discardUnusedWebView() } }
+        try await rendered("All 20 tabs installed their initial scripts") { tabs.allSatisfy(\.pageScriptsReady) }
+
+        // A preference refresh asks the window for the page's Dark Pages override, even on a blank page.
+        let hosts = tabs.map(\.standIn)
+        func reads() -> Int { hosts.reduce(0) { $0 + $1.siteSettingsReads } }
+        let before = reads()
+        fixture.defaults.set("saved", forKey: "unrelated")
+        // The defaults observers deliver to the main queue. Cross their delivery before sampling.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        XCTAssertEqual(reads() - before, 0)
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        try await rendered("Dark Pages reached both windows") { tabs.allSatisfy(\.lastDarkPreference) }
+        XCTAssertTrue(hosts.allSatisfy { $0.siteSettingsReads > 0 })
+    }
+
     func testOpenSitePanelTracksDarkPageDefaultsFromAnotherWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

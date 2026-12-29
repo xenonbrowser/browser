@@ -57,8 +57,10 @@ final class StandInHost: BrowserTabHost {
         linkVerdict?(url) ?? window?.linkVerdict(for: url, in: tab) ?? .stay
     }
     func noteAppFound(for url: URL, from tab: BrowserTab) { window?.noteAppFound(for: url, from: tab) }
+    private(set) var siteSettingsReads = 0
     func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings {
-        window?.siteSettings(for: page, in: tab) ?? SiteSettings()
+        siteSettingsReads += 1
+        return window?.siteSettings(for: page, in: tab) ?? SiteSettings()
     }
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) { window?.rememberDarkPage(choice, for: page, in: tab) }
     func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab) { window?.rememberLocation(allowed, for: page, in: tab) }

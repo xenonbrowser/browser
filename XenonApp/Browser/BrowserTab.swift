@@ -110,7 +110,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
     private var darkPages: DarkPages?
     private var cookieAnswers: (engine: WKUserScript, probe: WKUserScript)?
-    private var scriptDefaults: AnyCancellable?
     private var scriptPreparation: Task<Void, Never>?
     private var webProcessWarmup: Task<Void, Never>?
     private var installedScripts: InstalledScripts?
@@ -476,18 +475,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         observeWebView(webView)
-        scriptDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.applyDarkPagesSetting(ifChanged: true)
-                self.popUps.refreshPopUpBanner()
-                self.reader.refreshReaderAppearance()
-                if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
-                    self.cookieAnswers = nil
-                    self.installScripts(in: view, dark: self.darkPages?.installed ?? false)
-                }
-            }
         webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
             Task { @MainActor in self?.applyDarkPagesSetting(ifChanged: true) }
         }
@@ -551,7 +538,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func releaseWebView(_ webView: WKWebView) {
         observations.removeAll()
-        scriptDefaults = nil
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
@@ -1224,6 +1210,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
         darkPageOverride(for: page) ?? inheritedDarkPage(for: page).enabled(darkAppearance: view.traitCollection.userInterfaceStyle == .dark)
+    }
+
+    /// Values that can change an already loaded document without a site settings edit.
+    struct Preferences: Equatable {
+        let darkPages: String?
+        let privateDarkPages: String?
+        let popUpBanners: Bool
+        let reader: ReaderAppearance.Selection
+        let answerCookies: Bool
+
+        @MainActor init(_ defaults: UserDefaults) {
+            darkPages = defaults.string(forKey: BrowserTab.darkPagesKey)
+            privateDarkPages = defaults.string(forKey: BrowserTab.privateDarkPagesKey)
+            popUpBanners = NoticeKind.popUps.enabled(in: defaults)
+            reader = ReaderAppearance.Selection(defaults)
+            answerCookies = defaults.bool(forKey: BrowserTab.cookiePopupsKey)
+        }
+    }
+
+    func preferencesChanged(from old: Preferences, to new: Preferences) {
+        if old.darkPages != new.darkPages || (isPrivate && old.privateDarkPages != new.privateDarkPages) {
+            applyDarkPagesSetting(ifChanged: true)
+        }
+        if old.popUpBanners != new.popUpBanners { popUps.refreshPopUpBanner() }
+        if old.reader != new.reader { reader.refreshReaderAppearance() }
+        if old.answerCookies != new.answerCookies, !new.answerCookies, cookieAnswers != nil, let view = loadedWebView {
+            cookieAnswers = nil
+            installScripts(in: view, dark: darkPages?.installed ?? false)
+        }
     }
 
     private func applyDarkPagesSetting(ifChanged: Bool = false) {

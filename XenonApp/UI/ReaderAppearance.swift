@@ -56,6 +56,19 @@ struct ReaderAppearance: View {
     // Keep the original preset values distinct from installed families with the same name.
     private static let familyPrefix = "family:"
 
+    struct Selection: Equatable {
+        let paper: Paper
+        let font: String?
+        let scale: Int
+
+        @MainActor init(_ defaults: UserDefaults) {
+            paper = defaults.string(forKey: paperKey).flatMap(Paper.init(rawValue:)) ?? .auto
+            font = defaults.string(forKey: faceKey)
+            let percent = defaults.integer(forKey: scaleKey)
+            scale = sizes.contains(percent) ? percent : 100
+        }
+    }
+
     static func installedFamily(in defaults: UserDefaults) -> String? {
         guard let choice = defaults.string(forKey: faceKey), choice.hasPrefix(familyPrefix) else { return nil }
         let family = String(choice.dropFirst(familyPrefix.count))
@@ -63,13 +76,12 @@ struct ReaderAppearance: View {
     }
 
     static func preferences(_ defaults: UserDefaults, traits: UITraitCollection, family: String?) -> [String: Any] {
-        let paper = defaults.string(forKey: paperKey).flatMap(Paper.init(rawValue:)) ?? .auto
-        let face = defaults.string(forKey: faceKey).flatMap(Face.init(rawValue:)) ?? .serif
-        let scale = defaults.integer(forKey: scaleKey)
+        let selection = Selection(defaults)
+        let face = selection.font.flatMap(Face.init(rawValue:)) ?? .serif
         let base = UIFontMetrics(forTextStyle: .body).scaledValue(for: 19, compatibleWith: traits)
-        var values: [String: Any] = ["face": face.css, "size": base * CGFloat(sizes.contains(scale) ? scale : 100) / 100]
+        var values: [String: Any] = ["face": face.css, "size": base * CGFloat(selection.scale) / 100]
         if let family, family == installedFamily(in: defaults) { values["family"] = family }
-        if let colors = paper.colors {
+        if let colors = selection.paper.colors {
             values["paper"] = String(format: "#%06x", colors.paper)
             values["ink"] = String(format: "#%06x", colors.ink)
         }
