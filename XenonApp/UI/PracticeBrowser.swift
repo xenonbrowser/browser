@@ -153,7 +153,8 @@ struct PracticeBrowser: View {
                     }
             }
         }
-        .frame(height: 224)
+        // Keep two rows of draggable tiles in reach below the stacked editor header.
+        .frame(height: 300)
     }
 
     private func practiceCustomization() {
