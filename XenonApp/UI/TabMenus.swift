@@ -534,6 +534,7 @@ struct ProfileMenu: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(theme.ink)
+            .presentationBackground(theme.paper)
             .browserPalette(theme)
             .onDisappear {
                 let action = pending

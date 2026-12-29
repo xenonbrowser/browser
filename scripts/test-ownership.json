@@ -1221,6 +1221,7 @@
       "@address"
     ],
     "UI/TabMenus": [
+      "XenonTests/EdgeToolbarHostedTests/testNewBrowsingHasAnOpaqueReadingSurface",
       "XenonTests/TabOverviewHostedTests/testTabOptionsConfirmOpeningAndChangingLayoutOnce",
       "@manageProfiles",
       "@quickProfiles",

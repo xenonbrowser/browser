@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -77,14 +78,31 @@ final class EdgeToolbarHostedTests: HostedView {
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
     private let fullRail = "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"
 
-    private func switcher() async throws -> (HostedBrowser, UIWindow) {
+    private func switcher(focusWork: Bool = false, style: UIUserInterfaceStyle = .light) async throws -> (HostedBrowser, UIWindow) {
         let host = try await toolbarBrowser("backForward,handle,share,profiles,tabs")
-        host.profiles.create(name: "Work")
-        let window = try host.mount(.browser, variant: portrait)
+        let work = host.profiles.create(name: "Work")
+        let window = try host.mount(.browser, variant: .init(size: portrait.size, style: style))
         try await value("Switch Profile", equals: "Default", in: window)
+        if focusWork { host.profiles.setFocus(work.uuidString) }
         try await press("Switch Profile", in: window)
         try await awaitElement("Profile settings", in: window)
         return (host, window)
+    }
+
+    func testNewBrowsingHasAnOpaqueReadingSurface() async throws {
+        let (_, window) = try await switcher(focusWork: true, style: .dark)
+        let row = try await settledElement("Switch to Work", in: window)
+        let detail = try await control("New Browsing", in: window, prefix: true)
+        // Between the label and short value, artwork must not tint the background used for contrast.
+        let gap = CGPoint(x: row.accessibilityFrame.midX, y: detail.accessibilityFrame.midY)
+        let point = window.convert(gap, from: window.screen.coordinateSpace)
+        let pixel = try await windowPixels(window, at: [point])[0]
+        var values = EnvironmentValues()
+        values.colorScheme = .dark
+        let paper = XenonTheme.standard.paper.resolve(in: values)
+        XCTAssertEqual(Float(pixel.red), paper.red * 255, accuracy: 2)
+        XCTAssertEqual(Float(pixel.green), paper.green * 255, accuracy: 2)
+        XCTAssertEqual(Float(pixel.blue), paper.blue * 255, accuracy: 2)
     }
 
     func testFirstAddressLoadsAfterSwitchingIntoAProfile() async throws {
