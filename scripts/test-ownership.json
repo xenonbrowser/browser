@@ -1004,6 +1004,7 @@
     ],
     "UI/NewTabView": [
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
+      "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@launch",
       "@topAddress",

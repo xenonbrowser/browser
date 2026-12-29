@@ -177,9 +177,8 @@ struct NewTabView: View {
         let isPreview = previewInsets != nil
         // A short top inset in landscape must still leave room for the top of Gold's circle.
         let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
-        // A scroll view clips its sky to its own bounds. Where the column occupies only part of
-        // the page, draw that sky on the full backdrop and keep its horizon level with the mark.
-        let fullSky = margins != EdgeInsets()
+        // When the column starts below the fold, the sky extends above its scroll view.
+        let fullSky = margins.top > 0
         let skyTop = contentTop + margins.top + (margins.top > 0 ? topInset : 0)
         let sky = backgroundTheme.horizon(markSize: StartPageMark.side, centerY: skyTop + markTop + StartPageMark.side / 2)
             .frame(height: 212 + skyTop)
@@ -209,8 +208,9 @@ struct NewTabView: View {
                 }
                 .background(alignment: .top) {
                     if glow, !fullSky {
+                        // Extend equally on both sides of the mark so Gold's rings move with it.
                         sky.overlay { airborneSnow }
-                            .padding(.horizontal, -sideInset)
+                            .padding(.horizontal, -sideInset - margins.leading - margins.trailing)
                             .offset(y: -contentTop)
                     }
                 }
@@ -254,7 +254,8 @@ struct NewTabView: View {
             .buttonStyle(.plain)
             .padding(.bottom, 16)
         }
-        .padding(margins)
+        .padding(.top, margins.top)
+        .padding(.bottom, margins.bottom)
         .background {
             StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in
                 if fullSky { sky }
@@ -290,7 +291,9 @@ struct NewTabView: View {
         } else {
             // Extend the sky past the landscape camera margins, keeping controls in the safe area.
             ScrollView {
-                content.padding(.horizontal, sideInset)
+                content
+                    .padding(.leading, sideInset + margins.leading)
+                    .padding(.trailing, sideInset + margins.trailing)
             }
             .padding(.horizontal, -sideInset)
             .scrollPosition($position)
