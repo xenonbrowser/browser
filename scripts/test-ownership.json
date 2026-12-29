@@ -1078,6 +1078,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Shared/SettingsSurface": [
+      "XenonTests/SettingsHostedTests/testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch",
       "@lockedFeedback",
       "@settings",
       "@aboveHelp",

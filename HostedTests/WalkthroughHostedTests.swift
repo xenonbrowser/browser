@@ -350,6 +350,11 @@ final class WalkthroughHostedTests: HostedView {
         try await awaitElement("Welcome to Xenon", in: window)
         try await step(6, in: window)
         try await awaitElement("Privacy", in: window)
+        let detail = try await control("Xenon blocks ads", in: window, prefix: true)
+        XCTAssertTrue(detail.accessibilityLabel?.contains("declines optional cookies") == true,
+                      "The Privacy introduction should explain cookie choices before the switches")
+        let cookies = try await awaitElement("Answer Cookie Popups", in: window)
+        XCTAssertEqual(cookies.accessibilityLabel, "Answer Cookie Popups")
         let name = "Block Ads and Trackers"
         let initial = host.browser.profile.preferences.privacy.shieldLevel != .off
         try await flip(name, from: initial, in: window)

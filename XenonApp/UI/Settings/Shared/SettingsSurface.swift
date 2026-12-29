@@ -69,6 +69,7 @@ private struct SettingsSurface: ViewModifier {
 /// Place help outside the scrolling list or clipped toolbar rail that owns its anchor.
 struct SettingHelpPresenter: ViewModifier {
     @State private var activeHelp: UUID?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.browserAnimation) private var motion
 
     func body(content: Content) -> some View {
@@ -93,7 +94,8 @@ struct SettingHelpPresenter: ViewModifier {
                     .transition(.opacity)
                 }
             }
-            .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: activeHelp)
+            // Remove the old modal before VoiceOver moves to the new explanation or its button.
+            .animation(motion == nil || voiceOver ? nil : .easeOut(duration: 0.14), value: activeHelp)
             .onDisappear { activeHelp = nil }
     }
 }
@@ -106,16 +108,18 @@ private struct SettingHelpPopover: View {
     let targets: [CGRect]
     let close: () -> Void
     @Environment(\.browserTheme) private var theme
-    @Environment(\.browserAnimation) private var motion
-    @State private var measured: CGSize?
+    @AccessibilityFocusState(for: .voiceOver) private var reading: Bool
+    @State private var verticalHeight: CGFloat = 50
+    @State private var sideHeight: CGFloat?
 
     var body: some View {
-        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets, height: measured?.height ?? 50)
+        let placement = BrowserLayout.infoPopover(in: size, button: button, avoiding: targets,
+                                                  height: verticalHeight, sideHeight: sideHeight)
         let frame = placement.frame
         let anchor = CGPoint(x: button.midX - frame.minX, y: button.midY - frame.minY)
-        let ready = measured.map { abs($0.width - frame.width) < 1 } ?? false
         BrowserPopover(width: frame.width, anchor: anchor, vertical: placement.vertical, palette: theme) {
             Text(help.explanation)
+                .accessibilityFocused($reading)
                 .font(.callout)
                 .lineLimit(nil)
                 .multilineTextAlignment(.leading)
@@ -125,8 +129,13 @@ private struct SettingHelpPopover: View {
                 .padding(.trailing, 48)
                 .padding(.vertical, 10)
                 .frame(minHeight: 50)
-                .onGeometryChange(for: CGSize.self) { CGSize(width: $0.size.width, height: ceil($0.size.height)) } action: {
-                    measured = $0
+                // Measure each width independently. A side measurement can only resize the scroll viewport.
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { measured in
+                    if placement.vertical {
+                        verticalHeight = ceil(measured.height)
+                    } else {
+                        sideHeight = ceil(measured.height)
+                    }
                 }
         }
         .frame(height: frame.height)
@@ -137,11 +146,11 @@ private struct SettingHelpPopover: View {
                 .padding(.top, 3)
         }
         .position(x: frame.midX, y: frame.midY)
-        // Measurement and placement happen invisibly. Only opacity animates.
         .transaction { $0.animation = nil }
-        .opacity(ready ? 1 : 0)
-        .animation(motion == nil ? nil : .easeOut(duration: 0.14), value: ready)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
+        .onAppear { reading = true }
     }
 }
 
@@ -231,8 +240,6 @@ struct SettingHelpLabel: View {
         HStack(spacing: 0) {
             Text(title).lineLimit(nil).accessibilityHidden(isControlLabel)
             SettingHelpButton(title: title, explanation: explanation)
-                // Use the Form's existing row padding for the 44-point target.
-                .padding(.vertical, isControlLabel ? -10 : 0)
         }
     }
 }
@@ -242,6 +249,7 @@ struct SettingHelpButton: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.activeSettingHelp) private var activeHelp
     @State private var id = UUID()
+    @AccessibilityFocusState(for: .voiceOver) private var focused: Bool
     var title: String?
     let explanation: String
 
@@ -255,6 +263,10 @@ struct SettingHelpButton: View {
                 BrowserControl(title: "About \(title)", symbol: activeHelp.wrappedValue == id ? "info.circle.fill" : "info.circle",
                                action: toggle)
                     .foregroundStyle(theme.tint)
+                    .accessibilityFocused($focused)
+                    .onChange(of: activeHelp.wrappedValue) { previous, current in
+                        if previous == id && current == nil { focused = true }
+                    }
             } else {
                 Color.clear
                     .contentShape(Rectangle())
@@ -269,22 +281,34 @@ struct SettingHelpButton: View {
     }
 }
 
-extension View {
-    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
-        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
-        return Group {
+private struct SettingHelpRow: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let label: SettingHelpLabel
+    let picker: Bool
+
+    func body(content: Content) -> some View {
+        Group {
             if picker {
                 // Long values can flow below the name, unlike a fixed-width switch.
-                LabeledContent { self.labelsHidden() } label: { label }
+                LabeledContent { content.labelsHidden() } label: { label }
             } else {
-                HStack(spacing: 0) {
-                    label
-                    Spacer(minLength: 4)
-                    self.labelsHidden().fixedSize()
+                let stacked = typeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                                     : AnyLayout(HStackLayout(spacing: 4))
+                layout {
+                    label.frame(maxWidth: .infinity, alignment: .leading)
+                    content.labelsHidden().fixedSize()
                 }
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
+        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
+        return modifier(SettingHelpRow(label: label, picker: picker))
     }
 }
 

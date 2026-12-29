@@ -189,6 +189,10 @@ final class SettingsHostedTests: HostedView {
         try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY))
         let explanation = try await help("sell or share", in: window)
         let text = try XCTUnwrap(explanation.accessibilityLabel)
+        try await settledElement("Close help", in: window)
+        let modal = elements(in: window) { $0.accessibilityViewIsModal }
+        XCTAssertTrue(modal.contains { accessible(text, in: $0) != nil && accessible("Close help", in: $0) != nil },
+                      "VoiceOver must enter a modal containing the explanation and Close help")
         try await press("About " + privacy, in: window)
         try await awaitNoElement(text, in: window)
         try await value(privacy, equals: original, in: window)
@@ -207,6 +211,23 @@ final class SettingsHostedTests: HostedView {
         try await awaitNoElement(text, in: window)
         try await value(privacy, equals: original, in: window)
         try await value(cleaning, equals: initialCleaning, in: window)
+    }
+
+    func testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let title = SettingsPage.Control.excludeAdultSites
+        let window = try host.mount(Form {
+            settingToggle(title, isOn: .constant(false), "About this setting")
+        }.settingsPage("Unrecorded Sites"), variant: .init(size: HostedSize.phone, textSize: .accessibilityExtraExtraExtraLarge))
+        let info = try await settledElement("About " + title, in: window)
+        let toggle = try XCTUnwrap(elements(in: window) { $0 is UISwitch }.first as? UISwitch)
+        let frame = toggle.convert(toggle.bounds, to: window.screen.coordinateSpace)
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(frame.minY, info.accessibilityFrame.maxY)
+        XCTAssertGreaterThan(frame.midX, window.convert(window.bounds, to: window.screen.coordinateSpace).midX)
+        XCTAssertGreaterThanOrEqual(info.accessibilityFrame.width, 44)
+        XCTAssertGreaterThanOrEqual(info.accessibilityFrame.height, 44)
+        XCTAssertTrue(isHittable(info, in: window))
     }
 
     func testCloseHelpStaysVisibleWhenReadingLargeText() async throws {

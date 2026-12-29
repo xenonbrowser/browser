@@ -11,19 +11,16 @@ struct CookiePopupToggle: View {
     @Environment(BrowserStore.self) private var browser
     @AppStorage(BrowserTab.cookiePopupsKey) private var enabled = BrowserTab.cookiePopupsDefault
     var showsHelp = false
+    static let explanation = "Xenon declines optional cookies on supported sites."
 
     var body: some View {
         let title = SettingsPage.Control.answerCookiePopups
-        let explanation = "Xenon declines optional cookies on supported sites."
         Group {
             if showsHelp {
-                settingToggle(title, isOn: $enabled, explanation)
+                settingToggle(title, isOn: $enabled, Self.explanation)
             } else {
-                Toggle(isOn: $enabled) {
-                    Text(title)
-                    Text(explanation)
-                }
-                .accessibilityIdentifier(title)
+                Toggle(title, isOn: $enabled)
+                    .accessibilityIdentifier(title)
             }
         }
         .onChange(of: enabled) { browser.privacy.refreshPrivacy() }

@@ -1,0 +1,6 @@
+{"entries":[
+  {"category":"Fixed","summary":"VoiceOver reads Settings help when you open it and returns to the info button when you close it."},
+  {"category":"Fixed","summary":"Settings help no longer disappears when nearby buttons leave little room."},
+  {"category":"Fixed","summary":"At accessibility text sizes, Settings switches sit below their labels."},
+  {"category":"Changed","summary":"The Privacy walkthrough explains cookie choices above the switches."}
+]}
