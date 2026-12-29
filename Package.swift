@@ -38,6 +38,11 @@ let package = Package(
             path: "Core/Sources/XenonCore",
             resources: [.copy("Resources/PageScripts")]
         ),
+        .executableTarget(
+            name: "SettingsTool",
+            dependencies: ["XenonCore"],
+            path: "scripts/settings"
+        ),
         .testTarget(
             name: "XenonCoreTests",
             dependencies: [

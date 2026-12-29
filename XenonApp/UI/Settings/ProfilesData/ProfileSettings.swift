@@ -53,7 +53,7 @@ struct ProfileSettings: View {
                 }
             }
             Section {
-                Toggle("Show Profile Icon in Address Bar", isOn: $profiles.showsIcon)
+                Toggle(SettingsPage.Control.profileIcon, isOn: $profiles.showsIcon)
             }
             if profiles.hasAlternatives {
                 Section {
@@ -238,7 +238,7 @@ private struct ProfileEditor: View {
                     photos.status
                 }
                 Section {
-                    settingToggle("Lock Profile", isOn: $draft.locked,
+                    settingToggle(SettingsPage.Control.lockProfile, isOn: $draft.locked,
                                   "Require device authentication after switching profiles or leaving Xenon. Other windows using this profile lock immediately.")
                 }
             }

@@ -34,20 +34,19 @@ struct SettingsView: View {
         #endif
     }
 
-    @Environment(BrowserStore.self) private var browser
+    @Environment(BrowserStore.self) var browser
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     @Environment(\.christmasWeek) private var christmasWeek
     @Environment(\.regularCollection) private var regular
-    @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
+    @AppStorage(XenonTheme.Collection.themeKey) var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
-    @AppStorage(BrowserHaptics.Strength.key) private var strength = BrowserHaptics.Strength.standard
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
-    @State private var path: NavigationPath
+    @State var path: NavigationPath
     let fromPrivate: Bool
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
@@ -67,7 +66,9 @@ struct SettingsView: View {
 
     static let appearanceKey = "xenon.appearance.theme"
     static let appearances = ["Automatic", "Light", "Dark"]
-    private static let defaultBrowserTitle = "Default Browser"
+    @Environment(\.browserWindow) private var window
+    private var layouts = LayoutPreferences()
+    private var recall = HiddenToolbarPreferences()
 
     @State private var catalog = AppIconCatalog(categories: [])
     private var appIcon: AppIconEntry? {
@@ -78,25 +79,12 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    #if XENON_FEATURE_SYNC
-                    Section { pages(.sync) }
-                    #endif
-                    Section("Personalization") {
-                        pages(.browserTheme)
-                        appearancePicker
-                        pages(.appIcon, .startPage, .toolbars, .haptics, .notifications, .profiles)
-                    }
-                    Section("Browsing") {
-                        pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
-                        defaultBrowser
-                    }
-                    Section("Library") { libraryPages }
-                    Section("Xenon") {
-                        pages(.features, .support)
-                        pages(.feedback, .about)
+                    ForEach(SettingsPage.groups, id: \.title) { group in
+                        Section(group.title) {
+                            ForEach(group.pages) { page in row(page) }
+                        }
                     }
                 } else {
-                    defaultBrowser
                     results
                 }
             }
@@ -110,6 +98,9 @@ struct SettingsView: View {
             .navigationDestination(for: SettingsPage.self) { page in
                 destination(page).settingsPage(page.title)
             }
+            .navigationDestination(for: SettingsPage.Match.self) { match in
+                destination(match.page, focus: match.control).settingsPage(match.page.title)
+            }
             .task {
                 catalog = await AppIconCatalog.loadBundled()
             }
@@ -122,30 +113,13 @@ struct SettingsView: View {
     // Keep the field and controls in one row so opening search never adds another inset.
     private var header: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 8) {
-                if searching {
-                    SheetSearchField(prompt: "Search Settings", query: $query, focus: $searchFocused)
-                        .transition(.scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
-                } else {
-                    theme.sheetHeading("Settings")
-                        .layoutPriority(-1)
-                    Spacer(minLength: 0)
-                }
-                HStack(spacing: 4) {
-                    BrowserControl(title: searching ? "Close search" : "Search Settings",
-                                   symbol: searching ? "xmark" : "magnifyingglass",
-                                   feedback: searching ? .silent : .automatic) {
-                        withAnimation(motion) {
-                            searching.toggle()
-                            if !searching { query = "" }
-                        }
-                    }
-                    BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() }
-                }
-                .padding(.horizontal, 4)
-                .foregroundStyle(theme.ink)
-                .floatingBrowserControl()
-                .geometryGroup()
+            settingsSearchRow("Search Settings", query: $query, searching: searching, focus: $searchFocused,
+                              theme: theme, motion: motion, toggle: { searching.toggle() }) {
+                theme.sheetHeading("Settings")
+                    .layoutPriority(-1)
+                Spacer(minLength: 0)
+            } actions: {
+                BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() }
             }
             // Before iOS 26 the bar sizes this item to its ideal width, so give it the page's.
             .frame(width: pageWidth.map { max(0, $0 - 32) })
@@ -153,16 +127,12 @@ struct SettingsView: View {
         .ownBackground()
     }
 
-    private var appearancePicker: some View {
+    var appearancePicker: some View {
         Picker(selection: $appearance) {
             ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
         } label: {
-            rowLabel("Appearance", symbol: "circle.lefthalf.filled")
+            rowLabel(SettingsPage.appearance.title, symbol: SettingsPage.appearance.symbol)
         }
-    }
-
-    private var libraryPages: some View {
-        pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport)
     }
 
     /// A settings row's title beside its tinted icon tile, as the page rows show it.
@@ -170,11 +140,11 @@ struct SettingsView: View {
         Label { Text(title) } icon: { XenonTheme.glyph(symbol, color: theme.primary, styled: true) }
     }
 
-    @ViewBuilder private var defaultBrowser: some View {
-        if showsDefaultBrowser {
+    @ViewBuilder var defaultBrowser: some View {
+        if browser.profile.defaultBrowser.eligible {
             Button(action: browser.openDefaultApps) {
                 HStack {
-                    rowLabel(Self.defaultBrowserTitle, symbol: "globe")
+                    rowLabel(SettingsPage.defaultBrowser.title, symbol: SettingsPage.defaultBrowser.symbol)
                     Spacer()
                     if browser.profile.defaultBrowser.status == true {
                         Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
@@ -205,7 +175,7 @@ struct SettingsView: View {
         } else {
             let tint: Color = switch page {
             case .support: .pink
-            case .search, .readingList, .tabGroups, .features: theme.tertiary
+            case .search, .readingList, .tabGroups, .reading: theme.tertiary
             case .startPage, .privacy, .websiteSettings, .history, .importExport: theme.secondary
             default: theme.primary
             }
@@ -213,32 +183,22 @@ struct SettingsView: View {
         }
     }
 
-    private var showsDefaultBrowser: Bool {
-        browser.profile.defaultBrowser.eligible && SettingsPage.matcher(for: query)(Self.defaultBrowserTitle)
-    }
-
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
-                                          christmasWeek: christmasWeek, following: reports?.visible == true)
-        if matches.isEmpty && !showsDefaultBrowser {
+                                          christmasWeek: christmasWeek, following: reports?.visible == true,
+                                          defaultBrowser: browser.profile.defaultBrowser.eligible,
+                                          wideLayout: window.layout != .compact, canHideStatusBar: layouts.canHideStatusBar(in: window.layout, style: layouts.style(on: window.display)),
+                                          canHide: layouts.hiding(window.layout).wrappedValue != ToolbarHiding.never.rawValue,
+                                          edgeTab: recall.style == .edgeTab)
+        if matches.isEmpty {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
                 Text("No matching settings").font(.title2.bold()).foregroundStyle(theme.ink)
             }
         } else {
             ForEach(matches) { match in
-                NavigationLink(value: match.page) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
-                            Text(match.page.location).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
-                        }
-                    } icon: {
-                        icon(match.page)
-                    }
-                }
-                .accessibilityLabel(match.control + ", in " + match.page.location)
+                row(match.page, match: match)
             }
         }
     }
@@ -255,128 +215,41 @@ struct SettingsView: View {
         }
     }
 
-    private func pages(_ pages: SettingsPage...) -> some View {
-        ForEach(pages) { page in
-            NavigationLink(value: page) {
-                HStack {
-                    Label { Text(page.title) } icon: { icon(page) }
-                    if let value = currentValue(for: page) {
-                        Spacer()
-                        Text(value)
-                            .foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if page == .support, store.active {
-                        Spacer()
-                        Text("Supporter").font(.caption.bold()).foregroundStyle(.tint)
-                    }
-                }
-            }
-            .accessibilityIdentifier(page.title)
-        }
-    }
-
-    /// Dismisses Settings and opens the full-screen feedback composer, from a row styled like the page rows.
-    private func sendFeedback(_ open: @escaping () -> Void) -> some View {
-        Button(action: browser.haptics.action(.automatic, perform: open)) {
-            HStack {
-                rowLabel(SettingsPage.Control.sendFeedback, symbol: ToolbarButton.feedback.symbol)
-                    .foregroundStyle(theme.ink)
-                Spacer()
-                DisclosureChevron()
-            }
-        }
-        .accessibilityIdentifier(SettingsPage.Control.sendFeedback)
-    }
-
-    /// The page itself, the same whether the list or a search leads to it.
-    @ViewBuilder private func destination(_ page: SettingsPage) -> some View {
+    @ViewBuilder func row(_ page: SettingsPage, match: SettingsPage.Match? = nil) -> some View {
         switch page {
-        case .search:
-            SearchSettings { url in
-                browser.tabManager.newTab(url: url)
-                onShowPage()
-            }
-        #if XENON_FEATURE_SYNC
-        case .sync: SyncSettings(sync: browser.profile.sync).id(browser.profile.id)
-        #endif
-        case .profiles: ProfileSettings()
-        case .privacy: PrivacySettingsPage()
-        case .privateBrowsing: PrivateBrowsingSettings()
-        case .bookmarks: library(.bookmarks)
-        case .readingList: library(.reading)
-        case .history: library(.history)
-        case .downloads: DownloadsList(isPrivate: fromPrivate)
-        case .tabGroups: TabGroupSettings()
-        case .importExport: ImportExportSettings()
-        case .browserTheme:
-            ThemeSettings(selection: Binding(get: { collection }, set: { ($0 ?? .standard).apply(in: browser.profile.defaults) }))
-        case .appIcon: AppIconSettings()
-        case .startPage: StartPageSettings(path: $path)
-        case .toolbars: ToolbarSettings()
-        case .haptics:
-            Form {
-                Section {
-                    Picker(SettingsPage.Control.hapticStrength, selection: $strength) {
-                        ForEach(BrowserHaptics.Strength.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .accessibilityIdentifier(SettingsPage.Control.hapticStrength)
-                    Button(SettingsPage.Control.tryHaptics, systemImage: page.symbol) { browser.haptics.play(.tap) }
-                        .disabled(strength == .off)
-                }
-            }
-        case .notifications: NotificationSettings()
-        case .websiteSettings: WebsiteSettings()
-        case .openLinks: OpenLinksSettings(fromPrivate: fromPrivate)
-        case .features: FeatureSettings()
-        case .support: SupportSettings()
-        case .feedback:
-            Form {
-                if let onSendFeedback {
-                    Section { sendFeedback(onSendFeedback) }
-                }
-                if let reports, reports.visible {
-                    Section {
-                        NavigationLink {
-                            MyReportsView(reports: reports)
-                        } label: {
-                            ReportStatusPanel(content: .summary(reports.active.map { reports.status(of: $0)?.stage ?? .accepted }))
-                                .padding(.vertical, 5)
+        case .appearance: appearancePicker
+        case .defaultBrowser: defaultBrowser
+        default:
+            if let match {
+                NavigationLink(value: match) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                            Text(match.page.location).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
                         }
-                        .accessibilityIdentifier(SettingsPage.Control.myReports)
-                    }
-                    Section {
-                        settingToggle(SettingsPage.Control.alwaysFollowReports, isOn: Binding(get: { reports.always }, set: { enabled in
-                            Task { await reports.setAlways(enabled) }
-                        }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
-                        .disabled(!reports.loaded || !reports.canEnroll)
-                        if reports.preferenceSaveFailed {
-                            Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
-                        } else if !reports.loaded && reports.unavailable {
-                            Text("Unlock this device to access reports.")
-                        } else if !reports.canEnroll {
-                            Text("Following new reports is unavailable. You can still view or forget saved reports.")
-                        }
-                        pages(.reportNotifications)
+                    } icon: {
+                        icon(match.page)
                     }
                 }
+                .accessibilityLabel(match.control + ", in " + match.page.location)
+            } else {
+                NavigationLink(value: page) {
+                    HStack {
+                        Label { Text(page.title) } icon: { icon(page) }
+                        if let value = currentValue(for: page) {
+                            Spacer()
+                            Text(value)
+                                .foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if page == .support, store.active {
+                            Spacer()
+                            Text("Supporter").font(.caption.bold()).foregroundStyle(.tint)
+                        }
+                    }
+                }
+                .accessibilityIdentifier(page.title)
             }
-            .task { await reports?.load() }
-        case .reportNotifications:
-            Form { Section { SystemAlertToggle(reports: true, showChoices: true) } }
-        case .about:
-            AboutSettings(showNotes: onShowReleaseNotes)
         }
     }
 
-    private var libraryTab: BrowserTab? {
-        guard let tab = browser.tabManager.selectedTab, !browser.privacy.isLocked(tab) else { return nil }
-        return tab
-    }
-
-    private func library(_ kind: BrowserSheet) -> some View {
-        LibraryList(kind: kind, tab: libraryTab, finish: onShowPage) { url in
-            browser.openLink(url, in: libraryTab, prefersBundled: true)
-            onShowPage()
-        }
-    }
 }

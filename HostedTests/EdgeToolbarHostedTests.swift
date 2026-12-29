@@ -251,7 +251,7 @@ final class EdgeToolbarHostedTests: HostedView {
         try await settledElement(name, in: window) { destination.contains($0.accessibilityActivationPoint) }
         try await press("Toolbar Settings", in: window)
         let firstPair = movingUp ? "Handle, Send Feedback" : "Handle, Show Tabs"
-        try await navigationBar("Toolbars", in: window)
+        try await navigationBar("Toolbars & Menus", in: window)
         let preview = try await settledElement("Toolbar preview", in: window)
         let summary = try XCTUnwrap(preview.accessibilityValue)
         XCTAssertTrue(summary.contains(firstPair), summary)
@@ -557,15 +557,15 @@ final class EdgeToolbarHostedTests: HostedView {
         }
         let window = try host.mount(.browser, variant: portrait)
         try await press("Settings", in: window)
-        try await openSettingsRow("Toolbars", in: window)
-        try await arrives("Toolbar Buttons", on: "Toolbars", in: window)
+        try await openSettingsRow("Toolbars & Menus", in: window)
+        try await arrives("Toolbar Buttons", on: "Toolbars & Menus", in: window)
         for (title, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] {
             let slider = try await requireElementScrolling(title, in: window)
             XCTAssertEqual(slider.accessibilityValue, "\(maximum - 2) points")
             slider.accessibilityIncrement()
             try await value(title, equals: "\(maximum) points", in: window)
         }
-        try await back(from: "Toolbars", in: window)
+        try await back(from: "Toolbars & Menus", in: window)
         try await closeSettings(in: window)
         // The 40 x 120 point tab adds 22 horizontal and 8 vertical points of touch area.
         _ = try await hide(in: window, width: 62, height: 128)

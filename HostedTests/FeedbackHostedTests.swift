@@ -383,18 +383,18 @@ final class FeedbackHostedTests: HostedView {
         let reports = try await control("My Reports", in: sheet)
         XCTAssertLessThan(send.accessibilityFrame.maxY, reports.accessibilityFrame.minY)
         try await awaitElement("Always Follow Reports", in: window)
-        XCTAssertNil(accessible("Report Notifications", in: sheet))
-        try await press("Notifications", in: window)
-        try await navigationBar("Notifications", in: window)
+        XCTAssertNil(accessible("Work Started", in: sheet))
+        try await press("Report Notifications", in: window)
+        try await navigationBar("Report Notifications", in: window)
         let master = "Report Notifications"
-        let toggle = try await awaitElement(master, in: window)
+        let toggle = try await control(master, in: window, matching: { $0.accessibilityValue != nil })
         let initial = try XCTUnwrap(toggle.accessibilityValue)
         // Milestones are device choices, independent of the active profile.
         let key = ReportNotice.started.key
         let previous = UserDefaults.standard.object(forKey: key) as? Bool
         defer { UserDefaults.standard.set(previous, forKey: key) }
         try await flip("Work Started", from: previous ?? ReportNotice.started.defaultEnabled, in: window)
-        let current = try await awaitElement(master, in: window)
+        let current = try await control(master, in: window, matching: { $0.accessibilityValue != nil })
         XCTAssertEqual(current.accessibilityValue, initial)
         let push = try await requireElementScrolling("Background Push", in: window)
         XCTAssertTrue(push.accessibilityTraits.contains(.notEnabled))

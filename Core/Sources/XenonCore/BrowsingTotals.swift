@@ -1,7 +1,7 @@
 import Foundation
 
-/// Daily browsing totals, kept on this device and in its own backups. Nothing may send them anywhere: not Sync, not
-/// feedback, not diagnostics. They hold no address, page title or search, only counts and the names of sites.
+/// Daily browsing totals stay on this device and in its backups, outside Sync, feedback and diagnostics.
+/// About can offer a user-initiated share of selected counts. Site names never leave the store.
 ///
 /// Each month is one file under the ID of the device that wrote it. A restored backup keeps the earlier device's
 /// files and starts new ones beside them, so no two devices ever write the same file.
@@ -119,6 +119,42 @@ public final class BrowsingTotals: @unchecked Sendable {
         queue.async { [self] in
             current = nil
             try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    /// A deliberately narrow projection. No site names, version history, engine names or recorder IDs.
+    public struct Summary: Sendable {
+        public fileprivate(set) var first: Date?
+        public fileprivate(set) var days = 0
+        public fileprivate(set) var pages = 0
+        public fileprivate(set) var tabs = 0
+        public fileprivate(set) var popUpsBlocked = 0
+    }
+
+    public func summary() async -> Summary {
+        await withCheckedContinuation { done in
+            queue.async { [self] in
+                var summary = Summary()
+                var dates = Set<String>()
+                // A backup can contain multiple recorders for the same day. Count the day once.
+                func include(_ month: Month) {
+                    for (date, day) in month {
+                        dates.insert(date)
+                        summary.first = min(summary.first ?? day.first, day.first)
+                        summary.pages += day.counts["pages", default: 0]
+                        summary.tabs += day.counts["tabs", default: 0]
+                        summary.popUpsBlocked += day.counts[Tally.popUpsBlocked.rawValue, default: 0]
+                    }
+                }
+                if let current { include(current.days) }
+                // Enumeration may return a relative URL for the same file we opened by absolute URL.
+                let currentPath = current?.file.standardizedFileURL.path
+                for file in months() where file.standardizedFileURL.path != currentPath {
+                    if let days = try? read(file) { include(days) }
+                }
+                summary.days = dates.count
+                done.resume(returning: summary)
+            }
         }
     }
 

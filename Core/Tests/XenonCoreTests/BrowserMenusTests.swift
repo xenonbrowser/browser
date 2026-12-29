@@ -57,12 +57,12 @@ struct BrowserMenusTests {
         #expect(topLevelRows(hiding: Set(library.more)) == topLevelRows(hiding: []) - 1)
     }
 
-    @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
-                      ("credentials", .search, "Allow Sign-In Details in Addresses", "Search"),
-                      ("popups", .websiteSettings, "Pop-up Blocked Banner", "Website Settings"),
-                      ("clean links", .privacy, "Clean Tracking Links", "Privacy & Security"),
-                      ("adult", .privacy, "Automatically Exclude Adult Sites", "Privacy & Security"),
-                      ("lock history", .privacy, "Lock History", "Privacy & Security"),
+    @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Defaults"),
+                      ("credentials", .search, "Allow Sign-In Details in Addresses", "Search & Address Bar"),
+                      ("popups", .notifications, "Pop-up Blocked Banner", "Notifications"),
+                      ("clean links", .privacy, "Clean Tracking Links", "Site Protections"),
+                      ("adult", .unrecordedSites, "Automatically Exclude Adult Sites", "Unrecorded Sites"),
+                      ("lock history", .historyData, "Lock History", "History & Website Data"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
                       ("start page sections", .startPage, "Start Page", "Start Page"),
                       ("small header", .startPage, "Small Header", "Start Page"),
@@ -72,11 +72,16 @@ struct BrowserMenusTests {
                       ("favorites in private", .privateBrowsing, "Show Favorites in Private Search", "Private Browsing"),
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),
                       ("vibration", .haptics, "Haptic Strength", "Haptics"),
-                      ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
-                      ("overflow", .toolbars, "More Toolbar Buttons", "Toolbars"),
-                      ("put back", .toolbars, "Contextual Buttons", "Toolbars"),
-                      ("enhanced", .features, "Listen to Page Voices", "Features"),
-                      ("translate", .features, "Translate Pages Into", "Features")])
+                      ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars & Menus"),
+                      ("overflow", .toolbars, "More Toolbar Buttons", "Toolbars & Menus"),
+                      ("put back", .toolbars, "Contextual Buttons", "Toolbars & Menus"),
+                      ("features", .tabs, "Tab Previews", "Tabs"),
+                      ("duckduckgo", .searchEngine, "Search Engine", "Search Engine"),
+                      ("edit website", .savedWebsites, "Saved Website Settings", "Saved Website Settings"),
+                      ("installed fonts", .reading, "Reader Appearance", "Reading & Translation"),
+                      ("share stats", .about, "Xenon Pass", "About"),
+                      ("enhanced", .reading, "Listen to Page Voices", "Reading & Translation"),
+                      ("translate", .reading, "Translate Pages Into", "Reading & Translation")])
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
                                                            title: String) {
         #expect(page.title == title)
@@ -101,6 +106,18 @@ struct BrowserMenusTests {
     /// A search result is identified by its page and control name, so a name listed twice breaks the list.
     @Test(arguments: SettingsPage.allCases)
     func aSettingsPageListsEachControlOnce(page: SettingsPage) {
+        let entries = SettingsPage.groups.flatMap(\.entries)
+        let routes = entries.filter { $0.page == page }
+        #expect(routes.count == 1, "Every page must have exactly one home")
+        var ancestors: Set<SettingsPage> = [page]
+        var parent = routes.first?.parent
+        while let next = parent {
+            guard ancestors.insert(next).inserted else {
+                Issue.record("Cycle in the path to \(page)")
+                return
+            }
+            parent = entries.first { $0.page == next }?.parent
+        }
         let names = page.controls.map(\.title)
         #expect(Set(names).count == names.count, "\(page.title) lists a control twice: \(names)")
     }
@@ -138,6 +155,11 @@ struct BrowserMenusTests {
 
     @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {
         #expect(SettingsPage.search("  ").isEmpty)
+        #expect(SettingsPage.search("pop-up blocked banner").map(\.page) == [.notifications])
+        #expect(SettingsPage.search("tab groups").first?.page.location == "Tabs › Tab Groups")
+        #expect(SettingsPage.search("hide status bar", canHideStatusBar: false).isEmpty)
+        #expect(SettingsPage.search("default browser").isEmpty)
+        #expect(SettingsPage.search("default browser", defaultBrowser: true).first?.page == .defaultBrowser)
         #expect(SettingsPage.search("dark pages").map(\.page) == [.websiteSettings, .privateBrowsing])
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))
     }

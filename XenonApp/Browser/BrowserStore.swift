@@ -132,6 +132,13 @@ final class BrowserStore {
 
         func saveTotals() async { await totals.finish() }
 
+        func browsingSummary() async -> BrowsingTotals.Summary? {
+            guard !disposed, countsTotals else { return nil }
+            let summary = await totals.summary()
+            guard !disposed, countsTotals, !Task.isCancelled else { return nil }
+            return summary
+        }
+
         @ObservationIgnored private var timing: Task<Void, Never>?
         private static let timingStep = 10
 

@@ -88,7 +88,7 @@ final class WalkthroughHostedTests: HostedView {
         try await flip("Don’t Record", from: false, in: window)
         try await dismiss(window)
         hostedScene.dismantleWindows()
-        let settings = try host.mount(.settings(.privacy), variant: portrait)
+        let settings = try host.mount(.settings(.historyData), variant: portrait)
         try await press("Unrecorded Sites", in: settings)
         try await awaitElement("Website address", in: settings)
         XCTAssertNil(accessible("example.org", in: settings))
@@ -256,6 +256,7 @@ final class WalkthroughHostedTests: HostedView {
         XCTAssertEqual(host.defaults.string(forKey: HiddenToolbars.key), "Address Pill")
         hostedScene.dismantleWindows()
         let settings = try host.mount(.settings(.toolbars), variant: portrait)
+        _ = try await requireElementScrolling(picker, in: settings)
         try await value(picker, equals: "Address Pill", in: settings)
         try await pick("Edge Tab", from: picker, in: settings)
         XCTAssertEqual(host.defaults.string(forKey: HiddenToolbars.key), "Edge Tab")
@@ -328,6 +329,9 @@ final class WalkthroughHostedTests: HostedView {
         }
         for title in ["Bangs", "Tab groups and Search Tabs", "Tab layout", "Website Settings",
                       "Lock private tabs", "Open Links in Apps"] {
+            if title == "Tab groups and Search Tabs" {
+                try await awaitElement("Settings → Tabs → Tab Groups", in: window)
+            }
             if title == "Tab layout" { try await awaitElement("Tab Layout", in: window) }
             try await turn(title, in: window)
         }

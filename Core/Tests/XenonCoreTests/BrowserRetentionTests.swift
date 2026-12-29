@@ -548,6 +548,9 @@ final class BrowserRetentionTests: XCTestCase {
             XCTAssertEqual(Set(afterHistory.map(\.name)), ["one", "two"])
 
             let first = try XCTUnwrap(all.first { $0.displayName == "first.test" })
+            await browser.library.clearWebsiteData(for: [first], type: WKWebsiteDataTypeLocalStorage)
+            let afterStorage = await mode.allCookies()
+            XCTAssertEqual(Set(afterStorage.map(\.name)), ["one", "two"])
             await browser.library.clearWebsiteData(for: [first])
             let afterOneSite = await browser.library.websiteData()
             XCTAssertEqual(afterOneSite.map(\.displayName), ["second.test"])
@@ -589,6 +592,11 @@ final class BrowserRetentionTests: XCTestCase {
             let types = records.reduce(into: Set<String>()) { $0.formUnion($1.dataTypes) }
             XCTAssertTrue(types.contains(WKWebsiteDataTypeLocalStorage))
             XCTAssertTrue(types.contains(WKWebsiteDataTypeFetchCache))
+
+            await browser.library.clearWebsiteData(for: records, type: WKWebsiteDataTypeFetchCache)
+            let afterCache = await browser.library.websiteData()
+            XCTAssertFalse(afterCache.contains { $0.dataTypes.contains(WKWebsiteDataTypeFetchCache) })
+            XCTAssertTrue(afterCache.contains { $0.dataTypes.contains(WKWebsiteDataTypeLocalStorage) })
 
             await browser.library.clearWebsiteData()
             let reopened = await fixture.browser(data: data)

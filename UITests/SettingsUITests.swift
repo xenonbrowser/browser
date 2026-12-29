@@ -207,16 +207,18 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(appIcon.isHittable, "Personalization must be visible when Settings opens")
         // Compared before any scrolling, which can take either row out of the list. The list opens at its top, so a row
         // it hasn't reached yet is below.
-        let search = app.buttons["Search"]
+        let search = app.buttons["Search & Address Bar"]
         XCTAssertFalse(search.exists && search.frame.minY < appIcon.frame.minY, "Personalization must stand above Search")
         revealSettingsControl(search)
         search.tap()
+        openSettingsPage("Search Engine")
         XCTAssertTrue(app.buttons["DuckDuckGo"].appears(within: controlTimeout))
 
         attachScreenshot(named: "Xenon iPad settings")
 
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Search & Address Bar"].buttons.firstMatch.tap()
         openSettingsPage("About")
         openSettingsPage("License")
         XCTAssertTrue(app.staticTexts
@@ -319,9 +321,9 @@ final class SettingsUITests: BrowserUITests {
         // there is a report, or the banner can come and go before My Reports opens.
         openSettings()
         openSettingsPage("Feedback")
-        openSettingsPage("Notifications")
+        openSettingsPage("Report Notifications")
         allowReportAlerts()
-        app.navigationBars["Notifications"].buttons.firstMatch.tap()
+        app.navigationBars["Report Notifications"].buttons.firstMatch.tap()
         app.navigationBars["Feedback"].buttons.firstMatch.tap()
         closeWithDone()
         sendFollowedSample()

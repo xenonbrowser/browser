@@ -87,6 +87,7 @@ struct SheetSearchField: View {
     var submit: () -> Void = {}
     /// A field in a navigation bar item takes focus only through state its page owns.
     var focus: FocusState<Bool>.Binding?
+    var focusOnAppear = true
 
     private var focused: Bool {
         get { focus?.wrappedValue ?? ownFocus }
@@ -104,6 +105,7 @@ struct SheetSearchField: View {
                 .textFieldStyle(.plain)
                 .focused(focus ?? $ownFocus)
                 .task {
+                    guard focusOnAppear else { return }
                     // Let the toolbar finish its tap and the field join the sheet before
                     // requesting the keyboard. Focus during insertion can leave it offscreen.
                     await Task.yield()
