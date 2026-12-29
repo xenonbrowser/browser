@@ -11,6 +11,7 @@ struct StartPageSettings: View {
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.key) private var stored = StartSection.standard
     @AppStorage(StartSection.glowKey) private var glow = true
+    @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
     @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
 
     var body: some View {
@@ -42,16 +43,22 @@ struct StartPageSettings: View {
                 Toggle(isOn: $glow) {
                     Label { Text(SettingsPage.Control.artwork) } icon: { XenonTheme.glyph("photo", color: theme.secondary, styled: true) }
                 }
+                Toggle(isOn: $smallHeader) {
+                    Label { Text(SettingsPage.Control.smallHeader) } icon: {
+                        XenonTheme.glyph("arrow.down.right.and.arrow.up.left", color: theme.secondary, styled: true)
+                    }
+                }
             }
             Section {
                 Button {
                     stored = StartSection.standard
                     glow = true
+                    smallHeader = false
                     ground = nil
                 } label: {
                     Label(SettingsPage.Control.resetStartPage, systemImage: "arrow.counterclockwise")
                 }
-                .disabled(stored == StartSection.standard && glow && ground == nil)
+                .disabled(stored == StartSection.standard && glow && !smallHeader && ground == nil)
             }
         }
         .skySheet(SettingsPage.startPage.title, theme: showsSky ? theme : nil, skyHeight: 129)

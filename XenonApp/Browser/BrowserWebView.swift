@@ -51,6 +51,7 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
+        coordinator.reveal = nil
         coordinator.stopBandAnimation()
         coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
@@ -64,6 +65,7 @@ struct BrowserWebView: UIViewRepresentable {
         #endif
         guard let source = tab.loadedWebView, let webView = tab.displayedWebView else { return }
         if host.page !== webView {
+            context.coordinator.reveal = nil
             context.coordinator.stopBandAnimation()
             host.show(webView, over: source, coordinator: context.coordinator)
         }
@@ -370,11 +372,16 @@ struct BrowserWebView: UIViewRepresentable {
                 if page.frame != frame { page.frame = frame }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
                 let scroll = page.scrollView
+                // Restoring the entire camera inset during a scroll makes WebKit drag fixed
+                // content down with the document. Without a pinned header, let the page scroll
+                // under it until the gesture and its coast finish. A sticky header still follows band.
+                let covered = page.obscuredContentInsets.top
+                let moving = scroll.isDragging || scroll.isDecelerating
+                let restore = !moving || seating || covered >= scroll.contentInset.top
                 let top = BrowserLayout.obscuredTop(
                     band: band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
-                    previous: page.obscuredContentInsets.top, shown: controlsShown || seating || sliding,
-                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop)
-                let covered = page.obscuredContentInsets.top
+                    previous: covered, shown: controlsShown || seating || sliding,
+                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop && restore)
                 if covered != top {
                     page.obscuredContentInsets.top = top
                     // A script that scrolls a page resting below the band is placed by WebKit against that
@@ -461,6 +468,9 @@ struct BrowserWebView: UIViewRepresentable {
         var anchor: CGFloat = 0
         /// How scrolling last left the controls.
         private var left = ControlsVisibility.shown
+        fileprivate var reveal: UIUpdateLink? {
+            willSet { reveal?.isEnabled = false }
+        }
         private var pinchedClosed = false
         /// Where the page last stood, and how far it has moved under the finger or coasting since that was counted.
         private var stood: CGFloat = 0
@@ -571,6 +581,7 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
+            reveal = nil
             anchor = scroll.contentOffset.y
             stood = anchor
             left = tab.controls
@@ -610,7 +621,26 @@ struct BrowserWebView: UIViewRepresentable {
             guard let next = hiding.dragged(tab.controls, from: anchor, to: offset, within: top...max(top, end)) else { return }
             anchor = offset
             left = next
-            if tab.controls != next { tab.controls = next }
+            guard tab.controls != next else { return }
+            // Commit the finger's movement before SwiftUI rebuilds the toolbars. A second
+            // drag, a different page or a manual hide can supersede the pending return.
+            guard next == .shown, scroll.window != nil else {
+                tab.controls = next
+                return
+            }
+            guard reveal == nil else { return }
+            let link = UIUpdateLink(view: scroll)
+            link.addAction(to: .afterCATransactionCommit) { [weak self, weak scroll] link, _ in
+                link.isEnabled = false
+                guard let self, self.reveal === link else { return }
+                self.reveal = nil
+                guard let scroll, self.tab.displayedWebView?.scrollView === scroll,
+                      self.left == .shown, self.tab.controls == .tucked else { return }
+                self.tab.controls = .shown
+            }
+            link.requiresContinuousUpdates = true
+            reveal = link
+            link.isEnabled = true
         }
     }
 }

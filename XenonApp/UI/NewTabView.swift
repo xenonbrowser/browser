@@ -8,6 +8,8 @@ extension EnvironmentValues {
 /// Keep the tap animation local to the start page. Settings uses the same mark as a static swatch.
 struct StartPageMark: View {
     static let side: CGFloat = 80
+    var size = StartPageMark.side
+    var hitSize: CGFloat { max(44, size) }
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(BrowserStore.self) private var browser
@@ -31,7 +33,7 @@ struct StartPageMark: View {
         } label: {
             TimelineView(.animation(paused: progress >= 1)) { frame in
                 let glow = sin(.pi * progress)
-                theme.headerMark(size: Self.side)
+                theme.headerMark(size: size)
                     .rotationEffect(.degrees(reduceMotion ? 0 : angle))
                     .scaleEffect(reduceMotion ? 1 : 1 + 0.16 * glow * sin(2 * .pi * progress))
                     .brightness(0.18 * glow)
@@ -50,7 +52,7 @@ struct StartPageMark: View {
                         progress = min(1, progress + step / 0.9)
                     }
             }
-            .frame(width: Self.side, height: Self.side)
+            .frame(width: hitSize, height: hitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -88,6 +90,7 @@ struct StartPageMark: View {
 /// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
+    @Environment(\.browserAnimation) private var motion
     @Environment(\.supportStore) private var store
     @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
@@ -112,7 +115,8 @@ struct NewTabView: View {
     /// the sections below.
     private static let column: CGFloat = 700
     private static let margin: CGFloat = 20
-    private static let header: CGFloat = 132
+    @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
+    private var headerHeight: CGFloat { smallHeader ? 48 : 132 }
     private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
@@ -185,28 +189,37 @@ struct NewTabView: View {
         }
         let sparse = visible.allSatisfy { $0 == .favorites } && browser.profile.shortcuts.count < 4
         let isPreview = previewInsets != nil
-        // A short top inset in landscape must still leave room for the top of Gold's circle.
-        let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
+        let mark = StartPageMark(size: smallHeader ? 32 : StartPageMark.side)
+        // Center the small hit area in its row. Leave room for Gold's rings on short insets.
+        let padding: CGFloat = smallHeader ? (headerHeight - mark.hitSize) / 2 : 14
+        let clearance: CGFloat = smallHeader ? 4 : 34
+        let markTop = glow && backgroundTheme.collection == .gold ? max(padding, clearance - contentTop) : padding
         // When the column starts below the fold, the sky extends above its scroll view.
         let fullSky = margins.top > 0
         let skyTop = contentTop + margins.top + (margins.top > 0 ? topInset : 0)
-        let sky = backgroundTheme.horizon(markSize: StartPageMark.side, centerY: skyTop + markTop + StartPageMark.side / 2)
-            .frame(height: 212 + skyTop)
+        let sky = backgroundTheme.horizon(markSize: mark.size, centerY: skyTop + markTop + mark.hitSize / 2)
+            .frame(height: headerHeight + (smallHeader ? 48 : 80) + skyTop)
+        let headerTop = smallHeader && address.edge == .top ? address.height : 0
+        let headerInset = (pillFrame?.minY ?? .infinity) < headerTop + 54 ? gutter.trailing : 0
+        // Use the free edge when the rail would push Customize into the centered mark.
+        let useLeading = smallHeader && headerInset > 0 &&
+            paneWidth / 2 < Self.margin + headerInset + 44 + mark.hitSize / 2
+
         // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
         let ready = browser.tabManager.startPageReady
         viewport {
             VStack(alignment: .leading, spacing: Self.spacing) {
-                ZStack(alignment: .topTrailing) {
-                    StartPageMark()
+                ZStack(alignment: useLeading ? .topLeading : .topTrailing) {
+                    mark
                         .frame(maxWidth: .infinity)
                         .padding(.top, markTop)
                     customize
                         .foregroundStyle(glow ? .white : theme.tint)
                         .background(glow ? backgroundTheme.secondary.opacity(0.55) : theme.panel, in: Circle())
                         .overlay(Circle().stroke(.white.opacity(0.42)))
-                        .padding(.trailing, (pillFrame?.minY ?? .infinity) < 54 ? gutter.trailing : 0)
+                        .padding(.trailing, useLeading ? 0 : headerInset)
                 }
-                .frame(height: Self.header, alignment: .top)
+                .frame(height: headerHeight, alignment: .top)
                 .padding(.horizontal, Self.margin)
                 .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
@@ -263,6 +276,7 @@ struct NewTabView: View {
             .foregroundStyle(theme.ink)
             .buttonStyle(.plain)
             .padding(.bottom, 16)
+            .animation(motion, value: smallHeader)
         }
         .padding(.top, margins.top)
         .padding(.bottom, margins.bottom)
@@ -357,7 +371,7 @@ struct NewTabView: View {
             // tiles start below the header at the least, and are at least an icon and its gap tall.
             let shown = previewInsets == nil ? .max : BrowserLayout.previewFavorites(
                 width: min(paneWidth, Self.column) - 2 * Self.margin,
-                below: previewHeight - contentTop + tab.startPageOffset - Self.header - Self.spacing,
+                below: previewHeight - contentTop + tab.startPageOffset - headerHeight - Self.spacing,
                 tile: tile, row: FavoriteIcon.side + rowSpacing)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {

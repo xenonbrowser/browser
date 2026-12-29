@@ -78,6 +78,25 @@ final class StartPageHostedTests: HostedView {
         XCTAssertLessThanOrEqual(menu.maxY, mark.minY)
     }
 
+    func testSmallHeaderRaisesFavoritesAndKeepsCustomizeClear() async throws {
+        let host = try await favorites(count: 4)
+        let original = try host.mount(.browser)
+        let before = try await settledElement("Add favorite", in: original).accessibilityFrame
+        hostedScene.dismantleWindows()
+        host.defaults.set(true, forKey: "xenon.start.smallHeader")
+        let window = try host.mount(.browser)
+        let first = try await settledElement("Add favorite", in: window).accessibilityFrame
+        let button = try await settledElement("Customize start page", in: window) { self.isHittable($0, in: window) }
+        let mark = try await settledElement("Make Xenon sparkle", in: window).accessibilityFrame
+        let frame = button.accessibilityFrame
+        // The short header leaves just one control row above Favorites.
+        XCTAssertLessThanOrEqual(first.minY, before.minY - 80)
+        XCTAssertGreaterThanOrEqual(min(mark.width, mark.height), 44)
+        XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
+        XCTAssertFalse(frame.intersects(mark))
+        XCTAssertLessThanOrEqual(max(frame.maxY, mark.maxY), first.minY)
+    }
+
     func testTopAddressLeavesTheStartPageMarkClear() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("2026-12-24T12:00:00Z", forKey: "xenon.appearance.previewDate")

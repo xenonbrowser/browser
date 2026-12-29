@@ -109,6 +109,7 @@
       "XenonTests/EdgeToolbarHostedTests/testKeepAnExtraButtonInMoreFromTheHandle",
       "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
     ],
+    "handlePress": "XenonTests/EdgeToolbarHostedTests/testHandleUsesContactDurationWhenDeliveryIsLate",
     "toolbarAdd": "XenonTests/EdgeToolbarHostedTests/testTapToAddAndRemoveToolbarButton",
     "shortRail": "XenonTests/EdgeToolbarHostedTests/testShortEditingRailScrollsToTheLastButton",
     "webFields": [
@@ -287,6 +288,7 @@
       "@website"
     ],
     "viewport": [
+      "XenonTests/ViewportHostedTests/testFixedButtonOnlyRisesWhenScrollingBackBringsTheToolbarsOut",
       "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarStandsAboveAButtonBarAlongTheBottomEdge",
       "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps",
       "XenonTests/EdgeToolbarHostedTests/testASitesBottomTabBarTakesTheBottomEdgeWhileTheControlsAreMovedAside",
@@ -920,6 +922,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "@handlePress",
       "@lockedCommands",
       "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
@@ -980,6 +983,7 @@
       "XenonTests/SettingsHostedTests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
     "UI/Settings/Browsing/StartPageSettings": [
+      "XenonTests/SettingsHostedTests/testSmallHeaderAloneEnablesStartPageReset",
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections",
       "XenonTests/BrowserSessionTests/testTheStartPageShowsTheSectionsChosenForIt",
       "@savedSettings"
@@ -1132,6 +1136,10 @@
       "@settings"
     ],
     "UI/NewTabView": [
+      "XenonTests/StartPageHostedTests/testSmallHeaderRaisesFavoritesAndKeepsCustomizeClear",
+      "XenonTests/StartPageHostedTests/testEditingAWebsiteKeepsTheStartPageGutter",
+      "XenonTests/StartPageHostedTests/testEditingBelowWindowButtonsKeepsTheStartPageHeaderClear",
+      "XenonTests/StartPageHostedTests/testMovedAddressLeavesTheStartPageContentClearOfTheOldRail",
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
@@ -1205,6 +1213,7 @@
       "@previewDownload"
     ],
     "UI/ToolbarEditor": [
+      "@handlePress",
       "@lockedFeedback",
       "@quickProfiles",
       "@rail",

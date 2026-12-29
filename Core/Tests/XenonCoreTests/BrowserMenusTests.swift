@@ -65,6 +65,7 @@ struct BrowserMenusTests {
                       ("lock history", .historyData, "Lock History", "History & Website Data"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
                       ("start page sections", .startPage, "Start Page", "Start Page"),
+                      ("small header", .startPage, "Small Header", "Start Page"),
                       ("snow", .browserTheme, "Snowfall", "Browser Theme"),
                       ("holidays", .browserTheme, "Automatic Holiday Themes", "Browser Theme"),
                       ("always open private", .privateBrowsing, "Always Open Private Tabs", "Private Browsing"),

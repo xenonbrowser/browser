@@ -21,6 +21,7 @@ extension SettingsPage {
             ("Start Page", ["sections", "favorites", "recently closed"]),
             (Control.background, ["wallpaper"]),
             (Control.artwork, ["glow"]),
+            (Control.smallHeader, ["compact"]),
             (Control.openStartPageAfter, ["features", "return"]),
             (Control.resetStartPage, [])
         ]),

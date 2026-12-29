@@ -105,6 +105,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let snowfall = "Snowfall"
         public static let background = "Background"
         public static let artwork = "Artwork"
+        public static let smallHeader = "Small Header"
         public static let toolbarButtons = "Toolbar Buttons"
         public static let moreToolbarButtons = "More Toolbar Buttons"
         public static let contextualButtons = "Contextual Buttons"

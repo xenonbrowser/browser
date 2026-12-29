@@ -11,7 +11,11 @@ final class ViewportHostedTests: HostedView {
             fixture.defaults.set(false, forKey: ToolbarOptions.bottomKey)
             fixture.defaults.set(buttons, forKey: ToolbarButton.key)
             fixture.defaults.set("", forKey: ToolbarButton.overflowKey)
-            fixture.defaults.set(true, forKey: "xenon.toolbars.clearCamera.open")
+            fixture.defaults.set(true, forKey: ToolbarOptions.clearCameraOpenKey)
+            fixture.defaults.set(true, forKey: ToolbarOptions.clearCameraKey)
+            fixture.defaults.set(ToolbarHiding.onScroll.rawValue, forKey: ToolbarHiding.key)
+            fixture.defaults.set("Bottom", forKey: AddressPosition.foldedKey)
+            fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
             fixture.defaults.set(true, forKey: "xenon.toolbars.smartButtons")
         }
         let tab = host.browser.tabManager.newTab(isPrivate: true)
@@ -90,6 +94,74 @@ final class ViewportHostedTests: HostedView {
         }
         XCTAssertGreaterThan(web.scrollView.contentOffset.y, 0, "The article must scroll when the toolbars tuck")
         try await checkPage()
+    }
+
+    func testFixedButtonOnlyRisesWhenScrollingBackBringsTheToolbarsOut() async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("WebKit takes obscured insets from iOS 26") }
+        let page = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <body style="margin:0;background:white"><main style="height:500vh">Article</main>
+                <button style="position:fixed;left:20%;bottom:60px;width:60%;height:48px;background:red;border:0"></button>
+                """.utf8))
+        }
+        let (window, web) = try await showPage(page: page, size: HostedSize.duoOuter)
+        let frame = web.convert(web.bounds, to: window.screen.coordinateSpace)
+        let upper = CGPoint(x: frame.midX, y: frame.midY - 120)
+        let lower = CGPoint(x: frame.midX, y: frame.midY + 120)
+        let coordinator = try XCTUnwrap(web.scrollView.delegate as? BrowserWebView.Coordinator)
+        // Start mid-article. A pull past the top can stretch a fixed button with the page.
+        let scroll = web.scrollView
+        try await awaitCondition("Article can scroll") { scroll.contentSize.height > scroll.bounds.height + 700 }
+        try await awaitCondition("Page clear of both toolbars") {
+            web.obscuredContentInsets.bottom > 0 && web.obscuredContentInsets.top > 0 && coordinator.slidingTo == nil
+        }
+        try await gesture(in: window, from: lower, to: upper)
+        try await awaitElement("Show toolbars", in: window)
+        try await awaitCondition("Toolbars tucked away") {
+            !scroll.isDragging && !scroll.isDecelerating && web.obscuredContentInsets == .zero
+        }
+        scroll.contentOffset.y = 700
+        var resting = Stillness<CGFloat>()
+        try await awaitCondition("Article at rest below the fold") {
+            scroll.contentOffset.y > 500 && resting.settles(at: scroll.contentOffset.y)
+        }
+
+        // Measure the painted edge. The DOM and accessibility report the intended position
+        // even when the compositor has carried the button down with the article.
+        let height = Int(window.bounds.height)
+        let strip = CGRect(x: window.bounds.midX, y: 0, width: 1, height: CGFloat(height))
+        func buttonTop() throws -> Int? {
+            let column = try windowImage(window, in: strip)
+            return try pixels(height: height) {
+                $0.draw(column, in: CGRect(x: 0, y: 0, width: 1, height: height))
+            }.firstIndex { $0.red > 200 && $0.green < 50 && $0.blue < 50 }
+        }
+        let rest = height - 108
+        _ = try await windowPixels(window, at: [CGPoint(x: window.bounds.midX, y: CGFloat(rest + 2))]) {
+            $0[0].red > 200 && $0[0].green < 50 && $0[0].blue < 50
+        }
+        var positions = [Int]()
+        var dragInsets = [CGFloat]()
+        let link = UIUpdateLink(windowScene: try XCTUnwrap(window.windowScene))
+        link.addAction(to: .afterCATransactionCommit) { _, _ in
+            positions.append((try? buttonTop()) ?? height)
+            if web.scrollView.isDragging { dragInsets.append(web.obscuredContentInsets.top) }
+        }
+        link.requiresContinuousUpdates = true
+        link.isEnabled = true
+        defer { link.isEnabled = false }
+        let offset = web.scrollView.contentOffset.y
+        try await gesture(in: window, from: upper, to: lower)
+        try await awaitCondition("Button painted above the returned controls") {
+            let bottom = web.obscuredContentInsets.bottom
+            return bottom > 0 && coordinator.slidingTo == nil && abs((positions.last ?? height) - rest + Int(bottom)) <= 1
+        }
+        link.isEnabled = false
+        try await awaitElement("Tabs", in: window)
+        XCTAssertEqual(try XCTUnwrap(dragInsets.max()), 0, "The camera inset jumped during the drag")
+        XCTAssertGreaterThan(offset - scroll.contentOffset.y, 16)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(positions.max()), rest + 1, "Button descended from y=\(rest): \(positions)")
     }
 
     func testTappingTheButtonPillsHandleHidesTheToolbars() async throws {
