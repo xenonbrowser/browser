@@ -213,6 +213,23 @@ final class SettingsHostedTests: HostedView {
         try await value(cleaning, equals: initialCleaning, in: window)
     }
 
+    func testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let title = SettingsPage.Control.excludeAdultSites
+        let window = try host.mount(Form {
+            settingToggle(title, isOn: .constant(false), "About this setting")
+        }.settingsPage("Unrecorded Sites"), variant: .init(size: HostedSize.phone, textSize: .accessibilityExtraExtraExtraLarge))
+        let info = try await settledElement("About " + title, in: window)
+        let toggle = try XCTUnwrap(elements(in: window) { $0 is UISwitch }.first as? UISwitch)
+        let frame = toggle.convert(toggle.bounds, to: window.screen.coordinateSpace)
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(frame.minY, info.accessibilityFrame.maxY)
+        XCTAssertGreaterThan(frame.midX, window.convert(window.bounds, to: window.screen.coordinateSpace).midX)
+        XCTAssertGreaterThanOrEqual(info.accessibilityFrame.width, 44)
+        XCTAssertGreaterThanOrEqual(info.accessibilityFrame.height, 44)
+        XCTAssertTrue(isHittable(info, in: window))
+    }
+
     func testCloseHelpStaysVisibleWhenReadingLargeText() async throws {
         let window = try await settings(.privacy, text: .accessibilityLarge)
         let title = "Global Privacy Control"

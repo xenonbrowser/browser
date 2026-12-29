@@ -240,8 +240,6 @@ struct SettingHelpLabel: View {
         HStack(spacing: 0) {
             Text(title).lineLimit(nil).accessibilityHidden(isControlLabel)
             SettingHelpButton(title: title, explanation: explanation)
-                // Use the Form's existing row padding for the 44-point target.
-                .padding(.vertical, isControlLabel ? -10 : 0)
         }
     }
 }
@@ -283,22 +281,34 @@ struct SettingHelpButton: View {
     }
 }
 
-extension View {
-    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
-        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
-        return Group {
+private struct SettingHelpRow: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let label: SettingHelpLabel
+    let picker: Bool
+
+    func body(content: Content) -> some View {
+        Group {
             if picker {
                 // Long values can flow below the name, unlike a fixed-width switch.
-                LabeledContent { self.labelsHidden() } label: { label }
+                LabeledContent { content.labelsHidden() } label: { label }
             } else {
-                HStack(spacing: 0) {
-                    label
-                    Spacer(minLength: 4)
-                    self.labelsHidden().fixedSize()
+                let stacked = typeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                                     : AnyLayout(HStackLayout(spacing: 4))
+                layout {
+                    label.frame(maxWidth: .infinity, alignment: .leading)
+                    content.labelsHidden().fixedSize()
                 }
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    func settingHelp(_ title: String, picker: Bool = false, _ explanation: String) -> some View {
+        let label = SettingHelpLabel(title: title, explanation: explanation, isControlLabel: true)
+        return modifier(SettingHelpRow(label: label, picker: picker))
     }
 }
 
