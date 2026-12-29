@@ -13,6 +13,7 @@ struct PrivateLock: View {
     /// The way out to the other tabs, where the lock covers a page and its controls.
     var showTabs: (() -> Void)?
     var margins = EdgeInsets()
+    var showsProfileMenu = false
 
     /// What the device asks with, for the setting's name and the unlock button.
     private static let probe = AsyncResource<(name: String, symbol: String)>()
@@ -52,6 +53,9 @@ struct PrivateLock: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(margins)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsProfileMenu { ProfileMenu().padding() }
+        }
         .background { theme.settingsCanvas }
         .browserPalette(theme)
     }
