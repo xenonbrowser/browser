@@ -291,6 +291,7 @@ struct LibraryList: View {
     private var embedded: Bool { selection != nil }
     var finish: () -> Void = {}
     var recovered: () -> Void = {}
+    var match: LibraryRows.Match = LibraryList.matches
     let open: (URL) -> Void
     @State private var sorting = false
     @State private var clearing = false
@@ -306,17 +307,62 @@ struct LibraryList: View {
 
     private var trimmed: String { folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var children: [Bookmark.Path] {
-        browser.profile.folders.filter { $0.dropLast().elementsEqual(folder) }
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+
+    private struct Search: Equatable {
+        let owner: ObjectIdentifier
+        let kind: BrowserSheet
+        let revision: Int
+        let libraryRevision: Int
+        let folder: Bookmark.Path
+        let query: String
+        let calendar: Calendar
+        let useRoot: Bool
+
+        func sameCollection(as other: Self) -> Bool {
+            owner == other.owner && kind == other.kind && folder == other.folder &&
+                revision == other.revision && libraryRevision == other.libraryRevision && calendar == other.calendar
+        }
     }
 
-    @ViewBuilder private var folderRows: some View {
+    @State private var filtered: (search: Search, rows: LibraryRows)?
+
+    private var search: Search? {
+        guard kind == .bookmarks || kind == .history, !locked else { return nil }
+        var local = calendar
+        local.timeZone = timeZone
+        let path = kind == .bookmarks ? folder : []
+        let useRoot = query.isEmpty && path.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
+        return Search(owner: ObjectIdentifier(browser.library), kind: kind,
+                      revision: browser.library.suggestionRevision, libraryRevision: browser.profile.libraryRevision,
+                      folder: path, query: query, calendar: local, useRoot: useRoot)
+    }
+
+    // The profile can outlive a change of calendar or time zone. Never reuse day
+    // boundaries from the previous location, even when the query is empty.
+    private func currentHistoryRoot(in calendar: Calendar) -> Bool {
+        guard let cached = browser.profile.rootRows[.history]?.calendar else { return true }
+        return cached.identifier == calendar.identifier && cached.timeZone == calendar.timeZone
+    }
+
+    /// Only typing may carry the previous rows forward. A cleared visit or a different
+    /// window, folder or collection must never inherit the previous matches.
+    private func results(for search: Search) -> LibraryRows? {
+        if !search.useRoot, let filtered, filtered.search.sameCollection(as: search) {
+            return filtered.rows
+        }
+        guard search.folder.isEmpty, kind != .history || currentHistoryRoot(in: search.calendar) else { return nil }
+        return browser.profile.rootRows[kind]
+    }
+
+    @ViewBuilder private func folderRows(_ children: [Bookmark.Path]) -> some View {
         if !folder.isEmpty {
             LibraryRow(title: Text(folder.map(\.label).joined(separator: " › ")), symbol: "arrow.up.left") {
                 folder.removeLast()
             }.accessibilityHint("Go up one folder")
         }
-        if query.isEmpty {
+        if !children.isEmpty {
             ForEach(children, id: \.self) { child in
                 LibraryRow(title: Text(child.last?.label ?? ""), symbol: "folder") { folder = child }
                     .contextMenu {
@@ -330,22 +376,22 @@ struct LibraryList: View {
         }
     }
 
-    private func matches(_ title: String, _ address: String) -> Bool {
+    nonisolated static func matches(_ query: String, _ title: String, _ address: String) -> Bool {
         query.isEmpty || title.localizedStandardContains(query) || address.localizedStandardContains(query)
     }
 
-    @ViewBuilder private var historyRows: some View {
-        let visits = browser.profile.history.filter { matches($0.title, $0.url.absoluteString) }
-        let groups = HistoryDateRange.grouped(visits)
-        ForEach(groups.keys.sorted(by: >), id: \.self) { date in
-            Section(date.formatted(date: .long, time: .omitted)) {
-                ForEach(groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }) { visit in
-                    let time = visit.lastVisitedAt.formatted(date: .omitted, time: .shortened)
+    @ViewBuilder private func historyRows(_ rows: LibraryRows) -> some View {
+        let dateStyle = Date.FormatStyle(date: .long, time: .omitted, calendar: rows.calendar, timeZone: rows.calendar.timeZone)
+        let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened, calendar: rows.calendar, timeZone: rows.calendar.timeZone)
+        ForEach(rows.days, id: \.date) { date, visits in
+            Section(date.formatted(dateStyle)) {
+                ForEach(visits) { visit in
+                    let time = visit.lastVisitedAt.formatted(timeStyle)
                     LibraryRow(title: visit.title, url: visit.url, detail: "\(visit.url.host ?? "") · \(time)", open: open)
                         .pageActions(visit.title, visit.url, tab: tab, finish: finish)
                         .swipeActions {
                             delete {
-                                if let day = HistoryDateRange.days(from: date, through: date) {
+                                if let day = HistoryDateRange.days(from: date, through: date, calendar: rows.calendar) {
                                     browser.library.clearHistory(in: day, only: visit.id)
                                 }
                             }
@@ -353,7 +399,6 @@ struct LibraryList: View {
                 }
             }
         }
-        if visits.isEmpty { empty("No history", "clock.fill") }
     }
 
     private func status(_ page: Bookmark) -> String {
@@ -364,7 +409,7 @@ struct LibraryList: View {
 
     @ViewBuilder private var readingRows: some View {
         let pages = browser.profile.readingList.filter {
-            (read == nil || read == ($0.readAt != nil)) && matches($0.title, $0.url.absoluteString)
+            (read == nil || read == ($0.readAt != nil)) && match(query, $0.title, $0.url.absoluteString)
         }
         ForEach(pages) { page in
             ReadingLink(page: page, tab: tab, finish: finish, open: open) { action in
@@ -382,6 +427,7 @@ struct LibraryList: View {
     private var locked: Bool { kind == .history && browser.privacy.historyLocked }
 
     var body: some View {
+        let request = search
         GeometryReader { space in
             // On a sideways cover the keyboard may leave room for just the field and a result.
             // Keep the same field mounted when rotating so it doesn't lose the insertion point.
@@ -414,6 +460,18 @@ struct LibraryList: View {
             .animation(motion, value: sorting)
             .animation(motion, value: folder)
         }
+        .task(id: request) {
+            guard !Task.isCancelled else { return }
+            guard let request, !request.useRoot else {
+                filtered = nil
+                return
+            }
+            guard request == search,
+                  let rows = await browser.profile.libraryRows(kind, folder: request.folder,
+                                                              query: request.query, calendar: request.calendar, match: match),
+                  !Task.isCancelled, request == search else { return }
+            filtered = (request, rows)
+        }
         // The list below .id(kind) is replaced before it can observe a collection change.
         .onChange(of: kind) { sorting = false }
         .onChange(of: locked) {
@@ -434,7 +492,7 @@ struct LibraryList: View {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
             Button("Save") { browser.library.saveFolder(trimmed, under: folder, replacing: renaming) }
-                .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
+                .disabled(trimmed.isEmpty || browser.profile.folders.contains(folder + [Bookmark.Folder(trimmed)]))
         }
         .confirmationDialog("Clear all recently closed tabs?",
                             isPresented: $confirmsClear, titleVisibility: .visible) {
@@ -501,10 +559,9 @@ struct LibraryList: View {
             }
             .onDelete { offsets in browser.tabManager.removeClosed(Set(offsets.map { entries[$0].id })) }
             if entries.isEmpty { empty("No recently closed tabs", "arrow.uturn.backward.circle.fill") }
-        case .history: historyRows
         case .reading: readingRows
         case .favorites:
-            let favorites = browser.profile.shortcuts.filter { matches($0.title, $0.address) }
+            let favorites = browser.profile.shortcuts.filter { match(query, $0.title, $0.address) }
             ForEach(favorites) { item in
                 if let url = BrowserAddressResolver.resolveSaved(item.address) {
                     LibraryRow(title: item.title, url: url, symbol: "star", favorite: item, open: open)
@@ -522,17 +579,25 @@ struct LibraryList: View {
             }
             if favorites.isEmpty { empty("No favorites", "star.fill") }
         default:
-            folderRows
-            let pages = browser.profile.bookmarks.filter {
-                (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder)) &&
-                    matches($0.title, $0.url.absoluteString)
+            if let search, let rows = results(for: search) {
+                let finished = search.useRoot || filtered?.search == search
+                if kind == .history {
+                    historyRows(rows)
+                    if finished && rows.days.isEmpty { empty("No history", "clock.fill") }
+                } else {
+                    folderRows(rows.folders)
+                    bookmarkRows(rows.pages)
+                    if finished && rows.pages.isEmpty && rows.folders.isEmpty { empty("No bookmarks", "bookmark.fill") }
+                }
             }
-            ForEach(pages) { page in
-                LibraryRow(title: page.title, url: page.url, open: open)
-                    .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
-                    .swipeActions { delete { browser.library.removeBookmark(page) } }
-            }
-            if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark.fill") }
+        }
+    }
+
+    @ViewBuilder private func bookmarkRows(_ pages: [Bookmark]) -> some View {
+        ForEach(pages) { page in
+            LibraryRow(title: page.title, url: page.url, open: open)
+                .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
+                .swipeActions { delete { browser.library.removeBookmark(page) } }
         }
     }
 

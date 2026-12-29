@@ -304,12 +304,20 @@ final class BrowserStore {
                 }
             }
         }
-        var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
+        var rootRows: [BrowserSheet: LibraryRows] = [:]
+        @ObservationIgnored var preparingRows: [BrowserSheet: Task<Void, Never>] = [:]
+        var folders: [Bookmark.Path] {
+            didSet {
+                libraryRevision += 1
+                prepareRoot(.bookmarks)
+            }
+        }
         var bookmarks: [Bookmark] {
             didSet {
                 libraryRevision += 1
                 bookmarkAddresses = nil
                 bookmarkIDs = nil
+                prepareRoot(.bookmarks)
                 invalidateSuggestions()
             }
         }
@@ -350,7 +358,11 @@ final class BrowserStore {
         }
 
         private(set) var historyIndex = HistoryIndex() {
-            didSet { cachedHistory = nil; invalidateSuggestions() }
+            didSet {
+                cachedHistory = nil
+                invalidateSuggestions()
+                prepareRoot(.history)
+            }
         }
         @ObservationIgnored private var cachedHistory: [HistoryEntry]?
         var history: [HistoryEntry] {
@@ -683,6 +695,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            for work in preparingRows.values { work.cancel() }
             updateAdultSites()
             #if XENON_FEATURE_SYNC
             sync.close()

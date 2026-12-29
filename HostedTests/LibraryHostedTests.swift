@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -233,6 +234,94 @@ final class LibraryHostedTests: HostedView {
         try await settledElement("Save", in: window) { $0.accessibilityTraits.contains(.notEnabled) }
         host.browser.profile.bookmarks.removeLast()
         try await settledElement("Save", in: window) { !$0.accessibilityTraits.contains(.notEnabled) }
+    }
+
+    func testLibraryRemainsInteractiveWhileFiltering() async throws {
+        let host = try await HostedBrowser(in: self)
+        let browser = host.browser
+        await browser.profile.hydrateLibrary?.value
+        let tabs = browser.tabManager
+        let other = tabs.newTab(select: false)
+        let url = try XCTUnwrap(URL(string: "https://library.test"))
+        browser.profile.bookmarks = (0..<40).map { Bookmark(title: "Page \($0)", url: url.appending(path: "\($0)")) }
+
+        let started = XCTestExpectation(description: "The first letter reached the filter")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        var closed = false
+        let window = try host.mount(NavigationStack {
+            LibraryList(kind: .bookmarks, selection: .constant(.bookmarks), finish: { closed = true },
+                        match: { query, title, address in
+                if query == "z", title == "Page 0" {
+                    started.fulfill()
+                    if Thread.isMainThread {
+                        XCTFail("Library search ran the first letter on the keyboard's main thread")
+                    } else {
+                        XCTAssertEqual(release.wait(timeout: .now() + 15), .success)
+                    }
+                }
+                return LibraryList.matches(query, title, address)
+            }) { _ in }
+        })
+        try await awaitElement("Page 0, library.test", in: window)
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("z")
+        let result = await XCTWaiter().fulfillment(of: [started], timeout: 15)
+        guard result == .completed else { return XCTFail("Filter did not start") }
+        try await commitDisplay(of: window)
+        _ = try await requireElementScrolling("Page 25, library.test", in: window)
+        input.insertText("a")
+        XCTAssertEqual(input.text, "za")
+        input.deleteBackward()
+        input.deleteBackward()
+        XCTAssertEqual(input.text, "")
+        try await press("Close", in: window)
+        XCTAssertTrue(closed)
+        tabs.select(other)
+        XCTAssertTrue(tabs.selectedTab === other)
+    }
+
+    func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {
+        let local = Calendar.current
+        let day = local.startOfDay(for: Date(timeIntervalSinceReferenceDate: 720014400))
+        let offset = local.timeZone.secondsFromGMT(for: day)
+        let shift = offset < 0 ? 4 : -4
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: offset + shift * 3600))
+        let instant = day.addingTimeInterval(shift > 0 ? 22 * 3600 : 2 * 3600)
+        let host = try await HostedBrowser(in: self) { fixture in
+            let visit = HistoryEntry(title: "Overnight", url: try XCTUnwrap(URL(string: "https://trip.test")),
+                                     lastVisitedAt: instant)
+            try fixture.write([visit], key: BrowserStore.Keys.history)
+        }
+        let window = try host.mount(LibraryList(kind: .history) { _ in }.environment(\.timeZone, zone))
+        try await control("Overnight,", in: window, prefix: true)
+        let heading = instant.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: zone))
+        XCTAssertNotNil(accessible(heading, in: window), "History must use the new local day, \(heading)")
+    }
+
+    func testHistoryFilterTracksVisitsAndUndo() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([HistoryEntry(title: "Other", url: try XCTUnwrap(URL(string: "https://other.test")))],
+                              key: BrowserStore.Keys.history)
+        }
+        let browser = host.browser
+        let window = try host.mount(.library(.history))
+        try await control("Other,", in: window, prefix: true)
+        try await press("Filter", in: window)
+        let field = try await field(in: window) { $0.isFirstResponder }
+        field.insertText("needle")
+        try await control("No Results", in: window, prefix: true)
+        let visit = HistoryEntry(title: "Saved", url: try XCTUnwrap(URL(string: "https://library.test/needle")))
+        browser.profile.history.insert(visit, at: 0)
+        try await control("Saved,", in: window, prefix: true)
+        XCTAssertNil(accessible("Other,", in: window, prefix: true))
+        let day = try XCTUnwrap(HistoryDateRange.days(from: visit.lastVisitedAt, through: visit.lastVisitedAt))
+        browser.library.clearHistory(in: day, only: visit.id)
+        try await control("No Results", in: window, prefix: true)
+        try XCTUnwrap(browser.library.notice).perform(browser.library)
+        try await control("Saved,", in: window, prefix: true)
+        XCTAssertEqual(field.text, "needle")
     }
 
     func testClearLatestDayKeepsEarlierHistory() async throws {
