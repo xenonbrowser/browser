@@ -167,6 +167,16 @@ final class HostedBrowser {
         }
     }
 
+    func chrome(for tab: BrowserTab, size: CGSize, atTop: Bool, windowControls: CGFloat = 0,
+                showTabs: @escaping () -> Void = {}) -> BrowserChrome {
+        let pane = CGRect(origin: .zero, size: size)
+        return BrowserChrome(tab: tab, page: pane, chrome: pane, margins: .init(), railTop: 0,
+                             storedRight: .constant(true), lane: nil, addressAtTop: atTop, style: .xenon,
+                             safeBottom: 0, hasKeyboard: false, windowControls: windowControls,
+                             supportsSplit: false, showsNotices: false, showTabs: showTabs,
+                             openPageFeedback: {}, openSettings: { _ in })
+    }
+
     func load(_ page: LocalPageFixture, path: String = "/") async throws {
         test.addTeardownBlock { withExtendedLifetime(page) {} }
         try await load(page.url(path))

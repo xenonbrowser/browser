@@ -643,8 +643,11 @@ struct BrowserChrome: View {
         .onChange(of: tab.id) { popout = nil; handoffInset = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-            let pull = addressAtTop ? drag.translation.height : -drag.translation.height
-            if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
+            let pull = controls.addressAtTop ? drag.translation.height : -drag.translation.height
+            if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) {
+                showTabs()
+                browser.haptics.play(.open)
+            }
         })
     }
 

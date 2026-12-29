@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -19,6 +20,24 @@ final class AddressHostedTests: HostedView {
         XCTAssertNil(accessible("Address bar profile", in: window))
         let address = try XCTUnwrap(accessible("Address", in: window) { $0 is UITextView })
         XCTAssertGreaterThan(address.accessibilityFrame.width, 72)
+    }
+
+    func testPullingAMovedAddressInwardOpensTabOverview() async throws {
+        for top in [true, false] {
+            let host = try await toolbarBrowser()
+            let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+            tab.controlsAside = true
+            var opened = false
+            let chrome = host.chrome(for: tab, size: HostedSize.phone, atTop: !top) { opened = true }
+            let window = try host.mount(chrome.ignoresSafeArea())
+            let frame = try await settledElement("Address", in: window) { $0 is UITextView }.accessibilityFrame
+            let start = CGPoint(x: frame.midX, y: frame.midY)
+            let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
+            XCTAssertEqual(start.y < bounds.midY, top)
+            try await gesture(in: window, from: start, to: CGPoint(x: start.x, y: start.y + (top ? 100 : -100)))
+            XCTAssertTrue(opened, "Address at top: \(top)")
+            hostedScene.dismantleWindows()
+        }
     }
 
     private func replaceSuffix(_ field: UITextView) async throws {
