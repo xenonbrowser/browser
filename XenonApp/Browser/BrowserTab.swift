@@ -13,6 +13,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var group: UUID?
     @Published var isPinned = false
     private(set) var loadedWebView: WKWebView?
+    var lastSelectedAt = ContinuousClock.now
+    var onEvictionEligibilityChange: (() -> Void)?
+    private var activeFrames = Set<String>()
+    private var restoringInteraction = false
+    private lazy var websiteDataStore = isPrivate ? WKWebsiteDataStore.nonPersistent() : regularWebsiteDataStore
+
+    var canEvictPage: Bool {
+        activeFrames.isEmpty && !submittingForm && !loadedFromForm && !holdsCallback &&
+            loadedWebView?.cameraCaptureState == WKMediaCaptureState.none &&
+            loadedWebView?.microphoneCaptureState == WKMediaCaptureState.none
+    }
+
     /// Page tools target what the person sees. Navigation and history stay on the original view.
     var displayedWebView: WKWebView? { reader.webView ?? loadedWebView }
     let defaults: UserDefaults
@@ -286,6 +298,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let prefersBundled: Bool
         let countsAsVisit: Bool
         var deferredUntilForeground = false
+        // WebKit's opaque session belongs only to this live tab, never to SavedTab.
+        var interactionState: Any?
     }
 
     init(
@@ -327,7 +341,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return loadedWebView
         }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = isPrivate ? .nonPersistent() : regularWebsiteDataStore
+        configuration.websiteDataStore = websiteDataStore
         configuration.preferences.isElementFullscreenEnabled = true
         // Off on iPhone unless asked for, and a video that may only play full screen never starts by itself.
         configuration.allowsInlineMediaPlayback = true
@@ -481,9 +495,48 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func discardUnusedWebView() {
         guard url == nil, pendingLoad == nil, let webView = loadedWebView,
               webView.url == nil, !webView.isLoading else { return }
+        releaseWebView(webView)
+    }
+
+    func evictPage() {
+        guard let view = loadedWebView else { return }
+        if let url, pendingLoad == nil, failedNavigation == nil {
+            if holdsCallback || submittingForm || loadedFromForm || !Self.canDisplay(url) {
+                // Never replay a form submission or an authorization response.
+                showEndedProcess(of: url)
+            } else {
+                let state = view.backForwardList.currentItem.map { Self.publicURL($0.url) } == url
+                    ? view.interactionState : nil
+                pendingLoad = PendingLoad(url: url, prefersBundled: displayedScheme == ReleaseNotes.bundledScheme,
+                                          countsAsVisit: !finished && reconstruction == nil,
+                                          deferredUntilForeground: true, interactionState: state)
+            }
+        }
+        clearBackgroundSuspension()
+        reader.webView?.removeFromSuperview()
+        replaceDocument()
+        hasRenderedDocument = false
+        committed = false
+        isLoading = false
+        finished = false
+        askedNavigation = false
+        allowedNavigation = false
+        startedNavigation = false
+        allowedResponse = false
+        historyPick = nil
+        historyDestination = nil
+        bundledLoad = nil
+        releaseWebView(view)
+    }
+
+    private func releaseWebView(_ webView: WKWebView) {
         observations.removeAll()
         scriptDefaults = nil
-        cancelPageWork()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.stopLoading()
+        webView.removeFromSuperview()
+        retireNavigation()
         installedScripts = nil
         darkPages = nil
         readerEngine = nil
@@ -494,6 +547,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     isolated deinit {
+        TabSnapshotController.removePreview(for: id)
         pageDialogs?.cancelPanel()
         processRiskGrace?.cancel()
         readableDeadline?.cancel()
@@ -539,6 +593,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         currentNavigation = nil
         historyReload = nil
         reconstruction = nil
+        restoringInteraction = false
         navigationSuspendedInBackground = false
         cancelPageWork()
     }
@@ -755,6 +810,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func startPendingLoad(in webView: WKWebView) {
         guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
+        if let state = pendingLoad.interactionState {
+            guard privacySettings != nil else { return }
+            // The setter starts a navigation but returns no WKNavigation. Match it at
+            // didStart. If WebKit rejects the state it installs no history entry.
+            webView.interactionState = state
+            if webView.backForwardList.currentItem != nil {
+                self.pendingLoad = nil
+                restoringInteraction = !pendingLoad.countsAsVisit
+                return
+            }
+            self.pendingLoad?.interactionState = nil
+        }
         if pendingLoad.prefersBundled, changelogIndex.pages.current == nil {
             let load = changelogIndex.load
             Task { [weak self] in
@@ -1474,6 +1541,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         controller.removeAllUserScripts()
         PopUpObserver.install(on: controller)
         controller.addUserScript(Self.pinnedBarsScript)
+        controller.addUserScript(FieldObserver.activity)
         if let script = FieldObserver.script { controller.addUserScript(script) }
         if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)
@@ -1485,7 +1553,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         observations = [
             webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in
-                    guard let self, self.failedNavigation == nil else { return }
+                    guard let self, self.loadedWebView === webView, self.failedNavigation == nil else { return }
                     self.title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                         ?? webView.url.map(Self.publicURL)?.host ?? self.url?.host
                         ?? BrowserTab.startTitle
@@ -1494,7 +1562,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in
                     // A login token never reaches the address field, the share sheet or a saved session.
-                    if let self {
+                    if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO url=\(DiagnosticLog.redacted(webView.url, isPrivate: self.isPrivate))")
                         if self.failedNavigation == nil, self.pendingLoad == nil, let url = webView.url {
                             self.url = Self.publicURL(url)
@@ -1506,7 +1574,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // The band above the page is redrawn when the colour the page names for browser chrome changes.
             webView.observe(\.themeColor) { [weak self] webView, _ in
                 Task { @MainActor in
-                    if let self {
+                    if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
                         self.objectWillChange.send()
                     }
@@ -1514,7 +1582,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             webView.observe(\.underPageBackgroundColor) { [weak self] webView, _ in
                 Task { @MainActor in
-                    if let self {
+                    if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO underPage=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
                         self.objectWillChange.send()
                     }
@@ -1524,17 +1592,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 Task { @MainActor in self?.syncCanGoBack() }
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in self?.canGoForward = webView.canGoForward }
+                Task { @MainActor in
+                    if self?.loadedWebView === webView { self?.canGoForward = webView.canGoForward }
+                }
             },
             webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.objectWillChange.send() }
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in self?.estimatedProgress = webView.estimatedProgress }
+                Task { @MainActor in
+                    if self?.loadedWebView === webView { self?.estimatedProgress = webView.estimatedProgress }
+                }
             },
             webView.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in
-                    if let self {
+                    if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO isLoading=\(webView.isLoading) progress=\(String(format: "%.2f", webView.estimatedProgress))")
                         self.isLoading = webView.isLoading
                         self.noteDisplayedPage(in: webView)
@@ -1549,7 +1621,9 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         endDocumentPrompts()
-        track(navigation, started: true, picked: historyPick?.navigation === navigation ? historyPick?.address : nil)
+        track(navigation, restoring: restoringInteraction, started: true,
+              picked: historyPick?.navigation === navigation ? historyPick?.address : nil)
+        restoringInteraction = false
         historyPick = nil
         startedNavigation = true
         snapshots.holdPage(of: webView)
@@ -1644,6 +1718,10 @@ extension BrowserTab: WKNavigationDelegate {
         if title != resolvedTitle { title = resolvedTitle }
         if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
         host?.recordNavigation(of: self, to: url, title: resolvedTitle, countsAsVisit: countsAsVisit)
+        if !isDisplayedInWindow() {
+            onEvictionEligibilityChange?()
+            guard loadedWebView === webView else { return }
+        }
         // Wait for the committed document's end scripts, including Readability.
         if committed, displayedPage == url, reader.usesAutomaticReader { reader.toggleReader(automatically: true) }
         notePinnedTop()
@@ -1674,6 +1752,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// Invalidate outstanding script replies and release their controls together, even
     /// when the process ends behind an error and no new navigation will commit.
     private func replaceDocument() {
+        activeFrames.removeAll()
         documents += 1
         reader.pageReplaced()
         translator.pageReplaced()
@@ -2230,8 +2309,11 @@ extension BrowserTab: WKUIDelegate {
         host?.closeWindow(of: self, returningTo: openerID, forDownload: forDownload)
     }
 
-    /// Tells the page's host about a field that takes focus, before the keyboard rises for it.
+    /// Focus drives keyboard layout. Edits and playback in any frame protect the tab from eviction.
     @MainActor private final class FieldObserver: NSObject, WKScriptMessageHandler {
+        static let activity = WKUserScript(source: PageScripts.app.call("PageActivity"), injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false, in: .defaultClient)
+
         /// Older WebKit does not shrink a page that asks for it, and brings the field up by scrolling the page.
         static let script: WKUserScript? = {
             guard #available(iOS 27.3, *) else { return nil }
@@ -2240,8 +2322,19 @@ extension BrowserTab: WKUIDelegate {
         }()
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab,
+                  view === tab.loadedWebView else { return }
+            if let body = message.body as? [String: Any], let frame = body["frame"] as? String,
+               let active = body["active"] as? Bool {
+                if active {
+                    tab.activeFrames.insert(frame)
+                } else if tab.activeFrames.remove(frame) != nil, tab.activeFrames.isEmpty {
+                    tab.onEvictionEligibilityChange?()
+                }
+                return
+            }
             guard message.frameInfo.isMainFrame, let revealsInside = message.body as? Bool else { return }
-            (message.webView?.superview as? BrowserWebView.PageHost)?.fieldFocused(revealsInside: revealsInside)
+            (view.superview as? BrowserWebView.PageHost)?.fieldFocused(revealsInside: revealsInside)
         }
     }
 

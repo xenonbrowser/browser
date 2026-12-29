@@ -1169,6 +1169,88 @@ extension BrowserSessionTests {
         await profiles.remove(id)
     }
 
+    func testBackgroundLimitRestoresTheLeastRecentlySelectedPageAndItsHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = try LocalPageFixture { path in ("text/html", Data("<title>\(path)</title>".utf8)) }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tabs = browser.tabManager
+        let recent = tabs.newTab(url: try site.url("/recent"))
+        await completedNavigation(of: recent) { _ = recent.displayWebView() }
+        let previous = try site.url("/previous")
+        let current = try site.url("/current")
+        let oldest = tabs.newTab(url: previous)
+        await completedNavigation(of: oldest) { _ = oldest.displayWebView() }
+        await completedNavigation(of: oldest) { oldest.load(current) }
+        tabs.select(recent)
+
+        // The other window shares this profile's budget. Its visible page is outside the eight.
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.tabManager.finishRestoration()
+        await other.privacy.prepareContentRules()
+        for index in 0..<8 {
+            let tab = other.tabManager.newTab(url: try site.url("/page-\(index)"))
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        }
+        XCTAssertNotNil(oldest.loadedWebView)
+        tabs.newTab()
+        XCTAssertNotNil(recent.loadedWebView)
+        XCTAssertNil(oldest.loadedWebView, "The ninth background page should give up its web view")
+        guard oldest.loadedWebView == nil else { return }
+
+        tabs.select(oldest)
+        await completedNavigation(of: oldest) { _ = oldest.displayWebView() }
+        let restored = try XCTUnwrap(oldest.loadedWebView)
+        XCTAssertEqual(restored.url, current)
+        XCTAssertEqual(browser.profile.history.first { $0.url == current }?.visitCount, 1)
+        XCTAssertEqual(restored.backForwardList.backItem?.url, previous)
+        guard restored.canGoBack else { return }
+        await completedNavigation(of: oldest) { oldest.goBack() }
+        XCTAssertEqual(restored.url, previous)
+        XCTAssertEqual(restored.backForwardList.forwardItem?.url, current)
+    }
+
+    func testMemoryWarningReclaimsHiddenWindowsAndPreviewsButKeepsBothPanes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tabs = browser.tabManager
+        let site = try LocalPageFixture { path in ("text/html", Data("<title>\(path)</title>".utf8)) }
+        let hidden = tabs.newTab(isPrivate: true, url: try site.url("/private"))
+        await completedNavigation(of: hidden) { _ = hidden.displayWebView() }
+        let front = tabs.newTab()
+        let frontView = front.displayWebView()
+        let window = try showing(frontView)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try site.url("/front")
+        await completedNavigation(of: front) { front.load(page) }
+        try await rendered("visible thumbnail") { front.snapshots.cachedPreview != nil }
+        let split = tabs.newTab(select: false)
+        tabs.openInSplitView(split)
+        let splitView = split.displayWebView()
+
+        let parked = fixture.launch(sceneID: "parked", sharing: browser)
+        await parked.tabManager.finishRestoration()
+        let parkedTab = parked.tabManager.newTab()
+        XCTAssertTrue(browser.profile.detach(sceneID: "parked") === parked)
+        let scene = UUID().uuidString
+        let disconnected = fixture.launch(sceneID: scene, sharing: browser)
+        await disconnected.tabManager.finishRestoration()
+        let disconnectedTab = disconnected.tabManager.newTab()
+        disconnected.noteBackgrounding()
+        BrowserScene.disconnected[scene] = disconnected
+        defer { BrowserScene.disconnected[scene] = nil }
+        for tab in [hidden, parkedTab, disconnectedTab] { XCTAssertNotNil(tab.loadedWebView) }
+
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        XCTAssertNil(front.snapshots.cachedPreview)
+        for tab in [hidden, parkedTab, disconnectedTab] { XCTAssertNil(tab.loadedWebView) }
+        XCTAssertTrue(front.loadedWebView === frontView)
+        XCTAssertTrue(split.loadedWebView === splitView)
+    }
+
     func testBackgroundWebContentTerminationRecoversVisibleTabAndDefersHiddenTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

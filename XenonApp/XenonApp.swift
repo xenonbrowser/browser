@@ -596,6 +596,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         browser.noteBackgrounding()
         browser.haptics.connect(to: nil)
         Self.disconnected[scene.session.persistentIdentifier] = browser
+        browser.profile.trimBackgroundTabs()
         self.browser = nil
     }
 }

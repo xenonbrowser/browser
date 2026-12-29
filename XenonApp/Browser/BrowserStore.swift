@@ -34,6 +34,28 @@ final class BrowserStore {
             return store
         }
 
+        @ObservationIgnored private var memoryWarnings: AnyCancellable?
+
+        /// The profile owns every window, including workspaces parked by a profile switch
+        /// and scenes retained for reconnection. Only a mounted pane needs its view.
+        func trimBackgroundTabs(memoryWarning: Bool = false) {
+            if memoryWarning { TabSnapshotController.removeAllPreviews() }
+            var candidates: [BrowserTab] = []
+            for window in windows.allObjects {
+                let manager = window.tabManager
+                let mounted = !window.retired && !BrowserScene.disconnected.values.contains { $0 === window }
+                for tab in manager.tabs where tab.loadedWebView != nil {
+                    if memoryWarning { tab.snapshots.clearPagePreview() }
+                    if mounted && (tab.id == manager.selectedTabID || tab.id == manager.splitTabID) { continue }
+                    if memoryWarning || tab.canEvictPage { candidates.append(tab) }
+                }
+            }
+            let limit = memoryWarning ? 0 : 8
+            guard candidates.count > limit else { return }
+            candidates.sort { $0.lastSelectedAt < $1.lastSelectedAt }
+            for tab in candidates.dropLast(limit) { tab.evictPage() }
+        }
+
         /// Parked windows still own their tabs. Discarded windows no longer count.
         func hasPrivateTabs(excluding closed: BrowserTab? = nil) -> Bool {
             windows.allObjects.contains { window in
@@ -439,6 +461,8 @@ final class BrowserStore {
                 guard !adult || list != nil else { return false }
                 return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
             }
+            memoryWarnings = NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+                .sink { [weak self] _ in self?.trimBackgroundTabs(memoryWarning: true) }
             updateAdultSites()
             downloads.finished = { [weak self] source in
                 guard let self, !PrivacyController.isUnrecorded(source?.host, manual: unrecordedSites,
@@ -547,6 +571,7 @@ final class BrowserStore {
             window.tabManager.persistSession()
             window.parked = true
             window.suspendWorkspace()
+            trimBackgroundTabs()
             return window
         }
 
@@ -1495,6 +1520,7 @@ final class BrowserStore {
 
     func bind(_ tab: BrowserTab) {
         tab.host = self
+        tab.onEvictionEligibilityChange = { [weak profile] in profile?.trimBackgroundTabs() }
         tab.updates = profile.updates
         tab.downloads = profile.downloads(for: tab)
         tab.siteIcons = profile.siteIcons

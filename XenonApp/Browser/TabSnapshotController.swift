@@ -28,7 +28,16 @@ final class TabSnapshotController: TabController {
     private var heldPageDeadline: Task<Void, Never>?
     private var heldPageProbe: Task<Void, Never>?
 
-    @Published private var pagePreview: UIImage?
+    private static let previews: NSCache<NSUUID, UIImage> = {
+        let cache = NSCache<NSUUID, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    static func removeAllPreviews() { previews.removeAllObjects() }
+
+    static func removePreview(for id: UUID) { previews.removeObject(forKey: id as NSUUID) }
+
     private var previewRequest: (id: UUID, fullSize: Bool)?
     private(set) var previewGeneration = 0
 
@@ -219,7 +228,10 @@ final class TabSnapshotController: TabController {
     // MARK: Preview
 
     var previewsEnabled: Bool { tab?.defaults.object(forKey: BrowserTab.previewSettingKey) as? Bool != false }
-    var cachedPreview: UIImage? { tab?.canKeepPage == true && previewsEnabled ? pagePreview : nil }
+    var cachedPreview: UIImage? {
+        guard let tab, tab.canKeepPage, previewsEnabled else { return nil }
+        return Self.previews.object(forKey: tab.id as NSUUID)
+    }
 
     /// Until the new thumbnail arrives, the visible pane is more recent than the load-finish picture.
     var refreshingPreviewPane: BrowserWebView.PageHost? {
@@ -283,7 +295,10 @@ final class TabSnapshotController: TabController {
                     shown?(nil)
                     return
                 }
-                self.pagePreview = thumbnail
+                let size = thumbnail.size
+                let cost = Int(size.width * size.height * 4 * thumbnail.scale * thumbnail.scale)
+                self.objectWillChange.send()
+                Self.previews.setObject(thumbnail, forKey: tab.id as NSUUID, cost: cost)
                 shown?(image)
             }
         }
@@ -292,7 +307,8 @@ final class TabSnapshotController: TabController {
     func clearPagePreview() {
         previewGeneration += 1
         previewRequest = nil
-        pagePreview = nil
+        objectWillChange.send()
+        if let tab { Self.removePreview(for: tab.id) }
     }
 
     /// Captures a PNG snapshot of the current regular tab for feedback attachment.
