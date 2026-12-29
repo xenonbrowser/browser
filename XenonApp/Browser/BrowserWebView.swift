@@ -81,7 +81,8 @@ struct BrowserWebView: UIViewRepresentable {
         let marker = tab.navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
         // SwiftUI's `accessibilityHidden` does not reach a web view's content, and keeps the host's own flag to itself.
-        let covered = context.environment.pageControls[tab.id]?.coversPage == true
+        let covered = context.environment.panesAccessibilityHidden
+            || context.environment.pageControls[tab.id]?.coversPage == true
         if webView.accessibilityElementsHidden != covered { webView.accessibilityElementsHidden = covered }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
@@ -177,6 +178,13 @@ struct BrowserWebView: UIViewRepresentable {
     final class PageHost: UIView {
         private weak var reader: WKWebView?
         var page: WKWebView? { reader ?? subviews.first as? WKWebView }
+
+        // The second pane can surface WebKit's document through the host even when the web view
+        // hides its elements. Use the displayed page's flag for that traversal too.
+        override var accessibilityElements: [Any]? {
+            get { page?.accessibilityElementsHidden == true ? [] : super.accessibilityElements }
+            set { super.accessibilityElements = newValue }
+        }
 
         /// Keep the live document mounted at its own scroll position under Reader.
         func show(_ view: WKWebView, over source: WKWebView, coordinator: Coordinator) {

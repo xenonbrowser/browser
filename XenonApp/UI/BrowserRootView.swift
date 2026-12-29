@@ -482,8 +482,10 @@ struct BrowserRootView: View {
                 .environment(\.pagesCovered, showsTabOverview || presentsOverPages)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
+            let hidePages = showsTabOverview || editingToolbar
             panes(false)
-                .accessibilityHidden(showsTabOverview || editingToolbar)
+                .accessibilityHidden(hidePages)
+                .environment(\.panesAccessibilityHidden, hidePages)
             .overlay {
                 // With no tab in front, the overview is what there is to show.
                 if showsTabOverview || browser.tabManager.selectedTab == nil {
@@ -992,6 +994,8 @@ extension EnvironmentValues {
     @Entry var tabOverviewPresented: Binding<Bool>?
     /// Whether Tabs, Settings, a sheet, a download or the walkthrough is over the live panes.
     @Entry var pagesCovered = false
+    /// Tabs and toolbar editing hide all panes from VoiceOver, unlike a single address field.
+    @Entry var panesAccessibilityHidden = false
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
     /// Available only in an uncovered regular window.

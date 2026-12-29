@@ -11,6 +11,67 @@ final class TabOverviewUITests: BrowserUITests {
         }
     }
 
+    private func openSplitPages() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.tabs.opens": "Tab Overview"])
+        let url = try readingFixture()
+        seedLibrary("-browser.session.v1", Data("""
+            [{"title":"Reading fixture","url":"\(url.absoluteString)companion"},
+             {"title":"Primary fixture","url":"\(url.absoluteString)primary","selected":true}]
+            """.utf8))
+        awaitFixtureResponse(for: "/primary", relaunches: true) { _ = app }
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
+        openPageMenu()
+        awaitFixtureResponse(for: "/companion", createsPage: true) {
+            chooseMenuItem("Tab Actions", "Open Split View")
+        }
+        assertSplitPagesReadable()
+    }
+
+    private func assertSplitPagesReadable(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears(), file: file, line: line)
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears(), file: file, line: line)
+        XCTAssertTrue(app.webViews.textFields.firstMatch.appears(), file: file, line: line)
+    }
+
+    private func assertSplitPagesHidden(file: StaticString = #filePath, line: UInt = #line) {
+        // WebKit can leave an empty container in the tree. Check the documents' text and editable content.
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.disappears(), "VoiceOver can still read page text",
+                      file: file, line: line)
+        XCTAssertFalse(app.webViews.textFields.firstMatch.exists, "VoiceOver can still edit the page",
+                       file: file, line: line)
+    }
+
+    func testTabOverviewHidesBothSplitPagesFromVoiceOver() throws {
+        try openSplitPages()
+        let tabs = app.buttons["Tabs"].firstMatch
+        tabs.waitForRest()
+        tabs.tap()
+        let card = app.buttons["Primary fixture"].firstMatch
+        XCTAssertTrue(card.appears())
+        card.waitForRest()
+        attachScreenshot(named: "Tabs over Split View")
+        assertSplitPagesHidden()
+        card.tap()
+        XCTAssertTrue(card.disappears())
+        assertSplitPagesReadable()
+    }
+
+    func testToolbarEditorHidesBothSplitPagesFromVoiceOver() throws {
+        try openSplitPages()
+        let items = app.descendants(matching: .any)
+        let handle = items["Toolbar handle"].firstMatch
+        handle.waitForRest()
+        handle.press(forDuration: toolbarHold)
+        let grip = items["toolbar.slot.handle"].firstMatch
+        XCTAssertTrue(grip.appears())
+        grip.waitForRest()
+        attachScreenshot(named: "Toolbar editor over Split View")
+        assertSplitPagesHidden()
+        grip.tap()
+        XCTAssertTrue(grip.disappears())
+        assertSplitPagesReadable()
+    }
+
     func testBookKeepsTheStackAndTabControlsOnTheChosenSide() throws {
         configure(["-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO"])
         try setDuoPosture(.book)
