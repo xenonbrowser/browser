@@ -227,7 +227,12 @@ struct BrowserChrome: View {
     @ObservedObject private var speech = SpokenArticle.shared
     @ObservedObject var tab: BrowserTab
     @Environment(\.showSheet) private var showSheet
-    let size: CGSize
+    let page: CGRect
+    let chrome: CGRect
+    let margins: EdgeInsets
+    let railTop: CGFloat
+    @Binding var storedRight: Bool
+    private var size: CGSize { chrome.size }
     let lane: CGRect?
     let addressAtTop: Bool
     /// The Browser Layout of the display the window is on.
@@ -259,7 +264,6 @@ struct BrowserChrome: View {
     @State private var popout: Popout?
 
     private var recall = HiddenToolbarPreferences()
-    @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     private var contextual = ContextualButtonPreferences()
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
@@ -300,7 +304,7 @@ struct BrowserChrome: View {
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               windowControls: windowControls, atBottom: atBottom, beside: beside,
-                                              onRight: onRight, fraction: fraction, handle: hasHandle,
+                                              onRight: onRight, fraction: fraction, handle: hasHandle, railTop: railTop,
                                               aside: aside, classic: classic.map {
                                                   ($0.leading.slots(forward: tab.canGoForward),
                                                    $0.trailing.slots(forward: tab.canGoForward))
@@ -372,26 +376,30 @@ struct BrowserChrome: View {
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
         let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
         ZStack {
-            if isEditing, showStartPage, !onStartPage {
-                // The start page stands in for the page while the address is typed in.
-                NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
-                    .frame(width: size.width, height: size.height)
-                    .offset(y: band / 2)
-                    .transition(XenonTheme.fade)
-            } else if isEditing, !showStartPage, typed.isEmpty {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .onTapGesture { isEditing = false }
-                    .accessibilityHidden(true)
-                    .transition(XenonTheme.fade)
-            }
-            if isEditing, !typed.isEmpty {
-                AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
-                                       controlsHeight: controlsHeight, statusLane: lane, fill: { refill = $0 }) { isEditing = false }
-                    .id(tab.id)
-                    .frame(width: size.width, height: size.height)
-                    .offset(y: band / 2)
-                    .transition(XenonTheme.fade)
+            if isEditing {
+                // The editing surface covers the page, even when the field occupies just one leaf.
+                ZStack {
+                    if showStartPage, !onStartPage {
+                        NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight, margins: margins)
+                    } else if !showStartPage, typed.isEmpty {
+                        Color.black.opacity(0.4)
+                            .ignoresSafeArea()
+                            .onTapGesture { isEditing = false }
+                            .accessibilityHidden(true)
+                    }
+                    if !typed.isEmpty {
+                        AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
+                                               controlsHeight: controlsHeight, statusLane: lane, margins: margins,
+                                               fill: { refill = $0 }) { isEditing = false }
+                            .id(tab.id)
+                            .transition(XenonTheme.fade)
+                    }
+                }
+                .frame(width: page.width, height: page.height)
+                .offset(x: page.midX - chrome.midX, y: band / 2)
+                // The full-width backdrop must not widen the stack that positions the field.
+                .frame(width: size.width, height: size.height)
+                .transition(XenonTheme.fade)
             }
             if hidden && recallStyle == .addressPill {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: recall.size,
@@ -418,7 +426,7 @@ struct BrowserChrome: View {
                     .onEnded { value in
                         let move = value.translation
                         let drop = CGPoint(x: nub.midX + move.width, y: nub.midY + move.height)
-                        let across = (drop.x > size.width / 2) != controls.onRight
+                        let across = (drop.x + chrome.minX > page.midX) != controls.onRight
                         if across || abs(move.height) >= abs(move.width) {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
@@ -667,8 +675,9 @@ struct BrowserChrome: View {
     /// put down, so the height is read against the address as it rests there.
     private func putDown(buttonsAt point: CGPoint) {
         let home = placement(aside: false)
-        let rest = BrowserLayout.pillRest(droppedAt: point, pane: size, address: home.controls.address,
-                                          buttons: home.buttons.slots(forward: tab.canGoForward), handle: hasHandle)
+        let rest = BrowserLayout.pillRest(droppedAt: CGPoint(x: point.x + chrome.minX - page.minX, y: point.y),
+                                          pane: page.size, address: home.controls.address,
+                                          buttons: home.buttons.slots(forward: tab.canGoForward), handle: hasHandle, railTop: railTop)
         withAnimation(motion) {
             tab.controlsAside = false
             if pinnedRight == nil { storedRight = rest.onRight }

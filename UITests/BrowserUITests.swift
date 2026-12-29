@@ -193,6 +193,7 @@ class BrowserUITests: XCTestCase {
     private var running: XCUIApplication?
     private var seededPageFixture = false
     private var hinge: NSObject?
+    private var originalOrientation: UIDeviceOrientation?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.profiles.v1": "<7b7d>", "-browser.websiteProfiles.v1": "<7b7d>", "-browser.focusProfile.v1": "",
@@ -273,6 +274,8 @@ class BrowserUITests: XCTestCase {
             fold(to: .zero)
         }
         hinge = nil
+        if let originalOrientation { XCUIDevice.shared.orientation = originalOrientation }
+        originalOrientation = nil
         origin = nil
         running = nil
     }
@@ -506,6 +509,36 @@ class BrowserUITests: XCTestCase {
     func fold(to angle: CGFloat) {
         hinge?.setValue(angle, forKey: "angle")
         running?.setValue(false, forKey: "idleAnimationWaitEnabled")
+    }
+
+    enum DuoPosture { case closed, book, laptop, open }
+
+    /// The inner display is landscape when upright. Switch displays first, then set the angle.
+    /// closeScenario restores the cover and orientation even if XCTest stops at a failed assertion.
+    func setDuoPosture(_ posture: DuoPosture) throws {
+        if originalOrientation == nil {
+            originalOrientation = XCUIDevice.shared.orientation
+            orientation = .portrait
+            XCUIDevice.shared.orientation = orientation
+            try requireDuoCover()
+            _ = try XCTUnwrap(simulatorHinge())
+        }
+        let closed = posture == .closed
+        let upright = posture != .laptop
+        XCUIDevice.shared.orientation = upright ? .portrait : .landscapeLeft
+        let current = app.frame
+        if closed || min(current.width, current.height) < 600 {
+            fold(to: closed ? 0 : .pi)
+            // The application reports the active display in portrait coordinates. Its window
+            // then zooms from a scaled transition frame into the requested orientation.
+            app.waitForFrame { (min($0.width, $0.height) < 600) == closed }
+        }
+        let window = app.windows.firstMatch
+        window.waitForFrame { frame in
+            if closed { return frame.width < 500 && frame.height > frame.width }
+            return min(frame.width, frame.height) > 600 && (frame.width > frame.height) == upright
+        }
+        if !closed { fold(to: posture == .open ? .pi : .pi / 2) }
     }
 
     /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright by default. `scripts/test-selection.mjs`

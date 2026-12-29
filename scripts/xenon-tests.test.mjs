@@ -1207,10 +1207,13 @@ test("device replay keeps shared journeys on iPad in the queue and preserves rel
 test("compact owners select the rail and keyboard cases without promoting other journeys in a batch", () => {
   const profile = "XenonApp/Browser/BrowserProfiles.swift";
   const report = "XenonApp/UI/Feedback/FeedbackSheet.swift";
-  const layout = "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout";
-  const cover = [layout, "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"];
+  const layout = [
+    "XenonUITests/EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage",
+    "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
+  ];
+  const cover = [...layout, "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"];
   assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover);
-  assert.deepEqual(plan(["XenonApp/UI/BrowserControls.swift"]).duo, [layout]);
+  assert.deepEqual(plan(["XenonApp/UI/BrowserControls.swift"]).duo, layout);
   assert.deepEqual(plan(["XenonApp/UI/Feedback/ScreenshotMarkup.swift"]).duo,
     ["XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays"]);
   for (const owner of ["UI/BrowserChrome", "UI/BrowserRootView", "UI/AddressField", "UI/ToolbarEditor", "UI/TabOverview", "Browser/BrowserWebView"]) {

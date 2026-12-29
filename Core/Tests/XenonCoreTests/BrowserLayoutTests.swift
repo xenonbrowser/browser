@@ -461,6 +461,7 @@ struct BrowserLayoutTests {
     func splitFollowsWindowSize(_ size: CGSize, canSplit: Bool) {
         let single = BrowserLayout(size: size, division: nil, split: false)
         #expect(single.primary.size == size)
+        #expect(single.chrome == single.primary)
         #expect(single.companion == nil)
         let split = BrowserLayout(size: size, division: nil, split: true)
         if canSplit {
@@ -472,11 +473,62 @@ struct BrowserLayoutTests {
         }
     }
 
+    @Test func bookKeepsControlsTogetherOnTheChosenSide() {
+        let book = CGSize(width: 951, height: 553)
+        let hinge = CGRect(x: 455.5, y: -82, width: 40, height: 669)
+        for right in [false, true] {
+            let layout = BrowserLayout(size: book, division: hinge, split: false, onRight: right)
+            let leaf = CGRect(x: right ? 495.5 : 0, y: 0, width: 455.5, height: 553)
+            #expect(layout.chrome == leaf)
+            #expect(layout.content(addressAtTop: true) == leaf)
+            #expect(layout.content(addressAtTop: false) == leaf)
+        }
+    }
+
+    @Test func laptopKeepsTheRailBelowTheFoldAndRowsAtTheWindowEdges() {
+        let size = CGSize(width: 669, height: 835)
+        let seam = CGRect(x: 0, y: 373.5, width: 669, height: 40)
+        let layout = BrowserLayout(size: size, division: seam, split: false)
+        #expect(layout.chrome == CGRect(origin: .zero, size: size))
+        #expect(layout.content(addressAtTop: true).maxY == seam.minY)
+        #expect(layout.content(addressAtTop: false).minY == seam.maxY)
+        for top in [false, true] {
+            for bottom in [false, true] {
+                let controls = BrowserLayout.controls(pane: layout.chrome.size, lane: nil, addressAtTop: top,
+                                                      atBottom: bottom, beside: false, onRight: true, fraction: 0,
+                                                      handle: !bottom, railTop: layout.railTop) { room, _ in min(7, room) }
+                #expect(controls.buttons.minY > seam.maxY)
+                #expect(controls.buttons.maxY <= size.height)
+                #expect(!controls.buttons.intersects(controls.address))
+                if top { #expect(controls.address.maxY < seam.minY) }
+                else { #expect(controls.address.minY > seam.maxY) }
+                if bottom { #expect(controls.buttons.maxY == size.height - 2) }
+                else if !top { #expect(controls.address.maxY == size.height - 2) }
+            }
+        }
+    }
+
+    @Test func onePageSpansTheFold() {
+        let book = CGSize(width: 951, height: 553)
+        let hinge = CGRect(x: 455.5, y: -82, width: 40, height: 669)
+        let laptop = CGSize(width: 669, height: 835)
+        let seam = CGRect(x: 0, y: 373.5, width: 669, height: 40)
+        let cover = CGSize(width: 466, height: 562)
+        for (size, division) in [(book, hinge), (laptop, seam), (cover, hinge), (cover, seam)] {
+            let layout = BrowserLayout(size: size, division: division, split: false)
+            #expect(layout.primary == CGRect(origin: .zero, size: size))
+            #expect(layout.companion == nil)
+            #expect(layout.supportsSplit == (size != cover))
+        }
+    }
+
     @Test(arguments: [CGRect(x: 309, y: 0, width: 40, height: 860),
                       CGRect(x: 0, y: 376, width: 669, height: 40)])
     func eachPaneFitsBesideTheDivision(_ division: CGRect) throws {
         let layout = BrowserLayout(size: CGSize(width: 669, height: 860), division: division, split: true)
         let companion = try #require(layout.companion)
+        #expect(layout.chrome == layout.primary)
+        #expect(layout.railTop == 0)
         #expect(layout.primary.intersection(division).isEmpty)
         #expect(companion.intersection(division).isEmpty)
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))

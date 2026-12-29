@@ -174,14 +174,15 @@ public struct BrowserLayout {
     public static func toolbarEditor(pane: CGSize, placement: Controls, slots: Int) -> (pill: CGRect, tray: CGRect) {
         let side = editingSlot
         let right = placement.onRight
-        let height = min(CGFloat(slots) * side, pane.height)
+        let top = placement.railTop
+        let height = min(CGFloat(slots) * side, pane.height - top)
         let edge = right ? placement.buttons.maxX - side : placement.buttons.minX
-        let y = min(max(0, placement.buttons.midY - height / 2), pane.height - height)
+        let y = min(max(top, placement.buttons.midY - height / 2), pane.height - height)
         let pill = CGRect(x: edge, y: y, width: side, height: height)
         let width = min(popoverWidth, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
-        let trayHeight = min(480, pane.height - 16)
+        let trayHeight = min(480, max(0, pane.height - top - 16))
         let tray = CGRect(x: right ? pill.minX - width - 12 : pill.maxX + 12,
-                          y: min(max(8, pill.midY - trayHeight / 2), pane.height - trayHeight - 8),
+                          y: min(max(top + 8, pill.midY - trayHeight / 2), pane.height - trayHeight - 8),
                           width: width, height: trayHeight)
         return (pill, tray)
     }
@@ -208,15 +209,14 @@ public struct BrowserLayout {
 
     /// The run of a side edge the button pill may stand in: the pane less its margins, and less the row of
     /// an address pill inside the pane.
-    private static func pillRun(pane: CGSize, rows: [CGRect]) -> (top: CGFloat, bottom: CGFloat) {
-        rows.filter { $0.minY >= 0 }.reduce((8, pane.height - 8)) { run, row in
+    private static func pillRun(pane: CGSize, rows: [CGRect], railTop: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        rows.filter { $0.minY >= 0 }.reduce((railTop + 8, pane.height - 8)) { run, row in
             row.midY > pane.height / 2 ? (run.top, min(run.bottom, row.minY - 10)) : (max(run.top, row.maxY + 10), run.bottom)
         }
     }
 
     /// How many button slots a pill on a side edge has room for, beside its handle while it has one.
-    private static func pillRoom(pane: CGSize, rows: [CGRect], handle: Bool) -> Int {
-        let run = pillRun(pane: pane, rows: rows)
+    private static func pillRoom(_ run: (top: CGFloat, bottom: CGFloat), handle: Bool) -> Int {
         return max(0, Int((run.bottom - run.top - 2) / 44) - (handle ? 1 : 0))
     }
 
@@ -227,13 +227,13 @@ public struct BrowserLayout {
     /// bottom, and an address pill inside the pane keeps its own row.
     public static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, address: CGRect,
                                  buttons: Int = 3, handle: Bool = true) -> CGRect {
-        pillFrame(onRight: onRight, fraction: fraction, pane: pane, rows: [address], buttons: buttons, handle: handle)
+        pillFrame(onRight: onRight, fraction: fraction, pane: pane,
+                  run: pillRun(pane: pane, rows: [address], railTop: 0), buttons: buttons, handle: handle)
     }
 
-    private static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, rows: [CGRect], buttons: Int,
-                                  handle: Bool) -> CGRect {
+    private static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize,
+                                  run: (top: CGFloat, bottom: CGFloat), buttons: Int, handle: Bool) -> CGRect {
         let pillSize = pillSize(buttons: buttons, handle: handle)
-        let run = pillRun(pane: pane, rows: rows)
         let top = run.top, bottom = run.bottom - pillSize.height
         let y = top + min(max(fraction, 0), 1) * max(0, bottom - top)
         return CGRect(origin: CGPoint(x: onRight ? pane.width - pillSize.width - 21 : 21, y: y), size: pillSize)
@@ -241,10 +241,10 @@ public struct BrowserLayout {
 
     /// Where a pill dropped with its centre at `point` comes to rest: the nearer side, at that height.
     public static func pillRest(droppedAt point: CGPoint, pane: CGSize, address: CGRect,
-                                buttons: Int = 3, handle: Bool = true) -> (onRight: Bool, fraction: CGFloat) {
+                                buttons: Int = 3, handle: Bool = true, railTop: CGFloat = 0) -> (onRight: Bool, fraction: CGFloat) {
         let onRight = point.x > pane.width / 2
-        let frame = { pillFrame(onRight: onRight, fraction: $0, pane: pane, address: address, buttons: buttons,
-                                handle: handle) }
+        let run = pillRun(pane: pane, rows: [address], railTop: railTop)
+        let frame = { pillFrame(onRight: onRight, fraction: $0, pane: pane, run: run, buttons: buttons, handle: handle) }
         let top = frame(0).midY, bottom = frame(1).midY
         return (onRight, bottom > top ? min(max((point.y - top) / (bottom - top), 0), 1) : 1)
     }
@@ -284,6 +284,7 @@ public struct BrowserLayout {
         public let onRight: Bool
         /// The buttons after the address in Classic Browser's row, whose `buttons` stand before it. Nil in Xenon.
         public var trailing: CGRect?
+        fileprivate var railTop: CGFloat = 0
 
         /// How much of the pane's bottom edge the controls take: up to the top of an address that rests there,
         /// or of a button bar.
@@ -318,7 +319,7 @@ public struct BrowserLayout {
     /// of everything above but the address's edge: there is no pill to move, and nothing to move aside.
     public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
                                 windowControls: CGFloat = 0, atBottom: Bool, beside: Bool,
-                                onRight storedRight: Bool, fraction: CGFloat, handle: Bool, aside: Bool = false,
+                                onRight storedRight: Bool, fraction: CGFloat, handle: Bool, railTop: CGFloat = 0, aside: Bool = false,
                                 classic: (leading: Int, trailing: Int)? = nil,
                                 slots: (_ room: Int, _ bar: Bool) -> Int) -> Controls {
         if let classic {
@@ -329,16 +330,17 @@ public struct BrowserLayout {
                                    windowControls: windowControls)
         let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane), true), address: resting,
                                        beside: beside, safeBottom: safeBottom) : nil
+        let run = pillRun(pane: pane, rows: [resting], railTop: railTop)
         guard aside else {
             if let bar {
                 return Controls(address: bar.address, alone: resting, buttons: bar.bar, room: barRoom(pane: pane),
-                                bar: true, addressAtTop: storedTop, onRight: storedRight)
+                                bar: true, addressAtTop: storedTop, onRight: storedRight, railTop: railTop)
             }
-            let room = pillRoom(pane: pane, rows: [resting], handle: handle)
-            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
+            let room = pillRoom(run, handle: handle)
+            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, run: run,
                                  buttons: slots(room, false), handle: handle)
             return Controls(address: resting, alone: resting, buttons: pill, room: room, bar: false,
-                            addressAtTop: storedTop, onRight: storedRight)
+                            addressAtTop: storedTop, onRight: storedRight, railTop: railTop)
         }
         let atTop = addressAtTop(storedTop, aside: true)
         var alone = addressFrame(pane: pane, lane: lane, atTop: atTop, safeBottom: safeBottom,
@@ -348,8 +350,8 @@ public struct BrowserLayout {
             if alone.intersects(bar.bar) { alone = alone.offsetBy(dx: 0, dy: bar.bar.minY - 8 - alone.maxY) }
         } else {
             // The pill keeps its side's end of the edge the address moves to, so the address narrows between.
-            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
-                                 buttons: slots(pillRoom(pane: pane, rows: [resting], handle: handle), false), handle: handle)
+            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, run: run,
+                                 buttons: slots(pillRoom(run, handle: handle), false), handle: handle)
             if alone.intersects(pill) {
                 let margin = storedRight ? pane.width - pill.minX : pill.maxX
                 alone = alone.insetBy(dx: (alone.width - (pane.width - 2 * (margin + 8))) / 2, dy: 0)
@@ -357,12 +359,13 @@ public struct BrowserLayout {
         }
         let rows = [alone, bar?.address ?? resting] + (bar.map { [$0.bar] } ?? [])
         let onRight = bar == nil ? !storedRight : storedRight
-        let room = pillRoom(pane: pane, rows: rows, handle: handle)
+        let free = pillRun(pane: pane, rows: rows, railTop: railTop)
+        let room = pillRoom(free, handle: handle)
         // Keeping the saved height here can cover the opposite corner. Center only the temporary pill.
-        let pill = pillFrame(onRight: onRight, fraction: 0.5, pane: pane, rows: rows,
+        let pill = pillFrame(onRight: onRight, fraction: 0.5, pane: pane, run: free,
                              buttons: slots(room, false), handle: handle)
         return Controls(address: alone, alone: alone, buttons: pill, room: room, bar: false, addressAtTop: atTop,
-                        onRight: onRight)
+                        onRight: onRight, railTop: railTop)
     }
 
     /// Classic Browser's row: a group of buttons at each end of the address's edge, with the address between them,
@@ -568,20 +571,35 @@ public struct BrowserLayout {
     public static func recallNubFrame(pane: CGSize, placement: Controls, size: CGSize) -> CGRect {
         // A bar rests along the bottom edge, so its nub takes the lowest place its side has.
         let rest = placement.bar ? pane.height : placement.buttons.midY
-        let clear = min(120 + recallTarget(for: size).height / 2, pane.height / 2)
-        let midY = min(max(rest, clear), pane.height - clear)
+        let target = recallTarget(for: size).height
+        let clear = min(120 + target / 2, pane.height / 2)
+        let lower = placement.railTop + min(target, pane.height - placement.railTop) / 2
+        let midY = max(lower, min(max(rest, clear), pane.height - clear))
         return CGRect(x: placement.onRight ? pane.width - size.width - 6 : 6, y: midY - size.height / 2,
                       width: size.width, height: size.height)
     }
 
+    /// Page frames describe tabs. A fold without Split View divides usable space within one tab.
     public let primary: CGRect
+    public let chrome: CGRect
+    public let regions: (first: CGRect, second: CGRect)?
+
+    /// Side controls stay below a horizontal fold. The address and bottom bar keep the window edges.
+    public var railTop: CGFloat { regions?.second.minY ?? 0 }
+
+    public func content(addressAtTop: Bool) -> CGRect {
+        guard let regions, railTop > 0 else { return chrome }
+        return addressAtTop ? regions.first : regions.second
+    }
+
     public let companion: CGRect?
     public let supportsSplit: Bool
 
-    public init(size: CGSize, division: CGRect?, split: Bool) {
+    public init(size: CGSize, division: CGRect?, split: Bool, onRight: Bool = true) {
         let bounds = CGRect(origin: .zero, size: size)
-        let gap = division.map { bounds.intersection($0) }
-        if let gap, !gap.isEmpty {
+        // A vertical division can extend through the top and bottom safe areas. A horizontal
+        // one wider than this window belongs to the previous display, even if it still intersects.
+        if let gap = division, gap.width <= bounds.width, gap.intersects(bounds), !gap.isEmpty {
             let vertical = gap.height > gap.width
             let first = vertical
                 ? CGRect(x: 0, y: 0, width: gap.minX, height: bounds.height)
@@ -589,13 +607,16 @@ public struct BrowserLayout {
             let second = vertical
                 ? CGRect(x: gap.maxX, y: 0, width: bounds.maxX - gap.maxX, height: bounds.height)
                 : CGRect(x: 0, y: gap.maxY, width: bounds.width, height: bounds.maxY - gap.maxY)
-            if !first.isEmpty && !second.isEmpty {
-                primary = first
-                companion = second
+            if bounds.contains(first), bounds.contains(second), !first.isEmpty, !second.isEmpty {
+                primary = split ? first : bounds
+                companion = split ? second : nil
+                regions = split ? nil : (first, second)
+                chrome = !split && vertical ? (onRight ? second : first) : primary
                 supportsSplit = true
                 return
             }
         }
+        regions = nil
         supportsSplit = size.width >= 640
         if split && supportsSplit {
             let width = floor(size.width / 2)
@@ -605,6 +626,7 @@ public struct BrowserLayout {
             primary = bounds
             companion = nil
         }
+        chrome = primary
     }
 }
 

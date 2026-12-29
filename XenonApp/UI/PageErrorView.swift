@@ -68,6 +68,7 @@ struct PageErrorView: View {
     @Environment(\.pageControls) private var controls
     @ObservedObject var tab: BrowserTab
     let error: PageError
+    var margins = EdgeInsets()
 
     @State private var drift = IonDriftSession()
     @State private var stageWidth: CGFloat = 320
@@ -137,6 +138,7 @@ struct PageErrorView: View {
             )
         }
         .padding(controls[tab.id]?.insets ?? EdgeInsets())
+        .padding(margins)
         .background { PageErrorGround(palette: palette) }
         .modifier(PageHistorySwipe(tab: tab, error: error))
         .background {
