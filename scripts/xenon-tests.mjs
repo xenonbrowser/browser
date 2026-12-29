@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn } from "@maudecode/ci/lib/suites.js";
-import { gh } from "./lib/cli.mjs";
+import { actionsPage, activeRuns } from "./ci-queue.mjs";
 import { testCoverage } from "./ui-test-coverage.mjs";
 import {
   run, fast, checkout, simulator, duo, full, buildLocalTests, builtTests, warmSimulator, simulate, receipt, validate
@@ -69,26 +69,24 @@ function preview(mode, destinations, owners, broadReason, dryRun) {
 // Changes prefers unused slots, reserving a full fallback while another run is still
 // planning. Slot concurrency in ios-verify is authoritative even if two snapshots race.
 function availableSlots() {
-  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: current } = process.env;
-  const read = (path, key) => {
-    const page = JSON.parse(gh(["api", "repos/" + repo + "/actions/" + path + "&per_page=100"],
-      { timeout: 10000, stdio: "pipe" }));
-    if (page.total_count > page[key].length) throw new Error("Incomplete Actions page");
-    return page[key];
-  };
+  const current = process.env.GITHUB_RUN_ID;
   const free = new Set([4, 5, 6, 1, 2, 3]);
   let reserved = 0;
   try {
-    const runs = read("runs?status=in_progress", "workflow_runs");
-    for (const { id, event, path } of runs) {
+    for (const { id, event, path } of activeRuns()) {
+      if (!event || !path) return {};
       const release = path === ".github/workflows/release.yml";
       if (String(id) === current || (!release && event !== "merge_group")) continue;
-      const jobs = read("runs/" + id + "/jobs?filter=latest", "jobs");
+      const jobs = actionsPage("runs/" + id + "/jobs?filter=latest", "jobs");
       let planned = false;
+      const seen = new Set();
       for (const job of jobs) {
+        if (!Number.isSafeInteger(job.id) || !job.status || !job.name) return {};
+        if (seen.has(job.id)) continue;
+        seen.add(job.id);
         const slot = /\(GetMac ([1-6])\)$/.exec(job.name);
         if (!slot) {
-          if (job.status !== "completed" && job.labels?.some(label => label.startsWith("getmac-"))) return [];
+          if (job.status !== "completed" && job.labels?.some(label => label.startsWith("getmac-"))) return {};
           continue;
         }
         planned = true;
@@ -104,16 +102,16 @@ function availableSlots() {
       }
     }
     // Even pending jobs that collide on one slot each consume a reservation.
-    return [...free].slice(0, Math.max(0, 6 - reserved));
+    return { slots: [...free], capacity: Math.max(0, 6 - reserved) };
   } catch {
     console.warn("::warning::GetMac capacity unknown. Keeping only required jobs.");
-    return [];
+    return {};
   }
 }
 
 // Stay below both the job output limit and the per-string environment limit on the runners.
 function queueOutput({ selected, shadow, suites }) {
-  const { matrix, shards, expanded } = queueShards(selected, suites.includes("ios") ? availableSlots() : []);
+  const { matrix, shards, expanded } = queueShards(selected, suites.includes("ios") ? availableSlots() : {});
   const json = JSON.stringify({ selected, shadow, matrix, shards, expanded });
   if (Buffer.byteLength(json) <= 64 * 1024) return json;
   writeFileSync(join(process.env.RUNNER_TEMP, "queue.json"), json);

@@ -877,13 +877,21 @@ test("GetMac balances a whole Settings class with the phone and reserves concurr
   commit("whole fixture with compact layout and package work", {
     [path]: source, "Core/Sources/XenonCore/BrowserLayout.swift": "// layout",
   });
-  const api = (release, other) => {
-    const jobs = slots => JSON.stringify({ jobs: slots.map(slot => ({ status: "in_progress", name: "ios / tests (GetMac " + slot + ")" })) });
+  const api = (release, other, pending = []) => {
+    const jobs = (slots, status) => {
+      const rows = slots.map((slot, id) => ({ id: id + 1, status, runner_id: null, name: "ios / tests (GetMac " + slot + ")" }));
+      if (status === "pending") rows.push(rows[0]);
+      return JSON.stringify({ total_count: rows.length, jobs: rows });
+    };
     writeFileSync(join(dir, ".git/gh"), `#!/bin/sh
 case "$*" in
-  *actions/runs?status=in_progress*) echo '{"workflow_runs":[{"id":4,"path":".github/workflows/release.yml"},{"id":5,"event":"merge_group"},{"id":7,"event":"merge_group"}]}' ;;
-  *runs/4/jobs*) echo '${jobs(release)}' ;;
-  *runs/5/jobs*) echo '${jobs(other)}' ;;
+  *actions/runs?status=in_progress*) echo '{"total_count":1,"workflow_runs":[{"id":7,"event":"merge_group","path":".github/workflows/ci.yml"}]}' ;;
+  *actions/runs?status=queued*) echo '{"total_count":2,"workflow_runs":[{"id":5,"event":"merge_group","path":".github/workflows/ci.yml"},{"id":4,"event":"workflow_dispatch","path":".github/workflows/release.yml"}]}' ;;
+  *actions/runs?status=pending*) echo '{"total_count":2,"workflow_runs":[{"id":5,"event":"merge_group","path":".github/workflows/ci.yml"},{"id":6,"event":"merge_group","path":".github/workflows/ci.yml"}]}' ;;
+  *runs/4/jobs?filter=latest*) echo '${jobs(release, "queued")}' ;;
+  *runs/5/jobs?filter=latest*) echo '${jobs(other, "pending")}' ;;
+  *runs/6/jobs?filter=latest*) echo '${pending.length ? jobs(pending, "in_progress") : JSON.stringify({ total_count: 1,
+    jobs: [{ id: 1, status: "completed", name: "ios / tests (GetMac 6)" }] })}' ;;
   *) exit 1 ;;
 esac
 `);
@@ -914,6 +922,11 @@ esac
   assert.deepEqual(wider.matrix.include, [...matrix.include, { shard: "overflow", slot: 3 }]);
   const extra = Array.from({ length: 60 }, (_, i) => "XenonUITests/ExtraUITests/testExample" + i);
   assert.deepEqual(Object.values(wider.shards).flatMap(job => job.pad).sort(), [...expected, ...extra].sort());
+  api([1, 2], [4], [4]);
+  assert.deepEqual(dispatch("off").queue.matrix, matrix);
+  // Collisions consume the optional budget, but mandatory jobs can still use free groups.
+  api([1, 2, 3], [4], [4]);
+  assert.deepEqual(dispatch("off").queue.matrix, matrix);
   api([1, 2, 3], [1, 2, 3]);
   assert.deepEqual(dispatch("off").queue.matrix.include.map(job => job.shard), [0, "handset"]);
 });
@@ -926,7 +939,7 @@ test("GetMac adds overflow only above budget with a free slot and fails closed o
   commit("medium iPad fixture", { [path]: "final class SettingsUITests: BrowserUITests {\n" + medium + "\n}" });
   assert.deepEqual(dispatch("off").queue.matrix?.include.map(job => job.shard), [0]);
   writeFileSync(join(dir, ".git/gh"), `#!/bin/sh
-case "$*" in *actions/runs?status=in_progress*) echo '{"workflow_runs":[]}' ;; *) exit 1 ;; esac
+case "$*" in *actions/runs?status=*) echo '{"total_count":0,"workflow_runs":[]}' ;; *) exit 1 ;; esac
 `);
   const { matrix, shards } = dispatch("off").queue;
   assert.deepEqual(matrix.include.map(job => job.shard), [0, "overflow"]);
@@ -1236,7 +1249,7 @@ test("the pooled iPhone Mac warms and runs its iPad work, phone and Duo in order
   const selected = plan([both], new Map(), { folding: new Map([
     ["XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout", true],
   ]) });
-  const { shards } = queueShards(selected, [4, 5]);
+  const { shards } = queueShards(selected, { slots: [4, 5] });
   const worker = queueRunner(cwd, "merge_group", { XENON_QUEUE: JSON.stringify({ selected, shards }), XENON_SHARD: "handset" });
   worker(both, "ci-warm", "landed");
   const warmed = Object.keys(JSON.parse(readFileSync(join(cwd, ".build/warmed-simulators.json"), "utf8")));

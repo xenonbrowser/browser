@@ -262,12 +262,19 @@ waiting shard. Hosted runs on `main` and manual regression use independent group
   and bundle checks and all selected iPad app-hosted tests.
 - When both iPad and iPhone tests are selected, the second Mac runs iPhone and [Duo](#iphone-duo-tests)
   tests and takes a share of the iPad UI methods. Otherwise shard 0 owns the selected phone destinations.
-- Changes reads in-progress Actions runs and their jobs. It reserves the occupied slots, including
-  queued jobs, and allows for three slots while a peer is planning or a release may need full fallback.
-  It tries one additional iPad shard only when a slot remains after required jobs and the longest
-  estimated assignment exceeds 1,800 seconds of work excluding the common build. It keeps the extra
-  shard only if it reduces that maximum. An incomplete capacity read disables optional work sharing.
-  Required jobs wait for a slot when necessary.
+- Changes reads pending, queued and in-progress workflows once per run ID. It counts each unfinished
+  GetMac job from the latest attempt, even before runner assignment or while cancellation is pending.
+  It reserves three slots while a peer plans or a release may need full fallback. Required jobs prefer
+  free groups and wait if necessary. Each waiting job reduces the budget for an optional iPad shard,
+  even when several jobs share a group. Incomplete capacity data disables that shard. With a slot left,
+  Changes tries it when the longest assignment exceeds 480 seconds excluding the common build and
+  keeps it only if it saves at least 120 seconds.
+
+When GitHub rebuilds the main queue, **Supersede discarded queue runs** runs on Linux independently of
+the Macs. It uses the cleanup script from `main`. Before cancelling an older CI merge group, it rechecks
+the attempt and confirms the commit is absent from both the complete queue and its branch refs.
+Incomplete, inconsistent or changing snapshots stop cleanup. The job log records each cancelled run
+ID, commit and reason. Changes still counts those jobs until they finish.
 
 Changes expands whole iPad UI classes into methods for partitioning, keeping unfamiliar declarations
 together. It assigns the longest methods first to the least loaded Mac, counting checks, hosted tests

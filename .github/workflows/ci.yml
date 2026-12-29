@@ -59,6 +59,23 @@ jobs:
               gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null && echo "Cancelled run $id"
             done
 
+  supersede-queue:
+    name: Supersede discarded queue runs
+    if: github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { actions: write, contents: read, pull-requests: read }
+    steps:
+      # Never execute the queue commit with a write token. The script first becomes available after landing.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          sparse-checkout: scripts
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ -f scripts/ci-queue.mjs ]; then node scripts/ci-queue.mjs; fi
+
   changes:
     name: Changes
     runs-on: ubuntu-24.04
