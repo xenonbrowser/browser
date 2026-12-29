@@ -99,7 +99,7 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
             } else {
                 ScrollViewReader { pager in
                     ScrollView(.horizontal) {
-                        HStack(spacing: 0) {
+                        LazyHStack(spacing: 0) {
                             ForEach(pages, id: \.self) { item in
                                 content(item, viewport.size)
                                     .frame(width: viewport.size.width, height: viewport.size.height)
