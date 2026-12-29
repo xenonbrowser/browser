@@ -232,7 +232,9 @@ struct ReadingLink<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .settingsPage(saved.title)
                 .toolbar {
-                    BrowserControl(dismissing: "Close offline article") { reading = nil }
+                    ToolbarItem(placement: .confirmationAction) {
+                        BrowserControl(dismissing: "Close offline article") { reading = nil }
+                    }
                 }
             }
             .task {
@@ -262,7 +264,11 @@ private struct HistoryRange: View {
                 Button("Clear All History", role: .destructive) { all = true; confirming = true }
             }
             .settingsPage("Clear history")
-            .toolbar { BrowserControl(dismissing: "Cancel") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(dismissing: "Cancel") { dismiss() }
+                }
+            }
             .confirmationDialog(all ? "Clear all browsing history?" :
                 "Clear visits from \(start.formatted(date: .abbreviated, time: .omitted)) through \(end.formatted(date: .abbreviated, time: .omitted))?",
                                 isPresented: $confirming, titleVisibility: .visible) {
@@ -487,6 +493,7 @@ struct LibraryList: View {
         .sheet(isPresented: $clearing) {
             let latest = browser.profile.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
+                .sheetSurface(theme)
         }
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)

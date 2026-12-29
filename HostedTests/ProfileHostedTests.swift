@@ -327,6 +327,11 @@ final class ProfileHostedTests: HostedView {
 
     func testLockedProfileKeepsItsThemeAndAppearance() async throws {
         let (host, window) = try await lockedBrowser()
+        let menu = try await settledElement("Profiles, Default", in: window)
+        let y = window.convert(menu.accessibilityFrame, from: nil).midY
+        let colors = try await windowPixels(window, at: [CGPoint(x: 20, y: y - 100), CGPoint(x: 20, y: y)])
+        XCTAssertEqual(colors[0].red, colors[1].red, accuracy: 4)
+        XCTAssertEqual(colors[0].blue, colors[1].blue, accuracy: 4)
         let scene = try XCTUnwrap(window.windowScene)
         host.scene.sceneDidEnterBackground(scene)
         host.scene.sceneDidBecomeActive(scene)

@@ -16,11 +16,6 @@ extension HostedView {
         return try XCTUnwrap(body)
     }
 
-    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
-        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
-        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
-    }
-
     @discardableResult
     func navigationBar(_ title: String, in window: UIWindow) async throws -> UINavigationBar {
         var bar: UINavigationBar?
@@ -666,10 +661,24 @@ final class SettingsHostedTests: HostedView {
         return (window, before)
     }
 
+    func testSupportUsesTheSelectedThemeBelowTheSky() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(NavigationStack {
+            SupportSettings().settingsPage("Support Xenon")
+        }.browserPalette(.rewind))
+        try await settledElement("Restore Purchases", in: window)
+        let paper = try await windowPixels(window, at: [CGPoint(x: 20, y: window.bounds.height - 30)])[0]
+        // Rewind has warm paper. The purple Support Sky ends above the body.
+        XCTAssertGreaterThan(paper.red, paper.blue)
+    }
+
     func testSupportXenonOpensFromSettingsWithoutAnAccount() async throws {
         let (window, before) = try await visit("Support Xenon")
         try await arrives("Thank you!", on: "Support Xenon", in: window)
-        try await awaitElement("Restore Purchases", in: window)
+        for title in ["Restore Purchases", "Manage Subscriptions", "Privacy Policy", "Terms of Use"] {
+            let target = try await settledElement(title, in: window)
+            XCTAssertGreaterThanOrEqual(target.accessibilityFrame.height, 44, title)
+        }
         try await press("Back to Settings", in: window)
         try await arrives("Support Xenon", on: "Settings", in: window, before: before)
     }

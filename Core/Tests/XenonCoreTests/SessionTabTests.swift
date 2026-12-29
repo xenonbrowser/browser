@@ -758,19 +758,16 @@ extension BrowserSessionTests {
             let width = view.bounds.width
             XCTAssertGreaterThan(width, 0)
             try await activate("Tabs", in: window)
-            try await rendered("laid-out preview grid") {
-                guard let grid = self.accessible("browser.previewGrid", in: window) else { return false }
-                return !grid.accessibilityFrame.isEmpty
-            }
-            let grid = try await control("browser.previewGrid", in: window)
-            XCTAssertGreaterThanOrEqual(grid.accessibilityFrame.width, width - 2)
-            XCTAssertNil(accessible("Close tab overview", in: window))
+            // SwiftUI can omit the pager's identifier while exposing its cards.
             let name = "Private tab, Reading fixture"
-            try await control(name, in: window)
+            let card = try await settledElement(name, in: window)
+            let grid = try reader(for: card, in: window)
+            XCTAssertGreaterThanOrEqual(grid.bounds.width, width - 2)
+            XCTAssertNil(accessible("Close tab overview", in: window))
             try await control("browser.pagePreview", in: window)
             try await activate(name, in: window)
             try await rendered("the private article") {
-                self.accessible("browser.previewGrid", in: window) == nil && view.window === window
+                grid.window == nil && view.window === window
             }
             XCTAssertTrue(browser.tabManager.selectedTab === tab)
             try await checkArticle(in: tab)

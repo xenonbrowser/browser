@@ -614,20 +614,15 @@ struct BrowserSceneRoot: View {
             if let browser = scene.browser, let session = scene.sessionID {
                 Group {
                     if profiles.isLocked(session) {
-                        VStack {
-                            PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) })
-                            if profiles.hasAlternatives {
-                                ProfileMenu()
-                                    .padding()
+                        PrivateLock(title: "Profile Is Locked", unlock: { await scene.select(browser.profile.id) },
+                                    showsProfileMenu: profiles.hasAlternatives)
+                            .modifier(ProfileLockAppearance())
+                            .environment(browser)
+                            .onAppear {
+                                scene.lockVisible = true
+                                browser.coverProfile()
                             }
-                        }
-                        .modifier(ProfileLockAppearance())
-                        .environment(browser)
-                        .onAppear {
-                            scene.lockVisible = true
-                            browser.coverProfile()
-                        }
-                        .onDisappear { scene.lockVisible = false }
+                            .onDisappear { scene.lockVisible = false }
                     } else {
                         ProfileScene(browser: browser, scene: scene, reports: FeedbackConfiguration.shared.reports) { settings in
                             BrowserRootView(windowScene: scene.windowScene, settings: settings)

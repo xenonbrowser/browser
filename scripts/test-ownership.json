@@ -337,7 +337,7 @@
     ],
     "quickProfiles": [
       "@profileSwitch",
-      "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
+      "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheForm",
       "XenonTests/ProfileHostedTests/testEditProfileSymbolAndShowItInTheAddressBar"
     ],
     "returningProfile": "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload",
@@ -1118,6 +1118,7 @@
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/Xenon/SupportSettings": [
+      "XenonTests/SettingsHostedTests/testSupportUsesTheSelectedThemeBelowTheSky",
       "XenonTests/SettingsHostedTests/testSupportXenonOpensFromSettingsWithoutAnAccount",
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
@@ -1174,6 +1175,7 @@
       "@typing"
     ],
     "UI/FavoriteEditor": [
+      "XenonTests/LibraryHostedTests/testFavoriteColorsFitNarrowRowsWithoutOverlapping",
       "XenonTests/LibraryHostedTests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
       "XenonTests/BrowserSessionTests/testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions",
       "@favoriteMenu",
@@ -1181,6 +1183,7 @@
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
+      "XenonTests/AddressHostedTests/testOfflineStageOffersOneVoiceOverActionAndAnnouncesTheScore",
       "XenonTests/AddressHostedTests/testIdleErrorPageSchedulesNoIonDriftFrames",
       "XenonTests/AddressHostedTests/testSharePresentsTheShareSheetOnAFailedPage",
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",

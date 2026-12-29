@@ -109,17 +109,16 @@ final class EdgeToolbarHostedTests: HostedView {
         try await awaitElement("Switch to Default", in: window)
     }
 
-    func testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar() async throws {
+    func testProfileGearOpensProfileSettingsAndRemovalUsesTheForm() async throws {
         let (_, window) = try await switcher()
         try await press("Profile settings", in: window)
         try await press("Edit Work", in: window)
-        let bar = try await navigationBar("Edit Profile", in: window)
-        let editor = try XCTUnwrap((bar.delegate as? UINavigationController)?.topViewController)
-        try await press("Remove Work", in: window)
-        // UIKit draws these items itself, so the navigation controller's own toolbar is in no window to measure.
-        XCTAssertEqual(editor.toolbarItems?.count, 1, "Removal belongs in the editor toolbar")
+        let row = try await settledElement("Choose symbol", in: window)
+        let form = try reader(for: row, in: window)
+        let remove = try XCTUnwrap(accessible("Remove Profile", in: form), "Removal belongs in the editor form")
+        XCTAssertTrue(HostedAccessibility.activate(remove))
         try await answer("Remove from This Device", in: window)
-        try await awaitNoElement("Remove Work", in: window)
+        try await awaitNoElement("Remove Profile", in: window)
         try await awaitNoElement("Edit Work", in: window)
         try await awaitElement("Edit Default", in: window)
     }

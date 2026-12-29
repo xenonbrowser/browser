@@ -163,6 +163,21 @@ final class LibraryHostedTests: HostedView {
         XCTAssertEqual(opened, page.url)
     }
 
+    func testFavoriteColorsFitNarrowRowsWithoutOverlapping() async throws {
+        let host = try await HostedBrowser(in: self)
+        let favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
+        let window = try host.mount(FavoriteEditor(favorite: favorite, tab: nil),
+                                    variant: .init(size: CGSize(width: 375, height: 812)))
+        var targets: [CGRect] = []
+        for choice in FavoriteIcon.colours {
+            let frame = try await settledElement(choice.name, in: window).accessibilityFrame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, choice.name)
+            XCTAssertTrue(window.bounds.contains(window.convert(frame, from: nil)), choice.name)
+            XCTAssertFalse(targets.contains { $0.intersects(frame) && !$0.intersection(frame).isEmpty }, choice.name)
+            targets.append(frame)
+        }
+    }
+
     func testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving() async throws {
         var favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
         let host = try await HostedBrowser(in: self) { fixture in
@@ -337,6 +352,9 @@ final class LibraryHostedTests: HostedView {
         let window = try host.mount(.library(.history))
         try await control("Latest,", in: window, prefix: true)
         try await press("Clear history", in: window)
+        let cancel = try await settledElement("Cancel", in: window)
+        let bar = try await navigationBar("Clear history", in: window)
+        XCTAssertLessThan(cancel.accessibilityFrame.midX, bar.convert(bar.bounds, to: nil).midX)
         try await press("Clear Selected Dates", in: window)
         try await answer("Confirm Clear", in: window)
         try await awaitCondition("Only earlier visits remain") {

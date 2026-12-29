@@ -624,8 +624,7 @@ struct StartHeading: View {
                         text
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).opacity(0.6)
                     }
-                    .frame(minHeight: 30)
-                    .contentShape(Rectangle())
+                    .browserTapTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
