@@ -109,7 +109,8 @@ final class SupportStore {
     var installedIconName: String? { application().alternateIconName }
     private var changingIcon = false
     @ObservationIgnored private var iconRetry: Task<Void, Never>?
-    private var revision = 0
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var needsHistory = true
     @ObservationIgnored private var reconciliation: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
 
@@ -210,7 +211,7 @@ final class SupportStore {
     }
 
     // Only derive availability. Replaying a finished tip must never deliver another item or credit.
-    private nonisolated static func highestVerifiedTipTier() async -> Int {
+    @concurrent private static func highestVerifiedTipTier() async -> Int {
         var highest = 0
         for await case .verified(let transaction) in Transaction.all {
             if Task.isCancelled { return 0 }
@@ -221,7 +222,11 @@ final class SupportStore {
         return highest
     }
 
-    func refresh() async {
+    // Explicit restore, delivery and refunds require the full tip history. While the
+    // listeners are running, activation only needs to check time-based entitlements.
+    func refresh(activation: Bool = false) async {
+        if activation, let reconciliation { return await reconciliation.value }
+        if !activation || !started { needsHistory = true }
         revision += 1
         // Delivery, restore and scene refreshes all wait for the same committed
         // result. The scene that requested a scan may disappear while it runs.
@@ -238,8 +243,7 @@ final class SupportStore {
         await worker.value
     }
 
-    private func reconcile(_ request: Int) async {
-        async let history = Self.highestVerifiedTipTier()
+    @concurrent private static func entitlementDeadline() async -> Date? {
         var validUntil: Date?
         for await case .verified(let transaction) in Transaction.currentEntitlements {
             guard SupportPolicy.subscriptions.contains(transaction.productID), transaction.productType == .autoRenewable,
@@ -252,14 +256,28 @@ final class SupportStore {
             guard let end = deadline, end > .now else { continue }
             validUntil = max(validUntil ?? end, end)
         }
-        let highest = await history
+        return validUntil
+    }
+
+    private func reconcile(_ request: Int) async {
+        async let deadline = Self.entitlementDeadline()
+        let highest = needsHistory ? await Self.highestVerifiedTipTier() : verifiedTipTier
+        let validUntil = await deadline
         // A preview needs them too, before this counts as StoreKit's answer.
         if max(highest, highestTipTier) > 0 { await loadTipIcons() }
         guard request == revision else { return }
+        needsHistory = false
+        if verifiedTipTier != highest { verifiedTipTier = highest }
+        if !resolved { resolved = true }
+        if accessUntil != validUntil {
+            accessUntil = validUntil
+            scheduleExpiry(validUntil)
+        }
+        await restoreFreeIconIfNeeded()
+    }
+
+    private func scheduleExpiry(_ validUntil: Date?) {
         expiry?.cancel()
-        accessUntil = validUntil
-        verifiedTipTier = highest
-        resolved = true
         if let validUntil {
             expiry = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(max(0, validUntil.timeIntervalSinceNow))) }
@@ -267,7 +285,6 @@ final class SupportStore {
                 await self?.refresh()
             }
         }
-        await restoreFreeIconIfNeeded()
     }
 
     var access: SupportAccess {

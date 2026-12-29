@@ -448,10 +448,19 @@ private actor ReportArchive {
         return ReceiptSlot(storage: receipts, account: "\(purpose).\((origin ?? endpoint.origin).absoluteString)/\(endpoint.appId)/\(id)")
     }
 
+    // This actor owns both files. A locked read or an interrupted commit must retry from disk.
+    private var cached: State?
+    private var savedText: [UUID: FollowedReport.Text]?
+
     func load() throws -> State {
+        if let cached { return cached }
         var state: State
         do { state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file)) }
-        catch CocoaError.fileReadNoSuchFile { return State() }
+        catch CocoaError.fileReadNoSuchFile {
+            let empty = State()
+            cached = empty
+            return empty
+        }
         guard let saved = try? loadText() else {
             state.textLocked = true
             return state
@@ -461,14 +470,22 @@ private actor ReportArchive {
         }
         // Move an earlier archive's text to its own file, or clear text an interrupted Forget left.
         // If that fails, the files still hold everything and the next load tries again.
-        let stale = saved.keys.contains { id in !state.items.contains { $0.id == id } }
-        return state.separateText == true && !stale ? state : (try? save(state)) ?? state
+        let ids = Set(state.items.map(\.id))
+        if state.separateText != true || !saved.keys.allSatisfy(ids.contains) {
+            return (try? save(state)) ?? state
+        }
+        cached = state
+        return state
     }
 
     /// Throws while the device is locked. Only a missing file means there is no text.
     private func loadText() throws -> [UUID: FollowedReport.Text] {
-        do { return try JSONDecoder().decode([UUID: FollowedReport.Text].self, from: Data(contentsOf: textFile)) }
-        catch CocoaError.fileReadNoSuchFile { return [:] }
+        if let savedText { return savedText }
+        let text: [UUID: FollowedReport.Text]
+        do { text = try JSONDecoder().decode([UUID: FollowedReport.Text].self, from: Data(contentsOf: textFile)) }
+        catch CocoaError.fileReadNoSuchFile { text = [:] }
+        savedText = text
+        return text
     }
 
     private func save(_ value: State) throws -> State {
@@ -490,13 +507,25 @@ private actor ReportArchive {
         // Never drop text that has nowhere to go.
         guard saved != nil || text.isEmpty else { throw FeedbackRefusal.unavailable }
         try FileManager.default.createFeedbackDirectory(at: directory)
-        // Text is written before its row and removed after it, so an interrupted save can only
-        // leave text no report uses. A row without text here never erases what the file holds.
-        let all = (saved ?? [:]).merging(text) { $1 }
-        if let saved, all != saved { try write(all) }
+        // Add text before publishing its row, remove it after committing Forget. Migration may
+        // also discard orphaned text, but never removes a row from the old history.
+        let ids = Set(stored.items.map(\.id))
+        let kept = (saved ?? [:]).filter { ids.contains($0.key) }.merging(text) { $1 }
+        let changed = saved != nil && saved != kept
+        let adding = text.contains { saved?[$0.key] != $0.value }
+        // A warm cache must not bypass complete protection if the device locked
+        // after the last read. Metadata-only updates still work while locked.
+        if changed, FileManager.default.fileExists(atPath: textFile.path),
+           !FileManager.default.isReadableFile(atPath: textFile.path) { throw FeedbackRefusal.unavailable }
+        cached = nil
+        savedText = nil
+        if changed && adding { try write(kept) }
         try JSONEncoder().encode(stored).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        let kept = all.filter { id, _ in stored.items.contains { $0.id == id } }
-        if kept.count != all.count { try write(kept) }
+        if changed && !adding { try write(kept) }
+        if saved != nil, state.textLocked != true {
+            savedText = kept
+            cached = state
+        }
         return state
     }
 
@@ -752,7 +781,9 @@ public final class FeedbackReports {
     private let archive: ReportArchive
     private let loadBuild: @Sendable () async -> ReleaseNotes.Build?
     private let loadNotes: @Sendable (ReleaseNotes.Build) async -> ReleaseNotes.Installed?
-    private var running: ReleaseNotes.Build?
+    private var running: ReleaseNotes.Build? {
+        didSet { updatePushBuckets() }
+    }
     public private(set) var installed: ReleaseNotes.Installed?
 
     /// Whether the fix is on this device already, with or without a note about it.
@@ -848,7 +879,16 @@ public final class FeedbackReports {
     }
     var preferenceRevision: Int { state.preferenceRevision }
     public private(set) var loaded = false
-    private var archiveUnavailable = false
+    public private(set) var pushBuckets: Set<String>?
+    private var archiveUnavailable = false {
+        didSet { if archiveUnavailable { pushBuckets = nil } }
+    }
+
+    private func updatePushBuckets() {
+        let next = buckets()
+        if next != pushBuckets { pushBuckets = next }
+    }
+
     private var feedUnavailable = false
     public var unavailable: Bool { archiveUnavailable || feedUnavailable }
     public private(set) var preferenceSaveFailed = false
@@ -885,6 +925,7 @@ public final class FeedbackReports {
         state = next
         loaded = true
         archiveUnavailable = false
+        updatePushBuckets()
     }
 
     public func load() async {

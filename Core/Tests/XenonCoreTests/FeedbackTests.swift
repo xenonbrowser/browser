@@ -2467,6 +2467,25 @@ extension FeedbackTests {
     }
 
     @MainActor
+    func testLoadedArchiveCanMuteWithoutReopeningHistory() async throws {
+        let disk = ReportFiles(directory: makeTemporaryDirectory())
+        try await following([], directory: disk.directory) { _, _, launch in
+            _ = try disk.writeEarlier(ReportFiles.alerting)
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            let item = try XCTUnwrap(reports.items.first)
+            XCTAssertFalse(item.isMuted)
+            // Deny reads of the existing file while still allowing atomic replacement.
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: disk.history.path)
+            let muted = await reports.setMuted(true, for: item)
+            try disk.unlock()
+            XCTAssertTrue(muted, "A loaded archive should not need a second history read")
+            let relaunched = await launch()
+            XCTAssertEqual(relaunched.reports?.items.first?.isMuted, true)
+        }
+    }
+
+    @MainActor
     func testReportsStayMarkedWhenReadingThemCannotBeSaved() async throws {
         let disk = ReportFiles(directory: makeTemporaryDirectory())
         try await following([], directory: disk.directory) { _, _, launch in
