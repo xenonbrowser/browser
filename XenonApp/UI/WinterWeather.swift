@@ -215,7 +215,40 @@ struct Snowpack {
     private(set) var flakes: [Flake] = []
     private var previous: [UUID: CGRect] = [:]
     private(set) var shed = false
-    private var deposits: [[Int]] = []
+    fileprivate var heights: [[Int]] = []
+    private var indices: [UUID: Int] = [:]
+    private var bands: [[Int]] = []
+
+    /// Bucket the whole swept control, including its deepest possible pile. During a fast
+    /// scroll a row can collect a flake even when neither endpoint lies on the row.
+    private func band(_ y: CGFloat) -> Int {
+        min(bands.count - 1, max(0, Int(y / 64)))
+    }
+
+    private mutating func prepare(_ ledges: [Ledge], height: CGFloat) {
+        let count = max(1, Int(height / 64) + 1)
+        if bands.count != count { bands = Array(repeating: [], count: count) }
+        for i in bands.indices { bands[i].removeAll(keepingCapacity: true) }
+        if heights.count != ledges.count { heights = Array(repeating: [], count: ledges.count) }
+        if indices.count != ledges.count || ledges.indices.contains(where: { indices[ledges[$0].id] != $0 }) {
+            indices.removeAll(keepingCapacity: true)
+            for (i, edge) in ledges.enumerated() { indices[edge.id] = i }
+            previous = previous.filter { indices[$0.key] != nil }
+        }
+        for (i, edge) in ledges.enumerated() {
+            let columns = Int(edge.frame.width / Self.spacing) + 1
+            if heights[i].count == columns {
+                heights[i].withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
+            } else {
+                heights[i] = Array(repeating: 0, count: columns)
+            }
+            let top = edge.frame.minY
+            let oldTop = edge.draggable ? top : previous[edge.id]?.minY ?? top
+            let first = band(min(top, oldTop) - 3.5 * layerHeight)
+            let last = band(max(top, oldTop) + edge.frame.height)
+            for row in first...last { bands[row].append(i) }
+        }
+    }
     private var supply = 0.0
     private var sequence = 0
 
@@ -269,10 +302,9 @@ struct Snowpack {
     mutating func step(seconds dt: Double, size: CGSize, ledges: [Ledge], force: CGVector) {
         guard dt > 0 else { return }
         shed = false
-        var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / Self.spacing) + 1) }
-        let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        prepare(ledges, height: size.height)
         // A recycled row takes its own snow out of view instead of dropping it into the viewport.
-        flakes.removeAll { $0.support.map { indices[$0] == nil } ?? false }
+        flakes.removeAll { [indices] in $0.support.map { indices[$0] == nil } ?? false }
         // Tilt loads the snow on a ledge. It should barely disturb the air.
         let down = force.dy
         let crosswind = min(1, max(-1, force.dx))
@@ -337,16 +369,19 @@ struct Snowpack {
             // Intersect the flake's path with the moving top edge. A fast scroll can cross several
             // rows in one frame, so use the first contact, independent of registration order.
             var hit: (index: Int, column: Int, y: CGFloat, time: CGFloat)?
-            for (index, edge) in ledges.enumerated() {
-                guard let contact = edge.surface(at: f.x) else { continue }
-                let column = Int((f.x - edge.frame.minX) / Self.spacing)
-                let depth = heights[index][column]
-                let y = landingY(contact.y, depth: depth)
-                let rise = edge.draggable ? 0 : (previous[edge.id]?.minY ?? edge.frame.minY) - edge.frame.minY
-                let travel = f.y - oldY + rise
-                guard travel > 0, oldY <= contact.y + rise, f.y >= y else { continue }
-                let time = max(0, (y + rise - oldY) / travel)
-                if time < (hit?.time ?? .infinity) { hit = (index, column, y, time) }
+            for row in band(min(oldY, f.y))...band(max(oldY, f.y)) {
+                for index in bands[row] {
+                    let edge = ledges[index]
+                    guard let contact = edge.surface(at: f.x) else { continue }
+                    let column = Int((f.x - edge.frame.minX) / Self.spacing)
+                    let depth = heights[index][column]
+                    let y = landingY(contact.y, depth: depth)
+                    let rise = edge.draggable ? 0 : (previous[edge.id]?.minY ?? edge.frame.minY) - edge.frame.minY
+                    let travel = f.y - oldY + rise
+                    guard travel > 0, oldY <= contact.y + rise, f.y >= y else { continue }
+                    let time = max(0, (y + rise - oldY) / travel)
+                    if time < (hit?.time ?? .infinity) { hit = (index, column, y, time) }
+                }
             }
             if let hit {
                 f.y = hit.y
@@ -374,20 +409,19 @@ struct Snowpack {
                 f.support = edge.id
                 heights[hit.index][bin] += 1
             } else {
-                for edge in ledges { edge.deflect(&f) }
+                for index in bands[band(f.y)] { ledges[index].deflect(&f) }
             }
         }
         flakes.removeLast(flakes.count - retained)
         flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
-        previous = indices.mapValues { ledges[$0].frame }
-        deposits = heights
+        for edge in ledges where previous[edge.id] != edge.frame { previous[edge.id] = edge.frame }
     }
 
     /// Deposits live in the fixture's own coordinates. A scroll moves them with the row,
     /// even between two physics ticks.
     func snowline(on edge: Ledge, at index: Int) -> CGPath? {
-        guard deposits.indices.contains(index), deposits[index].contains(where: { $0 > 0 }) else { return nil }
-        let columns = deposits[index]
+        guard heights.indices.contains(index), heights[index].contains(where: { $0 > 0 }) else { return nil }
+        let columns = heights[index]
         var local = edge
         local.frame.origin = .zero
         let path = CGMutablePath()
@@ -512,6 +546,25 @@ struct SnowSurface: UIViewRepresentable {
         var radius: CGFloat?
         var draggable = false
         var flakes: CAShapeLayer { layer as! CAShapeLayer }
+        private var ridge: (columns: [Int], size: CGSize, radius: CGFloat, scale: CGFloat)?
+
+        func clear() {
+            ridge = nil
+            flakes.path = nil
+            flakes.shadowPath = nil
+        }
+
+        /// A scroll moves the layer, not its local path. Rebuild only when the snow or its support changes.
+        func draw(_ pack: Snowpack, on edge: Snowpack.Ledge, at index: Int) {
+            let columns = pack.heights[index]
+            if let ridge, ridge.columns == columns, ridge.size == edge.frame.size,
+               ridge.radius == edge.radius, ridge.scale == pack.scale { return }
+            ridge = (columns, edge.frame.size, edge.radius, pack.scale)
+            let path = pack.snowline(on: edge, at: index)
+            flakes.path = path
+            flakes.shadowPath = path
+        }
+
         weak var owner: SnowMotion?
     }
 
@@ -528,7 +581,7 @@ struct SnowSurface: UIViewRepresentable {
         }
         if view.owner !== context.environment.snowpack {
             view.owner?.surfaces.remove(view)
-            view.flakes.path = nil
+            view.clear()
             view.owner = context.environment.snowpack
             view.owner?.surfaces.add(view)
         }
@@ -717,7 +770,7 @@ private struct SnowField: UIViewRepresentable {
                     melt.duration = 0.3
                     surface.flakes.add(melt, forKey: kCATransition)
                 }
-                surface.flakes.path = nil
+                surface.clear()
             }
         }
 
@@ -753,7 +806,7 @@ private struct SnowField: UIViewRepresentable {
                 guard let radius = cap.radius else { continue }
                 let rect = cap.convert(cap.bounds, to: self)
                 guard collects, rect.width > 4, rect.intersects(bounds) else {
-                    cap.flakes.path = nil
+                    cap.clear()
                     continue
                 }
                 caps.append(cap)
@@ -779,7 +832,7 @@ private struct SnowField: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for (index, cap) in caps.enumerated() {
-                cap.flakes.path = pack.snowline(on: ledges[index], at: index)
+                cap.draw(pack, on: ledges[index], at: index)
             }
             showFrost(frost.coverage)
             for sky in backgrounds {

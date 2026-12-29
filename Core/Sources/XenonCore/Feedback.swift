@@ -545,7 +545,10 @@ public final class XenonFeedbackStore {
     public private(set) var reviewingLegacyReport = false
 
     public private(set) var draft: XenonFeedbackDraft
-    public private(set) var pendingBody: Data?
+    public private(set) var pendingBody: Data? {
+        didSet { decodedPending = nil }
+    }
+    @ObservationIgnored private var decodedPending: Result<FeedbackSubmissionPayload, Error>?
     public private(set) var isSending = false
     private var retrying = false
     public var alreadyReceived: Bool { draft.alreadyReceived == true }
@@ -1088,7 +1091,11 @@ public final class XenonFeedbackStore {
     }
 
     private var pendingPayload: FeedbackSubmissionPayload? {
-        pendingBody.flatMap { try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: $0) }
+        guard let pendingBody else { return nil }
+        if decodedPending == nil {
+            decodedPending = Result { try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: pendingBody) }
+        }
+        return try? decodedPending?.get()
     }
 
     /// The version text the report will send, or nil when it sends none.
@@ -1189,7 +1196,7 @@ public final class XenonFeedbackStore {
             let mayHavePosted = wasLocked && !preparingFollow
             guard let reports, pendingOrigin == nil || pendingOrigin == client.endpoint.origin,
                   mayHavePosted || reports.canEnroll,
-                  let payload = try? JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body),
+                  let payload = pendingPayload,
                   payload.requestId == id.uuidString.lowercased() else {
                 error = "This report can’t be retried right now. Try again later."
                 return

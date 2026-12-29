@@ -89,14 +89,8 @@ struct PageErrorView: View {
         palette.ink.opacity(0.68)
     }
 
-    private var isTimelinePaused: Bool {
-        if scenePhase != .active || isCovered {
-            return true
-        }
-        if drift.game.phase == .playing {
-            return false
-        }
-        return reduceMotion
+    static func stageSchedule(for phase: IonDriftGame.Phase, active: Bool, covered: Bool) -> AnimationTimelineSchedule {
+        .animation(minimumInterval: 1.0 / 60, paused: !active || covered || phase != .playing)
     }
 
     private var spaceShortcutEnabled: Bool {
@@ -190,7 +184,8 @@ struct PageErrorView: View {
     private var stageSection: some View {
         VStack(spacing: 2) {
             ZStack {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isTimelinePaused)) { timeline in
+                TimelineView(Self.stageSchedule(for: drift.game.phase, active: scenePhase == .active,
+                                                covered: isCovered)) { timeline in
                     IonDriftStageCanvas(
                         kind: error.kind,
                         date: timeline.date,

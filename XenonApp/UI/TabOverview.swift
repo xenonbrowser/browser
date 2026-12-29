@@ -105,7 +105,7 @@ struct TabOverview: View {
                 } else {
                     ScrollViewReader { pager in
                         ScrollView(.horizontal) {
-                            HStack(spacing: 0) {
+                            LazyHStack(spacing: 0) {
                                 ForEach(pages, id: \.self) { set in
                                     let panelShape = shapeFor(set.isPrivate)
                                     panel(set, panelShape).browserPalette(panelShape.theme).frame(width: proxy.size.width)
@@ -128,12 +128,19 @@ struct TabOverview: View {
             }
             .allowsHitTesting(cards.openingFrom == nil)
             .opacity(1 - zoom)
-            .blur(radius: 12 * zoom)
+            .background {
+                // Cross-fade against a fixed blur. Never filter the moving cards or duplicate their controls.
+                if zoom == 1, motion != nil {
+                    theme.tabBackdrop(isPrivate: showsPrivate, live: false)
+                        .blur(radius: 12, opaque: true)
+                        .transition(.opacity)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 ZStack {
                     // Private Browsing can lock while the overview is up, as the app comes back from the background.
                     if let flying, !browser.privacy.isLocked(flying) {
-                        TabPreview(tab: flying, shape: shapeFor(flying.isPrivate))
+                        TabPreview(tab: flying, shape: shapeFor(flying.isPrivate), inFlight: true)
                             .browserPalette(flying.isPrivate ? privateTheme : regularTheme)
                             .transition(.identity)
                     }
@@ -464,7 +471,7 @@ struct TabOverview: View {
 
 extension XenonTheme {
     /// A single continuous background behind the deck. The previews remain the only pages.
-    func tabBackdrop(isPrivate: Bool) -> some View {
+    func tabBackdrop(isPrivate: Bool, live: Bool = true) -> some View {
         surfaceCanvas
             .overlay {
                 Canvas { context, size in
@@ -495,7 +502,7 @@ extension XenonTheme {
                     }
                 }
             }
-            .overlay { if collection == .christmas { Snowfall() } }
+            .overlay { if live, collection == .christmas { Snowfall() } }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -790,13 +797,32 @@ private struct PanePicture: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
-/// A tab's page at the size of the display: its current pane, its last capture, or the start page itself.
+/// A resting start card needs only the artwork. Only the one page in flight reproduces
+/// the scrolled column that meets the real page at the end of the transition.
 private struct TabPreview: View {
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
+    var inFlight = false
+    @Environment(\.supportStore) private var store
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.glowKey) private var artwork = true
+    @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
 
     var body: some View {
-        if tab.url == nil {
+        if tab.url == nil, !inFlight {
+            let mark = StartPageMark.Layout(small: smallHeader)
+            let inset = shape.insets.top + (shape.addressEdge == .top ? shape.addressRoom : 0)
+            let top = inset + mark.top(in: shape.theme.background(ground, support: store), artwork: artwork, inset: inset)
+            StartBackdrop(isPrivate: tab.isPrivate, sparse: true, bleeds: false) { palette in
+                palette.horizon(markSize: mark.size, centerY: top + mark.hitSize / 2)
+                    .frame(height: mark.skyHeight + inset)
+            }
+            .overlay(alignment: .top) {
+                shape.theme.headerMark(size: mark.size).frame(height: mark.hitSize).padding(.top, top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else if tab.url == nil {
             NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom,
                        paneWidth: shape.screen.width - shape.insets.leading - shape.insets.trailing,
                        previewInsets: shape.insets, previewHeight: shape.screen.height)
@@ -910,8 +936,11 @@ private struct TabCard: View {
                         let outline = RoundedRectangle(cornerRadius: shape.radius)
                         outline.strokeBorder(.white.opacity(focused ? 0.42 : 0.22), lineWidth: 1)
                     }
-                    .shadow(color: .black.opacity(0.24),
-                            radius: stacked ? 16 : 8, y: 6)
+                    .background {
+                        RoundedRectangle(cornerRadius: shape.radius)
+                            .fill(theme.paper)
+                            .shadow(color: .black.opacity(0.24), radius: stacked ? 16 : 8, y: 6)
+                    }
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
                     .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
