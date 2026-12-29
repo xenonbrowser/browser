@@ -196,7 +196,22 @@ final class BrowserStore {
         }
         private var paintedAppearance: BrowserEntry.WidgetSnapshot.Appearance?
         private(set) var painting: Task<Void, Never>?
-        private var themeChanges: AnyCancellable?
+        @ObservationIgnored private var defaultsChanges: AnyCancellable?
+        @ObservationIgnored private var tabPreferences: BrowserTab.Preferences
+
+        private func defaultsChanged() {
+            guard !disposed else { return }
+            paintWidget()
+            let previous = tabPreferences
+            let current = BrowserTab.Preferences(defaults)
+            guard current != previous else { return }
+            tabPreferences = current
+            for window in windows.allObjects {
+                for tab in window.tabManager.tabs where tab.loadedWebView != nil {
+                    tab.preferencesChanged(from: previous, to: current)
+                }
+            }
+        }
 
         /// Send the widget a changed theme. `again` retries one that locked storage may have refused.
         func paintWidget(again: Bool = false) {
@@ -324,7 +339,11 @@ final class BrowserStore {
             return existing.count == 1 && existing.contains(id)
         }
 
-        var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
+        var favorites = Favorites([]) { didSet { invalidateSuggestions() } }
+        var shortcuts: [QuickLink] {
+            get { favorites.links }
+            set { favorites = Favorites(newValue) }
+        }
         var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
         var readingList: [Bookmark]
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
@@ -499,7 +518,6 @@ final class BrowserStore {
             folders = []
             bookmarks = []
             readingList = []
-            shortcuts = []
             history = []
             unrecordedSites = []
             shieldExceptions = []
@@ -509,6 +527,7 @@ final class BrowserStore {
             let notices = updates ?? UpdateNotices(defaults: defaults)
             // New secondary profiles are initialized at creation, even if first opened after a restart.
             DarkPageMode.prepare(defaults, existing: id != nil || notices.previouslyInstalled)
+            tabPreferences = BrowserTab.Preferences(defaults)
             self.updates = notices
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
@@ -535,12 +554,10 @@ final class BrowserStore {
                 else { return }
                 count(.tally(.downloads))
             }
-            if self.systemLibrary != nil {
-                themeChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] _ in self?.paintWidget() }
-                followThemeAccess()
-            }
+            defaultsChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.defaultsChanged() }
+            if self.systemLibrary != nil { followThemeAccess() }
             restoreSettings = Task { [weak self] in
                 let (saved, reader) = await SnapshotReader(defaults: defaults).readLists { $0.settings() }
                 guard let self, !disposed else { return }

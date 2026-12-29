@@ -785,12 +785,18 @@ private struct BrowserPage: View {
                                       showTabs: showTabs)
             }
         }
-        .overlay(alignment: .topLeading) {
-            if tab.isLoading {
-                ProgressView(value: tab.estimatedProgress)
-                    .progressViewStyle(.linear)
-                    .accessibilityLabel("Loading page")
-            }
+        .overlay(alignment: .topLeading) { PageLoadIndicator(tab: tab) }
+    }
+}
+
+private struct PageLoadIndicator: View {
+    let tab: BrowserTab
+
+    var body: some View {
+        if tab.isLoading {
+            ProgressView(value: tab.estimatedProgress)
+                .progressViewStyle(.linear)
+                .accessibilityLabel("Loading page")
         }
     }
 }

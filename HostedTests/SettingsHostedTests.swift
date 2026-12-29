@@ -495,6 +495,17 @@ final class SettingsHostedTests: HostedView {
         try await lockedChoice("Private Theme", on: "Private Browsing", in: window)
     }
 
+    func testOpenThemeGalleryFollowsSignificantTimeChanges() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings())
+        try await press("Browser Theme", in: window)
+        try await awaitElement("Aurora", in: window)
+        XCTAssertNil(accessible("Automatic Holiday Themes", in: window))
+        host.defaults.set("2026-12-22T12:00:00Z", forKey: "xenon.appearance.previewDate")
+        NotificationCenter.default.post(name: UIApplication.significantTimeChangeNotification, object: UIApplication.shared)
+        try await awaitElement("Automatic Holiday Themes", in: window)
+    }
+
     func testLockedBrowserThemeOpensSupportWithoutSelectingIt() async throws {
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set("2026-12-27T12:00:00Z", forKey: "xenon.appearance.previewDate")

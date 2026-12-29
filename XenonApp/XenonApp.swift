@@ -777,8 +777,12 @@ struct ProfileScene<Content: View>: View {
                 }
                 if motion != nil { scene.blendAppearance() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                date = XenonTheme.Collection.appearanceDate(in: appearanceDefaults)
+            .task(id: ObjectIdentifier(appearanceDefaults)) {
+                let changes = NotificationCenter.default.notifications(named: UIApplication.significantTimeChangeNotification)
+                for await _ in changes.map({ _ in () }) {
+                    guard !Task.isCancelled else { return }
+                    date = XenonTheme.Collection.appearanceDate(in: appearanceDefaults)
+                }
             }
             .onChange(of: phase, initial: true) {
                 if phase == .active { date = XenonTheme.Collection.appearanceDate(in: appearanceDefaults) } else { scene.endBlend() }

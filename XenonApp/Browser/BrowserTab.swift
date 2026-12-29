@@ -47,12 +47,30 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var showsConnection = false
     @Published var canGoBack = false
     @Published var canGoForward = false
-    @Published var estimatedProgress = 0.0
+    #if DEBUG || XENON_DEV
+    // Include render counts in the navigation trace without logging every frame.
+    var chromeEvaluations = 0
+    var webViewUpdates = 0
+    #endif
+    // Only the progress bar reads the fraction. Reload and Stop observe loading transitions independently.
+    @MainActor @Observable
+    final class LoadProgress {
+        var estimatedProgress = 0.0
+        var isLoading = false
+    }
+    private let progress = LoadProgress()
+    var estimatedProgress: Double {
+        get { progress.estimatedProgress }
+        set { progress.estimatedProgress = newValue }
+    }
+    var isLoading: Bool {
+        get { progress.isLoading }
+        set { progress.isLoading = newValue }
+    }
     @Published var controls = ControlsVisibility.shown
     /// Whether the controls stand on their other edges for a moment, clear of what they rest over. Their stored
     /// places stay as they are; the next page brings them back there.
     @Published var controlsAside = false
-    @Published var isLoading = false
     private struct FailedNavigation {
         let error: PageError
         /// The page WebKit still holds under the error, because the failed load never replaced it.
@@ -92,7 +110,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
     private var darkPages: DarkPages?
     private var cookieAnswers: (engine: WKUserScript, probe: WKUserScript)?
-    private var scriptDefaults: AnyCancellable?
     private var scriptPreparation: Task<Void, Never>?
     private var webProcessWarmup: Task<Void, Never>?
     private var installedScripts: InstalledScripts?
@@ -458,18 +475,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         observeWebView(webView)
-        scriptDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.applyDarkPagesSetting(ifChanged: true)
-                self.popUps.refreshPopUpBanner()
-                self.reader.refreshReaderAppearance()
-                if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
-                    self.cookieAnswers = nil
-                    self.installScripts(in: view, dark: self.darkPages?.installed ?? false)
-                }
-            }
         webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
             Task { @MainActor in self?.applyDarkPagesSetting(ifChanged: true) }
         }
@@ -533,7 +538,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func releaseWebView(_ webView: WKWebView) {
         observations.removeAll()
-        scriptDefaults = nil
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
@@ -1208,6 +1212,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         darkPageOverride(for: page) ?? inheritedDarkPage(for: page).enabled(darkAppearance: view.traitCollection.userInterfaceStyle == .dark)
     }
 
+    /// Values that can change an already loaded document without a site settings edit.
+    struct Preferences: Equatable {
+        let darkPages: String?
+        let privateDarkPages: String?
+        let popUpBanners: Bool
+        let reader: ReaderAppearance.Selection
+        let answerCookies: Bool
+
+        @MainActor init(_ defaults: UserDefaults) {
+            darkPages = defaults.string(forKey: BrowserTab.darkPagesKey)
+            privateDarkPages = defaults.string(forKey: BrowserTab.privateDarkPagesKey)
+            popUpBanners = NoticeKind.popUps.enabled(in: defaults)
+            reader = ReaderAppearance.Selection(defaults)
+            answerCookies = defaults.bool(forKey: BrowserTab.cookiePopupsKey)
+        }
+    }
+
+    func preferencesChanged(from old: Preferences, to new: Preferences) {
+        if old.darkPages != new.darkPages || (isPrivate && old.privateDarkPages != new.privateDarkPages) {
+            applyDarkPagesSetting(ifChanged: true)
+        }
+        if old.popUpBanners != new.popUpBanners { popUps.refreshPopUpBanner() }
+        if old.reader != new.reader { reader.refreshReaderAppearance() }
+        if old.answerCookies != new.answerCookies, !new.answerCookies, cookieAnswers != nil, let view = loadedWebView {
+            cookieAnswers = nil
+            installScripts(in: view, dark: darkPages?.installed ?? false)
+        }
+    }
+
     private func applyDarkPagesSetting(ifChanged: Bool = false) {
         guard let view = loadedWebView else { return }
         // The address can already name a download or a provisional load. Its own
@@ -1575,7 +1608,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func observeWebView(_ webView: WKWebView) {
         observations = [
             webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.loadedWebView === webView, self.failedNavigation == nil else { return }
                     self.title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                         ?? webView.url.map(Self.publicURL)?.host ?? self.url?.host
@@ -1583,7 +1616,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     // A login token never reaches the address field, the share sheet or a saved session.
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO url=\(DiagnosticLog.redacted(webView.url, isPrivate: self.isPrivate))")
@@ -1596,7 +1629,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             // The band above the page is redrawn when the colour the page names for browser chrome changes.
             webView.observe(\.themeColor) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
                         self.objectWillChange.send()
@@ -1604,7 +1637,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.underPageBackgroundColor) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO underPage=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
                         self.objectWillChange.send()
@@ -1612,25 +1645,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor in self?.syncCanGoBack() }
+                MainActor.assumeIsolated { self?.syncCanGoBack() }
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if self?.loadedWebView === webView { self?.canGoForward = webView.canGoForward }
                 }
             },
             webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor in self?.objectWillChange.send() }
+                MainActor.assumeIsolated { self?.objectWillChange.send() }
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if self?.loadedWebView === webView { self?.estimatedProgress = webView.estimatedProgress }
                 }
             },
             webView.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO isLoading=\(webView.isLoading) progress=\(String(format: "%.2f", webView.estimatedProgress))")
+                        #if DEBUG || XENON_DEV
+                        DiagnosticLog.record("tab[\(self.shortID)] renders chrome=\(self.chromeEvaluations) web=\(self.webViewUpdates)")
+                        #endif
                         self.isLoading = webView.isLoading
                         self.noteDisplayedPage(in: webView)
                     }
