@@ -172,7 +172,7 @@ final class HostedBrowser {
         let pane = CGRect(origin: .zero, size: size)
         return BrowserChrome(tab: tab, page: pane, chrome: pane, margins: .init(), railTop: 0,
                              storedRight: .constant(true), lane: nil, addressAtTop: atTop, style: .xenon,
-                             safeBottom: 0, hasKeyboard: false, windowControls: windowControls,
+                             hasKeyboard: false, windowControls: windowControls,
                              supportsSplit: false, showsNotices: false, showTabs: showTabs,
                              openPageFeedback: {}, openSettings: { _ in })
     }

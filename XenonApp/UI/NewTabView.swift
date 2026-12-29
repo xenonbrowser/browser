@@ -116,7 +116,7 @@ struct NewTabView: View {
     private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
-         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil,
+         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat, previewInsets: EdgeInsets? = nil,
          previewHeight: CGFloat = .infinity, margins: EdgeInsets = EdgeInsets()) {
         self.margins = margins
         self.tab = tab

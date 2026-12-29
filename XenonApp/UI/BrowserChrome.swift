@@ -237,8 +237,8 @@ struct BrowserChrome: View {
     let addressAtTop: Bool
     /// The Browser Layout of the display the window is on.
     let style: BrowserStyle
-    /// The inset under this pane, including any docked keyboard.
-    let safeBottom: CGFloat
+    var bleed = EdgeInsets()
+    private var safeBottom: CGFloat { bleed.bottom }
     let hasKeyboard: Bool
     /// How far an iPad window's own buttons reach along the row of an address at the top.
     var windowControls: CGFloat = 0
@@ -383,7 +383,9 @@ struct BrowserChrome: View {
                 // The editing surface covers the page, even when the field occupies just one leaf.
                 ZStack {
                     if showStartPage, !onStartPage {
-                        NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight, margins: margins)
+                        NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight,
+                                   topInset: bleed.top, sideInset: bleed.leading, paneWidth: size.width, margins: margins)
+                            .environment(\.pageControls, [tab.id: pageControls])
                     } else if !showStartPage, typed.isEmpty {
                         Color.black.opacity(0.4)
                             .ignoresSafeArea()

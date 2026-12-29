@@ -690,7 +690,7 @@ struct BrowserRootView: View {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, page: page, chrome: chrome, margins: margins, railTop: layout.railTop,
                               storedRight: $buttonsOnRight, lane: lane, addressAtTop: atTop, style: style,
-                              safeBottom: bleed.bottom,
+                              bleed: bleed,
                               hasKeyboard: BrowserLayout.hasKeyboard(safeBottom: bleed.bottom, windowBottom: metrics.bottom),
                               windowControls: windowControls(over: chrome, in: proxy),
                               ownsTopRow: addressOwnsTopRow, supportsSplit: layout.supportsSplit, pinnedRight: pinnedRight,

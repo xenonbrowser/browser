@@ -6,6 +6,18 @@ import XCTest
 import XenonCore
 
 final class StartPageHostedTests: HostedView {
+    func testEditingAWebsiteKeepsTheStartPageGutter() async throws {
+        let host = try await favorites(count: 4)
+        host.defaults.set(0.0, forKey: "xenon.pill.fraction")
+        try await host.load(LocalPageFixture { _ in ("text/html", Data("<title>Local</title>".utf8)) })
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let rail = try await settledElement("Toolbar handle", in: window).accessibilityFrame
+        _ = try await edit(tab, in: window)
+        let header = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertLessThanOrEqual(header.maxX, rail.minX)
+    }
+
     private func favorites(count: Int, first: URL? = nil) async throws -> HostedBrowser {
         try await HostedBrowser(in: self) { fixture in
             let links = (1...count).map { index in
