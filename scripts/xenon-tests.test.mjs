@@ -47,6 +47,12 @@ test("PR smoke preserves direct edits without expanding shared or unknown inputs
   assert.deepEqual(affected(["README.md", "site/index.html"]), []);
 });
 
+test("asset catalog changes run the artwork check alongside browser smoke tests", () => {
+  const pad = affected(["XenonApp/Resources/Assets.xcassets/StartSymbol.imageset/StartSymbol.svg"]);
+  assert.ok(pad.includes("XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork"));
+  assert.ok(pad.some(id => id.endsWith("/testTabsCanCloseAPageWhileItsRendererIsWaiting")));
+});
+
 test("hosted XCTest follows private helpers and isolates added methods, with a class fallback for fixtures", () => {
   const path = "Core/Tests/XenonCoreTests/BrowserPrivacyTests.swift";
   const suite = "XenonTests/BrowserPrivacyTests";

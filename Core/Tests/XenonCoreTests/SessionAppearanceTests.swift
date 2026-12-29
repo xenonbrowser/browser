@@ -10,6 +10,22 @@ import os
 import XenonCore
 
 final class SessionAppearanceTests: BrowserSessionTestCase {
+    func testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance() {
+        let traits = UITraitCollection(userInterfaceStyle: .light)
+        func check(_ named: UIColor, over own: UIColor, expected: [Int], line: UInt = #line) {
+            let band = BrowserTab.bandColour(named: named, own: own, dark: false, traits: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            XCTAssertTrue(band.getRed(&r, green: &g, blue: &b, alpha: &a), line: line)
+            XCTAssertEqual([r, g, b].map { Int(($0 * 255).rounded()) }, expected, line: line)
+            XCTAssertEqual(a, 1, line: line)
+        }
+        check(UIColor(white: 0, alpha: 0.2), over: .systemBackground, expected: [204, 204, 204])
+        check(UIColor(white: 1, alpha: 0.2), over: .blue, expected: [51, 51, 255])
+        check(UIColor(displayP3Red: 1, green: 0, blue: 0, alpha: 0.2), over: .white, expected: [255, 204, 204])
+        let pattern = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+        check(UIColor(patternImage: pattern), over: .blue, expected: [0, 0, 255])
+    }
+
     func testDarkPagesThemeTheFirstFrameAndKeepTheHeader() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

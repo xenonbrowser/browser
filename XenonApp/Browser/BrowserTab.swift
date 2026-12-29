@@ -1002,14 +1002,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var bandColour: UIColor {
         guard let webView = loadedWebView else { return .systemBackground }
         if let edgeColour { return edgeColour }
-        func page(_ colour: UIColor) -> PageColour {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-            colour.resolvedColor(with: webView.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: nil)
-            return PageColour(red: red, green: green, blue: blue)
-        }
         // Left alone, WebKit reports the page's own background here.
-        let own = webView.underPageBackgroundColor ?? .systemBackground
-        let band = PageColour.band(named: webView.themeColor.map(page), own: page(own), dark: isDarkPage)
+        return Self.bandColour(named: webView.themeColor, own: webView.underPageBackgroundColor ?? .systemBackground,
+                               dark: isDarkPage, traits: webView.traitCollection)
+    }
+
+    static func bandColour(named: UIColor?, own: UIColor, dark: Bool, traits: UITraitCollection) -> UIColor {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return own }
+        func page(_ colour: UIColor, over background: PageColour? = nil) -> PageColour? {
+            let resolved = colour.resolvedColor(with: traits).cgColor
+            guard resolved.pattern == nil,
+                  let rgb = resolved.converted(to: space, intent: .defaultIntent, options: nil),
+                  let channels = rgb.components, channels.count == 4 else { return nil }
+            let alpha = Double(rgb.alpha)
+            guard alpha < 1, let background else {
+                return PageColour(red: channels[0], green: channels[1], blue: channels[2])
+            }
+            func blend(_ channel: CGFloat, over base: Double) -> Double {
+                Double(channel) * alpha + base * (1 - alpha)
+            }
+            return PageColour(red: blend(channels[0], over: background.red),
+                              green: blend(channels[1], over: background.green),
+                              blue: blend(channels[2], over: background.blue))
+        }
+        guard let background = page(own) else { return own }
+        let theme = named.flatMap { page($0, over: background) }
+        let band = PageColour.band(named: theme, own: background, dark: dark)
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
 

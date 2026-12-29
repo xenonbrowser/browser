@@ -680,6 +680,16 @@ private struct SnowField: UIViewRepresentable {
             updateClock()
         }
 
+        /// Give the pale crystals a deeper backing on the light canvas, even if appearance
+        /// changes while the frame is frozen. The texture and its reveal stay in place.
+        private func updateFrostColours() {
+            let rim = UIColor(XenonTheme.christmas.ink).resolvedColor(with: traitCollection)
+            let cyan = UIColor.systemCyan.resolvedColor(with: traitCollection)
+            mist.colors = [UIColor.white.withAlphaComponent(0.04).cgColor,
+                           cyan.withAlphaComponent(0.12).cgColor,
+                           rim.withAlphaComponent(0.40).cgColor]
+        }
+
         /// Prepare just one texture off the main actor and share it across the four corners.
         private func prepareFrost() {
             guard preparation == nil, crystals.isEmpty else { return }
@@ -694,9 +704,10 @@ private struct SnowField: UIViewRepresentable {
                 mist.type = .radial
                 mist.startPoint = CGPoint(x: 0.5, y: 0.5)
                 mist.endPoint = CGPoint(x: 1, y: 1)
-                mist.colors = [UIColor.white.withAlphaComponent(0.04).cgColor,
-                               UIColor.systemCyan.withAlphaComponent(0.12).cgColor,
-                               UIColor.white.withAlphaComponent(0.40).cgColor]
+                updateFrostColours()
+                registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (field: Field, _: UITraitCollection) in
+                    field.updateFrostColours()
+                }
                 mist.opacity = 0
                 ice.addSublayer(mist)
                 for index in 0..<4 {
