@@ -247,6 +247,13 @@ class BrowserUITests: XCTestCase {
         MainActor.assumeIsolated { test.closeScenario() }
     }
 
+    // The simulator keeps the last orientation. A hosted test retried on it draws a window of a fixed portrait size,
+    // which a landscape screen cuts off, and iPadOS does not let the app turn itself back.
+    nonisolated override class func tearDown() {
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
+        super.tearDown()
+    }
+
     func closeScenario() {
         if let run = testRun, run.failureCount + run.unexpectedExceptionCount > 0 {
             #if DEBUG && targetEnvironment(simulator)
