@@ -43,12 +43,16 @@ public struct ProfileCatalog: Codable, Sendable {
     public init() {}
 
     public func identity(_ id: UUID?) -> ProfileIdentity {
-        identities?.first { $0.id == id }
-            ?? ProfileIdentity(id: id, name: id.map { "Profile " + $0.uuidString.prefix(4) } ?? "Default")
+        identities?.first { $0.id == id } ?? Self.fallback(id)
+    }
+
+    private static func fallback(_ id: UUID?) -> ProfileIdentity {
+        ProfileIdentity(id: id, name: id.map { "Profile " + $0.uuidString.prefix(4) } ?? "Default")
     }
 
     public var choices: [ProfileIdentity] {
-        [identity(nil)] + ids.map { identity($0) }.sorted {
+        let indexed = Dictionary((identities ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return [indexed[nil] ?? Self.fallback(nil)] + ids.map { indexed[$0] ?? Self.fallback($0) }.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }

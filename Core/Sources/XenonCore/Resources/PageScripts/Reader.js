@@ -33,9 +33,9 @@ speaking => {
   // Publishers may supply the same author as metadata and as a leading paragraph.
   const lead = content.querySelector('p');
   if (byline && lead?.textContent.trim() === byline) lead.remove();
-  // A detached copy has no layout for innerText to follow. Mark block and line edges in a second copy,
+  // A detached copy has no layout for innerText to follow. Mark block and line edges on the detached tree,
   // after folding the source's own wrapping, so words split by inline tags stay whole.
-  const spoken = content.cloneNode(true);
+  const spoken = speaking ? content : content.cloneNode(true);
   const texts = document.createTreeWalker(spoken, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const node = texts.currentNode;
