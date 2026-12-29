@@ -4,6 +4,14 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test(arguments: [
+        (CGFloat(350), 2), (415.5, 2), (629.0, 2), (659.5, 2), (660.0, 3), (720.0, 3)
+    ])
+    func startPageCardsFitTheAvailableWidth(width: CGFloat, columns: Int) {
+        #expect(BrowserLayout.cardColumns(3, availableWidth: width, accessibilityText: false) == columns)
+        #expect(BrowserLayout.cardColumns(3, availableWidth: width, accessibilityText: true) == columns - 1)
+    }
+
     @Test func infoBubblesChooseAnEdgeInsideThePane() {
         let pane = CGSize(width: 360, height: 640)
         let button = CGRect(x: 205, y: 285, width: 44, height: 44)

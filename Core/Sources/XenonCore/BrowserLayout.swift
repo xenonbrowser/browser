@@ -69,8 +69,10 @@ public struct BrowserLayout {
 
     /// How many cards stand side by side in a grid that holds `columns` at the default text size. Accessibility
     /// text sizes take a column away, so long titles wrap within their card instead of being cut short.
-    public static func cardColumns(_ columns: Int, accessibilityText: Bool) -> Int {
-        accessibilityText ? max(1, columns - 1) : columns
+    public static func cardColumns(_ columns: Int, availableWidth: CGFloat = .infinity, accessibilityText: Bool) -> Int {
+        // The full start page fits three 220-point cards after its margins and toolbar gutter.
+        let fitted = availableWidth < 3 * 220 ? min(2, columns) : columns
+        return accessibilityText ? max(1, fitted - 1) : fitted
     }
 
     /// A start page preview lays out its favorites outside a scroll view, where a lazy grid builds every tile, seen

@@ -769,8 +769,8 @@ private struct TabPreview: View {
     }
 }
 
-/// Where a card's page stands in the card, whose title grows with the text.
-private struct PageBounds: PreferenceKey {
+/// The bounds of a page element that positions decoration outside its container.
+struct PageBounds: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }

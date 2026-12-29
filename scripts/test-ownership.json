@@ -1463,6 +1463,7 @@
     "BrowserLayout"
   ],
   "duoOwners": {
+    "UI/NewTabView": ["XenonUITests/StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks"],
     "BrowserLayout": "@coverLayout",
     "UI/BrowserRootView": "@coverLayout",
     "UI/BrowserChrome": "@coverLayout",

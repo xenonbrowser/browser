@@ -38,6 +38,7 @@
     "SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch": {"boundary": "cold-relaunch", "reason": "First-run state must survive termination and suppress the walkthrough on cold launch."},
     "SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme": {"boundary": "e2e-smoke", "reason": "Follow the locked-theme purchase route and interactively swipe back through the inset sheet."},
     "SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage": {"boundary": "e2e-smoke", "reason": "Complete the onboarding practice gestures without accidentally paging the live walkthrough."},
+    "StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks": {"boundary": "duo-hinge", "reason": "Only a live hinge changes the window's reserved division from book to laptop while the start page stays open."},
     "StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible": {"boundary": "e2e-smoke", "reason": "Long-press a favorite and reach the removal action in the presented context menu."},
     "SyncUITests/testTourMakesAnAccountAndSavingItsKitFinishes": {"boundary": "system-ui", "reason": "The iOS document picker must finish saving the recovery kit before the tour closes."},
     "SyncUITests/testTourPagesFitWithoutScrolling": {"boundary": "duo-hinge", "reason": "Every tour page must stay in view before and after unfolding the same window."},

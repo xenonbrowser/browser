@@ -1,8 +1,7 @@
 import XCTest
 
 final class StartPageUITests: BrowserUITests {
-    @MainActor private func openScrollableStartPage(favoriteCount: Int, secondTitle: String) throws {
-        XCUIDevice.shared.orientation = .portrait
+    @MainActor private func seedFavorites(_ favoriteCount: Int, secondTitle: String) throws {
         let favorites = (1...favoriteCount).map { index in
             ["id": UUID().uuidString, "title": index == 2 ? secondTitle : "Tile \(index)",
              "address": "https://example.test/\(index)",
@@ -10,6 +9,36 @@ final class StartPageUITests: BrowserUITests {
         }
         let data = try JSONSerialization.data(withJSONObject: favorites)
         seedLibrary("-browser.shortcuts.v1", data)
+    }
+
+    @MainActor func testDuoPlacesFavoritesAcrossTheFoldFromBookmarks() throws {
+        try seedFavorites(2, secondTitle: "Map")
+        seedLibrary("-browser.bookmarks.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Atlas","url":"https://a.test","createdAt":720014400}]
+        """.utf8))
+        configure(["-xenon.start.sections": "favorites,bookmarks", "-xenon.defaultBrowser.offerDone": "YES",
+                   "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.address.open": "Bottom",
+                   "-xenon.start.glow": "YES", "-xenon.support.theme": "Default", "-xenon.support.background": "Default"])
+        try setDuoPosture(.book)
+        let favorite = app.buttons["Map"].firstMatch
+        let bookmarks = app.buttons["Bookmarks"].firstMatch
+        XCTAssertTrue(favorite.appears() && bookmarks.appears())
+        let book = windowFrame
+        bookmarks.waitForFrame { $0.minX > book.midX }
+        favorite.waitForRest()
+        attachScreenshot(named: "Book start page")
+        XCTAssertLessThan(favorite.frame.maxX, book.midX, "Favorites belong on the leaf opposite Bookmarks")
+        try setDuoPosture(.laptop)
+        let laptop = windowFrame
+        bookmarks.waitForFrame { $0.minY > laptop.midY }
+        favorite.waitForFrame { $0.maxY < laptop.midY }
+        XCTAssertTrue(favorite.isHittable && bookmarks.isHittable)
+        attachScreenshot(named: "Laptop start page")
+    }
+
+    @MainActor private func openScrollableStartPage(favoriteCount: Int, secondTitle: String) throws {
+        XCUIDevice.shared.orientation = .portrait
+        try seedFavorites(favoriteCount, secondTitle: secondTitle)
         configure(["-xenon.start.sections": "favorites", "-xenon.tabs.opens": "Tab Overview",
                    "-xenon.pill.bottom": "NO",
                    "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "0.14",
