@@ -60,6 +60,7 @@ struct ToolbarSettings: View {
 
     private var layout: ToolbarLayout { picked ?? window.layout }
     private var compact: Bool { layout == .compact }
+    private var narrowOnInnerDisplay: Bool { window.folds && window.display == .wide && window.layout == .compact }
     private var style: BrowserStyle { layouts.style(on: window.display(sampling: layout)) }
 
     private var position: Binding<String> {
@@ -101,10 +102,18 @@ struct ToolbarSettings: View {
                     ForEach(ToolbarLayout.allCases) { Text($0.title(folds: window.folds)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                demo(expanded: false)
-                    .frame(height: compact ? 312 : 260)
-                    .clipShape(.rect(cornerRadius: 16))
-                    .padding(.vertical, 6)
+                Group {
+                    if compact && window.folds {
+                        demo(expanded: false)
+                            .aspectRatio(layout.sample(folds: true), contentMode: .fit)
+                            .frame(maxWidth: 360)
+                    } else {
+                        demo(expanded: false).frame(height: compact ? 312 : 260)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 16))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
                 choice(SettingsPage.Control.toolbarPosition, position, ["Left", "Right", "Bottom"])
                     .settingHelp(SettingsPage.Control.toolbarPosition, picker: true, "The toolbar position applies to both layouts.")
                 choice(SettingsPage.Control.address, layouts.address(layout), AddressPosition.choices)
@@ -128,7 +137,13 @@ struct ToolbarSettings: View {
                 }
             } header: {
                 HStack {
-                    LabeledContent("Layout", value: "\(window.layout.title(folds: window.folds)) in use")
+                    if narrowOnInnerDisplay {
+                        SettingHelpLabel(title: "Layout", explanation: "Narrow windows use the Folded settings even when your iPhone Duo is open.")
+                        Spacer()
+                        Text("\(window.layout.title(folds: false)) in use")
+                    } else {
+                        LabeledContent("Layout", value: "\(window.layout.title(folds: window.folds)) in use")
+                    }
                     BrowserControl(title: "Expand toolbar demo", symbol: "arrow.up.left.and.arrow.down.right") {
                         expanded = true
                     }

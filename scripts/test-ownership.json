@@ -370,6 +370,7 @@
       "@browserLayout",
       "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"
     ],
+    "duoLayoutNames": "XenonUITests/SettingsUITests/testFirstFlatDuoLaunchNamesBothToolbarLayouts",
     "browserLayout": [
       "XenonUITests/EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage",
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
@@ -644,6 +645,7 @@
   },
   "app": {
     "XenonApp": [
+      "XenonTests/SettingsHostedTests/testKeyboardChecksEachWindowOnceWithThreeSettingsPages",
       "@lockedProfileLinks",
       "XenonTests/ProfileHostedTests/testLeavingALockedProfileShowsTheOtherProfilesTheme",
       "XenonTests/ProfileHostedTests/testLockedProfileKeepsItsThemeAndAppearance",
@@ -940,6 +942,7 @@
       "@returningProfile"
     ],
     "UI/BrowserRootView": [
+      "@duoLayoutNames",
       "@lockedCommands",
       "XenonTests/BrowserSessionTests/testExistingTesterSeesTheTipOverTheRestoredWebsite",
       "@startReport",
@@ -1136,6 +1139,9 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Personalization/ToolbarSettings": [
+      "@duoLayoutNames",
+      "XenonTests/SettingsHostedTests/testFoldedToolbarPreviewMatchesTheDuoCover",
+      "XenonTests/SettingsHostedTests/testNarrowWindowOnOpenDuoUsesFoldedSettingsButSaysCompact",
       "XenonTests/SettingsHostedTests/testClassicToolbarDoesNotOfferAnIneffectiveStatusBarSwitch",
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeTabSizedInSettings",
       "@savedSettings",
@@ -1328,6 +1334,7 @@
     ],
     "UI/BrowserControls": [
       "XenonTests/HostedViewSmokeTests/testReducedTransparencyHidesThePageBehindGlassAndPanels",
+      "XenonTests/SettingsHostedTests/testKeyboardChecksEachWindowOnceWithThreeSettingsPages",
       "@pillDrag",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
       "XenonTests/StartPageHostedTests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
@@ -1634,7 +1641,8 @@
     "BrowserLayout": "@coverLayout",
     "UI/TabOverview": "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide",
     "UI/WalkthroughPages": "XenonUITests/SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold",
-    "UI/BrowserRootView": "@coverLayout",
+    "UI/BrowserRootView": ["@coverLayout", "@duoLayoutNames"],
+    "UI/Settings/Personalization/ToolbarSettings": "@duoLayoutNames",
     "Browser/BrowserWebView": "@duoResize",
     "UI/BrowserChrome": "@coverLayout",
     "UI/BrowserControls": "@browserLayout",

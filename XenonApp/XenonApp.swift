@@ -79,6 +79,11 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
         listenForScenarios()
         #endif
         UNUserNotificationCenter.current().delegate = self
+        // UIKit's keyboard can belong to a sheet in any scene. Check all windows once per appearance.
+        if #available(iOS 27.1, *) {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow),
+                                                   name: UIResponder.keyboardWillShowNotification, object: nil)
+        }
         _ = DownloadStore.privateCleanup
         PageDocument.sweepAbandonedExports()
         Self.profile.downloads.reconnect()
@@ -92,6 +97,13 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
             if await Self.releaseChannel() == .testflight { Self.profiles.markTestFlight() }
         }
         return true
+    }
+
+    @available(iOS 27.1, *)
+    @objc private func keyboardWillShow(_ notification: Notification) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach(UIViewController.turnRailOff)
+        }
     }
 
     #if DEBUG && targetEnvironment(simulator)

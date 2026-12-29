@@ -52,6 +52,7 @@ struct BrowserRootView: View {
     @State private var viewportSize = CGSize.zero
     @State private var keyboardElsewhere = false
     @State private var windowDivision: CGRect?
+    @State private var innerDisplay = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     /// The window's own size sorts its settings, and the display it is on its Browser Layout.
     @State private var windowLayout = ToolbarLayout.compact
@@ -230,7 +231,7 @@ struct BrowserRootView: View {
     }
 
     private var browserWindow: BrowserWindow {
-        BrowserWindow(size: viewportSize, folds: deviceFolds,
+        BrowserWindow(size: viewportSize, folds: innerDisplay || deviceFolds,
                       usesBottomSheet: horizontal == .compact && vertical == .regular, display: display, division: windowDivision)
     }
 
@@ -598,9 +599,14 @@ struct BrowserRootView: View {
                     guard #available(iOS 27.1, *) else { return [] }
                     return proxy.reservedRegions(kind: .occlusion).map(\.frame)
                 } action: { occlusions = $0 }
-                .onGeometryChange(for: CGRect?.self) { Self.division(in: $0) } action: { division in
-                    windowDivision = division
-                    if division != nil { deviceFolds = true }
+                .onGeometryChange(for: CGRect?.self) { Self.division(in: $0) } action: { windowDivision = $0 }
+                .onGeometryChange(for: Bool.self) { proxy in
+                    guard #available(iOS 27.1, *) else { return false }
+                    return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+                } action: { hasFold in
+                    // A flat hinge identifies the device without splitting the page. The cover reports no hinge.
+                    innerDisplay = hasFold
+                    if hasFold && !deviceFolds { deviceFolds = true }
                 }
                 .ignoresSafeArea()
         }
@@ -919,7 +925,7 @@ private extension View {
 /// The window the browser lays out in, and whether the device has shown a fold, for views that describe its
 /// layouts.
 struct BrowserWindow: Equatable {
-    /// Set once a fold has divided the window; Toolbars then names its layouts Folded and Unfolded.
+    /// Remember the inner display on the cover, where there is no division to query.
     static let foldsKey = "xenon.device.folds"
     var size: CGSize
     var folds: Bool
