@@ -287,6 +287,11 @@ private struct XenonPanel: ViewModifier {
 }
 
 extension View {
+    /// Let a text label grow with Dynamic Type while keeping its entire target tappable.
+    func browserTapTarget() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     /// The rounded panel behind a group of controls or a card. One over a website takes a `material` to stay legible.
     func xenonPanel(radius: CGFloat = 22, material: Material? = nil) -> some View {
         modifier(XenonPanel(radius: radius, material: material))

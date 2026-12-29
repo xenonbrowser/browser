@@ -458,7 +458,7 @@ struct PageErrorView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(quiet)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .browserTapTarget()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PageErrorDetailsToggle")

@@ -163,6 +163,21 @@ final class LibraryHostedTests: HostedView {
         XCTAssertEqual(opened, page.url)
     }
 
+    func testFavoriteColorsFitNarrowRowsWithoutOverlapping() async throws {
+        let host = try await HostedBrowser(in: self)
+        let favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
+        let window = try host.mount(FavoriteEditor(favorite: favorite, tab: nil),
+                                    variant: .init(size: CGSize(width: 375, height: 812)))
+        var targets: [CGRect] = []
+        for choice in FavoriteIcon.colours {
+            let frame = try await settledElement(choice.name, in: window).accessibilityFrame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, choice.name)
+            XCTAssertTrue(window.bounds.contains(window.convert(frame, from: nil)), choice.name)
+            XCTAssertFalse(targets.contains { $0.intersects(frame) && !$0.intersection(frame).isEmpty }, choice.name)
+            targets.append(frame)
+        }
+    }
+
     func testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving() async throws {
         var favorite = QuickLink(title: "Library", address: "https://library.test", icon: .mark("L", colour: 2))
         let host = try await HostedBrowser(in: self) { fixture in

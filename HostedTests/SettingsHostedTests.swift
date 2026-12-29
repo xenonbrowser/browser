@@ -647,7 +647,10 @@ final class SettingsHostedTests: HostedView {
     func testSupportXenonOpensFromSettingsWithoutAnAccount() async throws {
         let (window, before) = try await visit("Support Xenon")
         try await arrives("Thank you!", on: "Support Xenon", in: window)
-        try await awaitElement("Restore Purchases", in: window)
+        for title in ["Restore Purchases", "Manage Subscriptions", "Privacy Policy", "Terms of Use"] {
+            let target = try await settledElement(title, in: window)
+            XCTAssertGreaterThanOrEqual(target.accessibilityFrame.height, 44, title)
+        }
         try await press("Back to Settings", in: window)
         try await arrives("Support Xenon", on: "Settings", in: window, before: before)
     }

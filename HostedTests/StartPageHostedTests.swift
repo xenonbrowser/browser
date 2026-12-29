@@ -111,6 +111,8 @@ final class StartPageHostedTests: HostedView {
         let frame = button.accessibilityFrame
         // The short header leaves just one control row above Favorites.
         XCTAssertLessThanOrEqual(first.minY, before.minY - 80)
+        let heading = try await settledElement("Favorites", in: window) { $0.accessibilityTraits.contains(.button) }
+        XCTAssertGreaterThanOrEqual(heading.accessibilityFrame.height, 44)
         XCTAssertGreaterThanOrEqual(min(mark.width, mark.height), 44)
         XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
         XCTAssertFalse(frame.intersects(mark))

@@ -299,6 +299,8 @@ final class AddressHostedTests: HostedView {
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() async throws {
         let (window, url) = try await failedPage()
+        let details = try await settledElement("PageErrorDetailsToggle", in: window)
+        XCTAssertGreaterThanOrEqual(details.accessibilityFrame.height, 44)
         try await press("PageErrorDetailsToggle", in: window)
         try await awaitElement(XCTUnwrap(url.host), in: window)
         try await press("PageErrorCopyDetails", in: window)

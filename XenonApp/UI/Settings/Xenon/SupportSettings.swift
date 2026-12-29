@@ -170,7 +170,8 @@ struct SupportSettings: View {
             Text(title)
                 .font(.subheadline.weight(selected ? .bold : .medium))
                 .foregroundStyle(selected ? purple : ink.opacity(0.74))
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity)
+                .browserTapTarget()
                 .background {
                     if selected {
                         Capsule().fill(dark ? highlight : surface)
@@ -178,7 +179,6 @@ struct SupportSettings: View {
                             .matchedGeometryEffect(id: "mode", in: modeHighlight)
                     }
                 }
-                .contentShape(Rectangle())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -330,23 +330,31 @@ struct SupportSettings: View {
     }
 
     private var accountLinks: some View {
-        VStack(spacing: 10) {
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 18))
+        VStack(spacing: 0) {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
             layout {
-                Button("Restore Purchases") {
+                Button {
                     Task {
                         do { try await store.restore() }
                         catch { store.message = error.localizedDescription }
                     }
+                } label: {
+                    Text("Restore Purchases").browserTapTarget()
                 }
                 .disabled(store.busy)
-                Button("Manage Subscriptions") { managing = true }
+                Button { managing = true } label: {
+                    Text("Manage Subscriptions").browserTapTarget()
+                }
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(purple)
             layout {
-                Link("Privacy Policy", destination: URL(string: "https://xenonbrowser.com/privacy")!)
-                Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                Link(destination: URL(string: "https://xenonbrowser.com/privacy")!) {
+                    Text("Privacy Policy").browserTapTarget()
+                }
+                Link(destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!) {
+                    Text("Terms of Use").browserTapTarget()
+                }
             }
             .font(.caption)
         }

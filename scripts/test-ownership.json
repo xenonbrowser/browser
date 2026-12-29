@@ -1167,6 +1167,7 @@
       "@typing"
     ],
     "UI/FavoriteEditor": [
+      "XenonTests/LibraryHostedTests/testFavoriteColorsFitNarrowRowsWithoutOverlapping",
       "XenonTests/LibraryHostedTests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
       "XenonTests/BrowserSessionTests/testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions",
       "@favoriteMenu",

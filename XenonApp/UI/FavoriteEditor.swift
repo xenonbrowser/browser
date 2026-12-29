@@ -184,15 +184,14 @@ struct FavoriteEditor: View {
                     favorite.icon = .mark(String($0.prefix(2)), colour: colour)
                 })
                 .autocorrectionDisabled()
-                HStack(spacing: 0) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 4) {
                     ForEach(Array(FavoriteIcon.colours.enumerated()), id: \.offset) { place, choice in
                         Button { withAnimation(motion) { favorite.icon = .mark(mark, colour: place) } } label: {
                             Circle().fill(choice.colour.gradient).frame(width: 26, height: 26)
                                 .padding(3)
                                 .overlay { if place == colour { Circle().strokeBorder(.primary, lineWidth: 2) } }
-                                .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BrowserIconButtonStyle())
                         .accessibilityLabel(choice.name)
                         .accessibilityAddTraits(place == colour ? .isSelected : [])
                     }
