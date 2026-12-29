@@ -116,6 +116,8 @@ final class SyncUITests: BrowserUITests {
                 XCTAssertTrue(app.buttons[other].firstMatch.appears() && end.appears(), "Missing the ways to sign in")
                 end.waitForRest()
                 attachScreenshot(named: "Account, " + other + (unfolded ? ", unfolded" : ""))
+                // A tap can still land after the page behind this one drops its copy, so check before pressing.
+                XCTAssertTrue(windowFrame.contains(app.buttons[other].firstMatch.frame), "A page off screen still offers \(other)")
                 XCTAssertLessThanOrEqual(end.frame.maxY, app.buttons["Back"].firstMatch.frame.minY,
                                          "The ways to sign in are cut off\(unfolded ? " on the unfolded display" : "")")
                 XCTAssertEqual(pager(showing: "Use Your Own Server").frame.maxY, room.maxY, accuracy: 0.5,
