@@ -111,7 +111,7 @@ final class HostedBrowser {
 
     /// Use the smallest real surface that owns the behavior. A site test loads its page before mounting.
     @discardableResult
-    func mount(_ screen: Screen, variant: HostedVariant = .init()) throws -> UIWindow {
+    func mount(_ screen: Screen, variant: HostedVariant = .init(), division: CGRect? = nil) throws -> UIWindow {
         let tab = browser.tabManager.selectedTab
         let fromPrivate = tab?.isPrivate == true
         let size = variant.size
@@ -153,7 +153,8 @@ final class HostedBrowser {
         #endif
         case .overview:
             // Like BrowserRootView, the overview chooses a palette for each pane or group itself.
-            return try mount(TabOverview(supportsSplit: !variant.compact, band: nil, pageInsets: EdgeInsets(),
+            let layout = BrowserLayout(size: size, division: division, split: false)
+            return try mount(TabOverview(workspace: layout, band: nil, pageInsets: EdgeInsets(),
                                          addressEdge: .bottom, addressRoom: 0, covers: .constant(true),
                                          openSettings: { _ in }, close: {}, page: tab?.set), variant: variant)
         case .library(let selection):

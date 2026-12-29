@@ -11,6 +11,23 @@ final class TabOverviewUITests: BrowserUITests {
         }
     }
 
+    func testBookKeepsTheStackAndTabControlsOnTheChosenSide() throws {
+        configure(["-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO"])
+        try setDuoPosture(.book)
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.appears())
+        tabs.waitForRest()
+        tabs.tap()
+        let card = app.buttons["Start Page"].firstMatch
+        XCTAssertTrue(card.appears())
+        card.waitForRest()
+        attachScreenshot(named: "Book stack")
+        let fold = windowFrame.midX
+        XCTAssertGreaterThan(card.frame.minX, fold)
+        XCTAssertGreaterThan(app.buttons["Tab options"].frame.minX, fold)
+        XCTAssertGreaterThan(app.segmentedControls.firstMatch.frame.minX, fold)
+    }
+
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
         let article = try openReadingFixture().staticTexts["Long article"]
         openPrivateTab()

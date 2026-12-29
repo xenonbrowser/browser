@@ -1240,7 +1240,9 @@ test("compact owners select the rail and keyboard cases without promoting other 
     assert.ok(!pad.some(id => id.endsWith("/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays")), owner);
     assert.ok(pad.includes(shortRail) && !handset.includes(shortRail) && handset.includes(phoneKeyboard), owner);
     assert.equal(handset.length, 4, owner);
-    assert.deepEqual(duo, ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? cover : [], owner);
+    const overview = ["XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"];
+    assert.deepEqual(duo, owner === "UI/TabOverview" ? overview :
+      ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? cover : [], owner);
   }
 });
 

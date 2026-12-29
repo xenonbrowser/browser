@@ -14,16 +14,23 @@ struct WalkthroughRoom {
     let bottom: CGFloat
     /// Whether a lesson stands beside its artwork.
     var compact: Bool
+    /// Each page and its footer share the same physical halves, regardless of reading direction.
+    let regions: (first: CGRect, second: CGRect)?
 
-    init(_ space: GeometryProxy, occlusions: [CGRect], besideUnder height: CGFloat) {
+    init(_ space: GeometryProxy, occlusions: [CGRect], besideUnder height: CGFloat, division: CGRect?) {
         size = space.size
         (top, bottom) = (space.safeAreaInsets.top, space.safeAreaInsets.bottom)
-        compact = size.standsLessonBesideArtwork(under: height)
+        let local = division.map { gap in
+            let origin = space.frame(in: .global).origin
+            return gap.offsetBy(dx: -origin.x, dy: -origin.y).intersection(CGRect(origin: .zero, size: space.size))
+        }
+        regions = BrowserLayout(size: space.size, division: local, split: false).regions
+        compact = regions.map { $0.second.minX > 0 } ?? size.standsLessonBesideArtwork(under: height)
         let lane = BrowserLayout.topToolbarLane(span: 0...size.width, width: size.width, safeTop: top,
                                                 exclusions: occlusions.map { $0.offsetBy(dx: -space.safeAreaInsets.leading, dy: 0) })
         // The widest artwork.
         let middle = size.width / 2
-        lift = lane.map { $0.minX <= middle - 160 && $0.maxX >= middle + 160 } == true ? top : 0
+        lift = regions == nil && lane.map { $0.minX <= middle - 160 && $0.maxX >= middle + 160 } == true ? top : 0
     }
 
     /// For a page whose field the keyboard comes and goes under. Moving the lesson beside the artwork would lose the field.
@@ -39,37 +46,46 @@ struct WalkthroughRoom {
     /// Marks the field a page scrolls to once the keyboard is up.
     static let field = "walkthrough.field"
 
-    /// The width beside a lesson that its artwork takes.
-    var artworkWidth: CGFloat { compact ? size.width * 0.36 : 0 }
+    var artworkWidth: CGFloat { regions?.second.minX ?? (compact ? size.width * 0.36 : 0) }
+
+    /// Keep the navigation in the lesson column, including on a right-to-left display.
+    func footerInsets(_ direction: LayoutDirection) -> EdgeInsets {
+        let width = artworkWidth
+        let trailing = regions != nil && direction == .rightToLeft
+        return EdgeInsets(top: 0, leading: trailing ? 0 : width, bottom: 0, trailing: trailing ? width : 0)
+    }
 }
 
 /// Holds a walkthrough's pages and the controls below them.
 struct WalkthroughSurface<Content: View>: View {
     var besideUnder: CGFloat = 470
+    var division: CGRect?
     @ViewBuilder let content: (WalkthroughRoom) -> Content
     @State private var occlusions: [CGRect] = []
 
     var body: some View {
-        GeometryReader { space in content(WalkthroughRoom(space, occlusions: occlusions, besideUnder: besideUnder)) }
-            .background {
-                // A view hears only of the regions that overlap it, so ask from the whole window.
-                Color.clear
-                    .onGeometryChange(for: [CGRect].self) { proxy in
-                        guard #available(iOS 27.1, *) else { return [] }
-                        return proxy.reservedRegions(kind: .occlusion).map(\.frame)
-                    } action: { occlusions = $0 }
-                    .ignoresSafeArea()
-            }
+        GeometryReader { space in
+            content(WalkthroughRoom(space, occlusions: occlusions, besideUnder: besideUnder, division: division))
+        }
+        .background {
+            // A view hears only of the regions that overlap it, so ask from the whole window.
+            Color.clear
+                .onGeometryChange(for: [CGRect].self) { proxy in
+                    guard #available(iOS 27.1, *) else { return [] }
+                    return proxy.reservedRegions(kind: .occlusion).map(\.frame)
+                } action: { occlusions = $0 }
+                .ignoresSafeArea()
+        }
     }
 }
 
 extension View {
     /// The place of the controls below a walkthrough's pages. They leave the height to the pages.
-    func walkthroughFooter(in room: WalkthroughRoom) -> some View {
+    func walkthroughFooter(in room: WalkthroughRoom, direction: LayoutDirection = .leftToRight) -> some View {
         padding(.horizontal, 22)
             .padding(.vertical, 4)
             .frame(maxWidth: 464)
-            .padding(.leading, room.artworkWidth)
+            .padding(room.footerInsets(direction))
     }
 }
 
@@ -235,19 +251,23 @@ struct WalkthroughPage<Artwork: View, Lesson: View>: View {
     var body: some View {
         let compact = room.compact, top = room.top
         let lift = compact ? 0 : room.lift
-        let width = compact ? size.width * 0.36 : size.width
+        let regions = room.regions
+        let width = regions?.first.width ?? (compact ? size.width * 0.36 : size.width)
+        let gap = regions.map { compact ? $0.second.minX - $0.first.maxX : $0.second.minY - $0.first.maxY } ?? 0
         // Measure at the final text width, even when the pager first proposes a
         // narrow size during presentation. A transient wrap must not size the sheet.
-        let column = compact ? size.width - width : size.width
+        let column = compact ? size.width - width - gap : size.width
         let lessonWidth = min(440, max(0, column - 44))
         let fitted = max(size.height + lift - lessonHeight, Self.leastArtHeight)
-        let height = compact ? size.height : min(artHeight, fitted)
+        let height = compact ? size.height : regions?.first.height ?? min(artHeight, fitted)
         // Artwork is drawn for 124 points or more, and shrinks as a whole below that.
         let drawn = max(height, min(artHeight, 124))
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        let layout = compact ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
+        let clearance: CGFloat = regions != nil ? 52 : compact ? 48 : 0
+        let viewportHeight = max(0, size.height + lift - clearance - (compact ? 0 : height + gap))
         layout {
             artwork(CGSize(width: width, height: drawn))
-                .scaleEffect(height / drawn)
+                .scaleEffect(height / max(1, drawn))
                 .frame(width: width, height: height)
                 .background {
                     theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top - lift)
@@ -258,6 +278,7 @@ struct WalkthroughPage<Artwork: View, Lesson: View>: View {
                         .allowsHitTesting(false)
                 }
                 .background { sideTaps }
+                .environment(\.layoutDirection, direction)
             ScrollViewReader { reader in
                 ScrollView {
                     lesson
@@ -274,7 +295,7 @@ struct WalkthroughPage<Artwork: View, Lesson: View>: View {
                             lessonHeight = height
                             measured?(height + (compact ? 48 : artHeight))
                         }
-                        .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height + lift - height, alignment: .top)
+                        .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .top)
                         .background { sideTaps }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -284,9 +305,11 @@ struct WalkthroughPage<Artwork: View, Lesson: View>: View {
                 .onChange(of: room.bottom) { _, _ in
                     if room.isTyping { withAnimation(motion) { reader.scrollTo(WalkthroughRoom.field, anchor: .bottom) } }
                 }
-                .padding(.top, compact ? 48 : 0)
+                .padding(.top, clearance)
             }
+            .environment(\.layoutDirection, direction)
         }
+        .environment(\.layoutDirection, regions == nil ? direction : .leftToRight)
         .padding(.top, -lift)
         .coordinateSpace(.named(space))
     }

@@ -10,7 +10,17 @@ struct TabOverview: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dynamicTypeSize) private var typeSize
-    let supportsSplit: Bool
+    @Environment(\.layoutDirection) private var direction
+    let workspace: BrowserLayout
+    private var supportsSplit: Bool { workspace.supportsSplit }
+
+    /// The status title, bar, search and stack share the controls' leaf in book posture.
+    private var controlMargins: EdgeInsets {
+        let left = workspace.chrome.minX, right = workspace.primary.maxX - workspace.chrome.maxX
+        return EdgeInsets(top: 0, leading: direction == .leftToRight ? left : right,
+                          bottom: 0, trailing: direction == .leftToRight ? right : left)
+    }
+    private var upper: CGRect? { workspace.railTop > 0 ? workspace.regions?.first : nil }
     /// The free run of the status band, where a page's title goes.
     let band: CGRect?
     /// The page doesn't include extra clearance reserved for the overview's own heading.
@@ -77,7 +87,7 @@ struct TabOverview: View {
                 if tools.search != nil && !(showsPrivate && browser.privacy.privateIsLocked) {
                     // The keyboard can leave less height than one preview. Reuse the list's
                     // readable rows, with the controls beside the field in a short, wide pane.
-                    let compact = proxy.size.height < 260 && proxy.size.width >= 540
+                    let compact = proxy.size.height < 260 && workspace.chrome.width >= 540
                     VStack(spacing: 0) {
                         HStack(spacing: 0) {
                             TabSearch(tools: $tools)
@@ -90,6 +100,7 @@ struct TabOverview: View {
                             bar(shape)
                         }
                     }
+                    .padding(controlMargins)
                     .transition(.opacity)
                 } else {
                     ScrollViewReader { pager in
@@ -112,7 +123,7 @@ struct TabOverview: View {
                         .onAppear { pager.settle(on: page) }
                         .onChange(of: proxy.size) { pager.settle(on: page) }
                     }
-                    .overlay(alignment: .bottom) { bar(shape) }
+                    .overlay(alignment: .bottom) { bar(shape).padding(controlMargins) }
                 }
             }
             .allowsHitTesting(cards.openingFrom == nil)
@@ -237,11 +248,14 @@ struct TabOverview: View {
                 }
                 .padding(.top, 16)
                 // Reserve a strip for switching groups without dragging the stack, even with Undo up.
-                .padding(.bottom, 130)
+                .padding(.bottom, upper == nil ? 130 : 16)
                 // Clip neighbouring stacks at the sides, but let a dismissed card cross the status area.
                 .padding(.top, -shape.screen.minY)
                 .clipped()
                 .padding(.top, shape.screen.minY)
+                .frame(height: upper?.height)
+                .padding(controlMargins)
+                .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 tiles(tabs, shape, heading: heading)
             }
@@ -268,12 +282,14 @@ struct TabOverview: View {
                     .transition(motion == nil ? .opacity : XenonTheme.rise)
                 }
             }
+            .padding(controlMargins)
             .animation(motion, value: tabs.isEmpty)
         }
         .overlay(alignment: .topLeading) {
             if let titleBand {
                 heading.frame(width: max(0, titleBand.width - 40), height: titleBand.height, alignment: .leading)
                     .offset(x: titleBand.minX + 20, y: titleBand.minY)
+                    .padding(controlMargins)
             }
         }
     }
@@ -286,7 +302,18 @@ struct TabOverview: View {
         let least = max(150, shape.screen.width / 3.6) * (large ? 1.5 : 1)
         let bottomRoom: CGFloat = 106
         let columns: [GridItem]
-        if tabs.count == 1 {
+        let side: CGFloat = 34
+        if let regions = workspace.regions, upper == nil {
+            let count = tabs.count > 2 && !large ? 2 : 1
+            let leaf = min(regions.first.width, regions.second.width)
+            let gap: CGFloat = 18
+            let width = max(1, (leaf - side) / CGFloat(count) - gap)
+            let gutter = workspace.primary.width - 2 * leaf + 2 * gap
+            columns = (1...(count * 2)).map { GridItem(.fixed(width), spacing: $0 == count ? gutter : gap) }
+        } else if upper != nil {
+            let count = min(max(1, tabs.count), BrowserLayout.cardColumns(3, accessibilityText: large))
+            columns = Array(repeating: GridItem(.flexible(), spacing: 18), count: count)
+        } else if tabs.count == 1 {
             // Fit the preview and its caption above the bar even on a short landscape cover.
             let height = max(80, shape.safeHeight - bottomRoom - 44)
             columns = [GridItem(.fixed(min(shape.screen.width * 0.54, height * shape.aspect)))]
@@ -299,20 +326,51 @@ struct TabOverview: View {
         } else {
             columns = [GridItem(.adaptive(minimum: least, maximum: least * 1.5), spacing: 18)]
         }
+        // Laptop rows start one leaf apart. Reserve the lower controls in both rows so every
+        // possible pair fits, including the last pair at the scroll limit.
+        let pitch = workspace.railTop
+        let inset: CGFloat = 16
+        let title = titleBand == nil ? heading : nil
+        let header = upper.flatMap { region in title.map { _ in min(96, region.height / 3) } }
+        let rowHeight = upper.map {
+            max(1, min($0.height, shape.safeHeight - pitch - bottomRoom) - 2 * inset - (header ?? 0))
+        }
+        let spacing = rowHeight.map { pitch - $0 } ?? 22
+        let bottom = rowHeight.map { max(0, shape.safeHeight - pitch - $0 - inset - (header ?? 0)) } ?? bottomRoom
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if titleBand == nil { heading }
-                    LazyVGrid(columns: columns, spacing: 22) {
-                        ForEach(tabs) { card($0, shape) }
+                    if let title {
+                        title.padding(controlMargins)
+                            .frame(height: header.map { max(0, $0 - inset) }, alignment: .top)
+                            .clipped()
+                    }
+                    LazyVGrid(columns: columns, spacing: spacing) {
+                        ForEach(tabs) { tab in
+                            card(tab, shape).frame(height: rowHeight, alignment: .top)
+                        }
                     }
                     .animation(motion, value: tabs.map(\.id))
                 }
-                .padding(.horizontal, 34)
-                .padding(.top, 16)
-                .padding(.bottom, bottomRoom)
+                .padding(.horizontal, side)
+                .padding(.top, inset)
+                .padding(.bottom, bottom)
             }
-            .onAppear { if let id = browser.tabManager.selectedTabID { reader.scrollTo(id, anchor: .center) } }
+            .scrollTargetBehavior(TileRows(pitch: pitch))
+            .onChange(of: workspace.regions?.first ?? workspace.primary, initial: true) {
+                if let id = browser.tabManager.selectedTabID, tabs.contains(where: { $0.id == id }) {
+                    reader.scrollTo(id, anchor: upper == nil ? .center : .top)
+                }
+            }
+        }
+    }
+
+    /// Unlike full-window paging, this leaves both rows visible and lets a flick skip several rows.
+    private struct TileRows: ScrollTargetBehavior {
+        let pitch: CGFloat
+        func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+            guard pitch > 0 else { return }
+            target.rect.origin.y = (target.rect.minY / pitch).rounded() * pitch
         }
     }
 

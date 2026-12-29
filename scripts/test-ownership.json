@@ -1183,6 +1183,8 @@
       "XenonTests/BrowserSessionTests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "XenonTests/TabOverviewHostedTests/testBookTilesLeaveTheFoldBetweenEqualColumns",
+      "XenonTests/TabOverviewHostedTests/testLaptopTilesLeaveTheFoldBetweenRows",
       "XenonTests/TabOverviewHostedTests/testClosingTheLastTabLeavesNoTabsUntilOneIsOpened",
       "XenonTests/TabOverviewHostedTests/testALongPressOnNewTabOffersToCloseThePagesTabs",
       "@cardClose",
@@ -1586,6 +1588,8 @@
   "duoOwners": {
     "UI/NewTabView": ["XenonUITests/StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks"],
     "BrowserLayout": "@coverLayout",
+    "UI/TabOverview": "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide",
+    "UI/WalkthroughPages": "XenonUITests/SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold",
     "UI/BrowserRootView": "@coverLayout",
     "UI/BrowserChrome": "@coverLayout",
     "UI/BrowserControls": "@browserLayout",

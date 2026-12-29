@@ -366,9 +366,12 @@ extension XCTestCase {
     @MainActor func mountOverview(of browser: BrowserStore, in fixture: BrowserFixture, flying: BrowserTab? = nil,
                                   appeared: @escaping () -> Void = {}) throws -> UIWindow {
         let page = try XCTUnwrap(browser.tabManager.selectedTab).set
-        let overview = TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom,
-                                   addressRoom: 0, covers: .constant(flying == nil), openSettings: { _ in }, close: {},
-                                   page: page, flying: flying)
+        // The host can resize after mounting. Use its own bounds even before scene activation.
+        let overview = GeometryReader { space in
+            TabOverview(workspace: BrowserLayout(size: space.size, division: nil, split: false),
+                        band: nil, pageInsets: EdgeInsets(), addressEdge: .bottom, addressRoom: 0,
+                        covers: .constant(flying == nil), openSettings: { _ in }, close: {}, page: page, flying: flying)
+        }
         return try hosting(UIHostingController(rootView: overview.onAppear(perform: appeared)
             .environment(browser).defaultAppStorage(fixture.defaults)))
     }

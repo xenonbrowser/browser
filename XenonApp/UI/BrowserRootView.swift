@@ -231,7 +231,7 @@ struct BrowserRootView: View {
 
     private var browserWindow: BrowserWindow {
         BrowserWindow(size: viewportSize, folds: deviceFolds,
-                      usesBottomSheet: horizontal == .compact && vertical == .regular, display: display)
+                      usesBottomSheet: horizontal == .compact && vertical == .regular, display: display, division: windowDivision)
     }
 
     private var style: BrowserStyle { layouts.style(on: display) }
@@ -449,8 +449,11 @@ struct BrowserRootView: View {
             // background for it in that case, converting back to safe content coordinates.
             let division = Self.division(in: proxy) ?? (keyboard > 0 && metrics.window == metrics.workspace
                 ? windowDivision?.offsetBy(dx: -proxy.safeAreaInsets.leading, dy: -proxy.safeAreaInsets.top) : nil)
-            let layout = BrowserLayout(size: proxy.size, division: division, split: splitTab != nil,
-                                       onRight: buttonsOnRight, window: metrics.workspace, keyboardHeight: keyboard)
+            let makeLayout = { (split: Bool) in
+                BrowserLayout(size: proxy.size, division: division, split: split, onRight: buttonsOnRight,
+                              window: metrics.workspace, keyboardHeight: keyboard)
+            }
+            let layout = makeLayout(splitTab != nil)
             let front = browser.tabManager.activeTab
             let primary = layout.companion == nil ? front : browser.tabManager.selectedTab
             let companionOnly = splitTab != nil && primary === splitTab
@@ -486,8 +489,9 @@ struct BrowserRootView: View {
                 // With no tab in front, the overview is what there is to show.
                 if showsTabOverview || browser.tabManager.selectedTab == nil {
                     let tab = front
-                    let window = CGRect(origin: .zero, size: proxy.size)
-                    let address = address(over: window, in: proxy)
+                    // The overview spans both tabs even when the browser underneath is split.
+                    let overview = splitTab == nil ? layout : makeLayout(false)
+                    let address = address(over: overview.chrome, in: proxy)
                     let overviewPadding = overviewHeaderPadding(in: proxy)
                     // A page shrinks into its card when it filled the screen and there is a picture of it; a page
                     // that failed to load shows its error, not that picture.
@@ -495,8 +499,8 @@ struct BrowserRootView: View {
                         splitTab == nil && !browser.privacy.isLocked(tab) && tab.lastError == nil
                             && (tab.url == nil || tab.snapshots.cachedPreview != nil)
                     } == true
-                    TabOverview(supportsSplit: layout.supportsSplit,
-                                band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
+                    TabOverview(workspace: overview,
+                                band: addressLane(above: overview.chrome, in: proxy, headerPadding: overviewPadding),
                                 pageInsets: proxy.safeAreaInsets,
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 covers: $overviewCovers, openSettings: {
@@ -900,6 +904,8 @@ struct BrowserWindow: Equatable {
     static let foldsKey = "xenon.device.folds"
     var size: CGSize
     var folds: Bool
+    /// The active hinge in full-window coordinates, also available to covers replayed from Settings.
+    var division: CGRect?
     // The presenter’s size classes distinguish a bottom sheet from a compact form on iPad.
     var usesBottomSheet: Bool
     /// The display the window is on, however narrow the window is.
@@ -916,9 +922,10 @@ struct BrowserWindow: Equatable {
         folds && layout != self.layout ? layout : display
     }
 
-    init(size: CGSize, folds: Bool, usesBottomSheet: Bool = false, display: ToolbarLayout? = nil) {
+    init(size: CGSize, folds: Bool, usesBottomSheet: Bool = false, display: ToolbarLayout? = nil, division: CGRect? = nil) {
         self.size = size
         self.folds = folds
+        self.division = division
         self.usesBottomSheet = usesBottomSheet
         self.display = display ?? ToolbarLayout(window: size)
     }
