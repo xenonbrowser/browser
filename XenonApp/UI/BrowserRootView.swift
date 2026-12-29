@@ -50,6 +50,7 @@ struct BrowserRootView: View {
     }
 
     @State private var viewportSize = CGSize.zero
+    @State private var keyboardElsewhere = false
     @State private var windowDivision: CGRect?
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     /// The window's own size sorts its settings, and the display it is on its Browser Layout.
@@ -575,6 +576,13 @@ struct BrowserRootView: View {
                 if ready { hasWindow = true }
             }
         }
+        // In Split View SwiftUI can keep reserving the keyboard's entire
+        // height until the next tap in this window, even after focus left.
+        .ignoresSafeArea(keyboardElsewhere ? .keyboard : [], edges: .bottom)
+        .environment(\.keyboardElsewhere, $keyboardElsewhere)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            if note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false { keyboardElsewhere = false }
+        }
         .environment(\.showSheet) { destination, tab in
             sheet = .init(destination: destination, tab: tab)
         }
@@ -990,6 +998,7 @@ enum BrowserSheet: String, Identifiable {
 extension EnvironmentValues {
     /// Only uncovered, live panes get the binding. A pending task can still read it after Tabs opens.
     @Entry var tabOverviewPresented: Binding<Bool>?
+    @Entry var keyboardElsewhere: Binding<Bool> = .constant(false)
     /// Whether Tabs, Settings, a sheet, a download or the walkthrough is over the live panes.
     @Entry var pagesCovered = false
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.

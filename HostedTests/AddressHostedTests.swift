@@ -55,6 +55,55 @@ final class AddressHostedTests: HostedView {
         try await awaitCondition("Typing replaced the suffix") { field.text == "wikipx" }
     }
 
+    private func handOffKeyboard(_ field: UITextView, in window: UIWindow) async throws {
+        try await settledElement("Cancel", in: window)
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: window.screen,
+                                        userInfo: [UIResponder.keyboardIsLocalUserInfoKey: false,
+                                                   UIResponder.keyboardFrameEndUserInfoKey: CGRect.zero])
+        XCTAssertTrue(field.resignFirstResponder())
+        try await commitDisplay(of: window)
+    }
+
+    func testSwitchingAppsDismissesAnUntouchedAddress() async throws {
+        let clock = CoverClock(expected: nil)
+        let host = try await HostedBrowser(in: self, clock: clock)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        try await handOffKeyboard(field, in: window)
+        clock.advance()
+        try await settledElement("Address", in: window) { $0 is UITextView }
+        XCTAssertFalse(tab.editingAddress, "The empty address stayed in edit mode after another app took the keyboard")
+        try await awaitNoElement("Cancel", in: window)
+        try await awaitElement("Xenon menu", in: window)
+    }
+
+    func testDividerResizeHoldsTheAddressAboveTheReturningKeyboard() async throws {
+        let clock = CoverClock(expected: nil)
+        let host = try await HostedBrowser(in: self, clock: clock)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let root = try XCTUnwrap(window.rootViewController)
+        root.additionalSafeAreaInsets.bottom = 190
+        let field = try await edit(tab, in: window)
+        field.insertText("alpine trains")
+        try await awaitElement("alpine trains, Search", in: window)
+        let before = try await settledElement("Cancel", in: window).accessibilityFrame
+        let checked = clock.expectFinish("Checked the handoff during the drag")
+        try await handOffKeyboard(field, in: window)
+        await fulfillment(of: [clock.started], timeout: 15)
+        window.frame.size.width += 300
+        root.additionalSafeAreaInsets.bottom = 0
+        try await settledElement("Cancel", in: window) { $0.accessibilityFrame.midX > before.midX + 100 }
+        clock.advance()
+        await fulfillment(of: [checked], timeout: 15)
+        let during = try await settledElement("Cancel", in: window).accessibilityFrame
+        XCTAssertEqual(during.midY, before.midY, accuracy: 1)
+        XCTAssertTrue(field.becomeFirstResponder())
+        field.insertText(" by rail")
+        try await awaitElement("alpine trains by rail, Search", in: window)
+    }
+
     func testPageRedirectPreservesTheAddressEditAndSelectedCompletion() async throws {
         let host = try await HostedBrowser(in: self)
         let page = try LocalPageFixture { path in

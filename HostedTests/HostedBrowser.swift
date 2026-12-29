@@ -28,6 +28,7 @@ final class HostedBrowser {
     private static let purchases = Result { try SKTestSession(configurationFileNamed: "Support") }
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
+         clock: any Clock<Duration> = ContinuousClock(),
          prepare: (BrowserFixture) throws -> Void = { _ in },
          authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }) async throws {
         // XCTest can start the first test before UIKit activates the host window.
@@ -59,7 +60,7 @@ final class HostedBrowser {
         let updates = UpdateNotices(defaults: defaults, reports: feedback.reports, preview: feedbackPreview != nil)
         let browser = fixture.launch(updates: updates, downloads: DownloadStore(directory: folder, journal: defaults),
                                      support: SupportStore(defaults: defaults, application: { icons }),
-                                     authenticateOwner: authenticateOwner)
+                                     clock: clock, authenticateOwner: authenticateOwner)
         profiles = BrowserProfiles(original: browser.profile, support: fixture.directory,
                                    credentials: { _ in KagiSession(read: { nil }, write: { _ in }) })
         test.addTeardownBlock { @MainActor [profiles] in
