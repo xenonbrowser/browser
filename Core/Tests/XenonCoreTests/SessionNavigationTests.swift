@@ -1712,7 +1712,17 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
+        // On a narrow window only the active pane is visible. The system link must
+        // reveal the empty regular tab it reuses, even after using the private pane.
+        let tabs = browser.tabManager
+        let start = try XCTUnwrap(tabs.selectedTab)
+        let other = tabs.newTab(isPrivate: true, select: false)
+        tabs.openInSplitView(other)
+        tabs.activatePane(other)
+        XCTAssertIdentical(tabs.activeTab, other)
         browser.open(incoming.appending(queryItems: [URLQueryItem(name: "utm_source", value: "app")]))
+        XCTAssertIdentical(tabs.activeTab, start, "The incoming page opened behind the visible pane")
+        XCTAssertIdentical(tabs.splitTab, other)
         XCTAssertEqual(browser.tabManager.selectedTab?.url, incoming)
         XCTAssertTrue(browser.profile.preferences.privacy.upgradeConnections)
         let marker = UUID().uuidString
