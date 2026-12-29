@@ -853,7 +853,8 @@ extension BrowserSessionTests {
         }) { browser, window in
             browser.tabManager.newTab().wantsAddressFocus = false
             try await activate("Close Tab", in: window)
-            let notice = try await control("Undo close tab", in: window)
+            // The notice is accessible while it is still sliding out from behind the address.
+            let notice = try await settledElement("Undo close tab", in: window)
             let rail = try await control("Dark Page", in: window)
             let address = try await control("Address", in: window)
             let frame = notice.accessibilityFrame

@@ -1035,6 +1035,7 @@
       "XenonTests/StartPageHostedTests/testEditingAWebsiteKeepsTheStartPageGutter",
       "XenonTests/StartPageHostedTests/testEditingBelowWindowButtonsKeepsTheStartPageHeaderClear",
       "XenonTests/StartPageHostedTests/testMovedAddressLeavesTheStartPageContentClearOfTheOldRail",
+      "XenonTests/StartPageHostedTests/testReduceMotionKeepsTheMarkStillWhenTapped",
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
@@ -1131,6 +1132,7 @@
       "XenonTests/BrowserSessionTests/testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights"
     ],
     "UI/PracticeBrowser": [
+      "XenonTests/WalkthroughHostedTests/testReduceMotionLeavesThePracticeMenuUncovered",
       "@walkthroughPractice",
       "XenonTests/WalkthroughHostedTests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
       "@toolbarPractice"

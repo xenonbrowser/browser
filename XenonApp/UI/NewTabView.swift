@@ -27,9 +27,10 @@ struct StartPageMark: View {
     var body: some View {
         Button {
             if theme.collection == .christmas { snow?.nudge() }
+            browser.haptics.play(.tap)
+            guard !reduceMotion else { return }
             startAngle = angle.remainder(dividingBy: 360)
             progress = 0
-            browser.haptics.play(.tap)
         } label: {
             TimelineView(.animation(paused: progress >= 1)) { frame in
                 let glow = sin(.pi * progress)
@@ -56,6 +57,7 @@ struct StartPageMark: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onChange(of: reduceMotion) { if reduceMotion { progress = 1 } }
         .accessibilityLabel("Make Xenon sparkle")
         .help("Make Xenon sparkle")
     }

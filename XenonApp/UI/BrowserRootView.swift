@@ -15,9 +15,12 @@ struct BrowserRootView: View {
     /// How often the tab overview has been asked for. One asked for while the last still fades out starts
     /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
     @State private var overviewShowings = 0
-    private struct WindowMetrics: Equatable { var window, workspace: CGSize, bottom: CGFloat }
-    /// The window's measurements once they have had a moment to settle. Until then nothing animates: when the app
-    /// opens, or a Duo does, the controls are in their places, not on their way there.
+    private struct WindowMetrics: Equatable {
+        var window, workspace: CGSize
+        var bottom: CGFloat
+        var occlusions: [CGRect]
+    }
+    /// Suppress only layout passes that move the window edges or status cluster.
     @State private var settledMetrics: WindowMetrics?
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
@@ -438,7 +441,8 @@ struct BrowserRootView: View {
             // A window takes its new bottom inset and sizes one after the other, in any order. A keyboard's inset is
             // left out: the controls move with it.
             let metrics = WindowMetrics(window: viewportSize, workspace: windowSize(in: proxy),
-                                        bottom: windowScene?.browserWindow?.safeAreaInsets.bottom ?? proxy.safeAreaInsets.bottom)
+                                        bottom: windowScene?.browserWindow?.safeAreaInsets.bottom ?? proxy.safeAreaInsets.bottom,
+                                        occlusions: occlusions)
             let splitTab = browser.tabManager.splitTab
             let keyboard = max(0, proxy.safeAreaInsets.bottom - metrics.bottom)
             // The usable area may no longer intersect the division. Ask the full-window
@@ -559,11 +563,8 @@ struct BrowserRootView: View {
                    !tabs.contains(where: { $0.id == tab.id }) { self.sheet = nil }
             }
             .transaction { if settledMetrics != metrics { $0.disablesAnimations = true } }
-            .task(id: metrics) {
-                // ponytail: the system moves the status cluster and the window's edges over the first frames and
-                // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
-                guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-                settledMetrics = metrics
+            .onChange(of: metrics, initial: true) { _, updated in
+                if updated.window != .zero { settledMetrics = updated }
             }
         }
         .background {
@@ -774,19 +775,23 @@ private struct BrowserPage: View {
     }
 
     var body: some View {
+        let locked = browser.privacy.isLocked(tab)
         Group {
-            if browser.privacy.isLocked(tab) {
-                PrivateLock(showTabs: showTabs, margins: margins).frame(width: size.width, height: size.height)
+            if locked {
+                PrivateLock(showTabs: showTabs, margins: margins)
+                    .frame(width: size.width, height: size.height)
+                    .transition(.identity)
             } else {
                 pageContent
                     .id(tab.id)
                     // The incoming page moves. Never hold the previous web view open for a transition.
                     .transition(.asymmetric(insertion: XenonTheme.rise, removal: .identity))
+                    .animation(motion, value: browser.tabManager.tabOpenEvents)
+                    .animation(motion, value: browser.tabManager.tabCloseEvents)
+                    .animation(motion, value: typingInset > addressInset)
             }
         }
-        .animation(motion, value: browser.tabManager.tabOpenEvents)
-        .animation(motion, value: browser.tabManager.tabCloseEvents)
-        .animation(motion, value: typingInset > addressInset)
+        .animation(nil, value: locked)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

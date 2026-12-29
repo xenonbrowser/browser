@@ -377,7 +377,7 @@ private struct NoticePill<Content: View>: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.noticeEdge) private var edge
     @Environment(BrowserStore.self) private var browser
-    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
+    @GestureState private var drag: CGSize?
     let symbol: String?
     var trigger: UUID?
     var badgeAction: (title: String, perform: () -> Void)?
@@ -413,7 +413,8 @@ private struct NoticePill<Content: View>: View {
         .shadow(color: theme.secondary.opacity(compact ? 0.08 : 0.18), radius: compact ? 3 : 9, y: compact ? 1 : 4)
         .contentShape(Capsule())
         .geometryGroup()
-        .offset(motion == nil ? .zero : drag)
+        .offset(drag ?? .zero)
+        .animateDragReset(drag, with: motion)
         .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .updating($drag) { value, shift, _ in
                 let delta = value.translation
@@ -435,7 +436,7 @@ private struct NoticePill<Content: View>: View {
 
     private var removal: AnyTransition {
         if vanishes { return .identity }
-        guard drag != .zero else { return .notice(from: edge) }
+        guard let drag, drag != .zero else { return .notice(from: edge) }
         let exit: Edge = drag.height > 0 ? .bottom : drag.width < 0 ? .leading : .trailing
         return .move(edge: exit).combined(with: .opacity).combined(with: .untouchable)
     }

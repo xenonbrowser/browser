@@ -280,7 +280,7 @@ struct BrowserChrome: View {
     private var toolbarButtons = ToolbarButtonPreferences()
     @AppStorage(PageMenuItem.key) private var hiddenMenuItems = ""
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
-    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
+    @GestureState private var drag: CGSize?
     @State private var isEditing = false
     @State private var editorHeight = BrowserLayout.addressHeight
     @State private var handoffInset: CGFloat?
@@ -431,10 +431,11 @@ struct BrowserChrome: View {
             } else if hidden {
                 let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls, size: recall.size)
                 let inward: CGFloat = controls.onRight ? -1 : 1
+                let shift = drag ?? .zero
                 BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, isPrivate: tab.isPrivate,
                                             action: browser.haptics.action { showToolbars() })
                 // The nub follows the finger, though not off its own edge.
-                .offset(x: inward * max(inward * drag.width, 0), y: controls.bar ? 0 : drag.height)
+                .offset(x: inward * max(inward * shift.width, 0), y: controls.bar ? 0 : shift.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                     .updating($drag) { value, state, _ in state = value.translation }
                     .onEnded { value in
@@ -536,7 +537,7 @@ struct BrowserChrome: View {
             if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
                 ToolbarEditor(order: toolbarButtons.binding, pane: size, placement: controls,
                               layout: buttons, editing: customizing,
-                              drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
+                              drag: drag ?? .zero, settings: { confirmCustomization(); openSettings(.toolbars) },
                               done: confirmCustomization) {
                     buttonPill(buttons, resting: pill, onRight: controls.onRight)
                         .labelStyle(.iconOnly)
@@ -565,6 +566,7 @@ struct BrowserChrome: View {
             if unavailable { finishCustomizing() }
         }
         .onDisappear(perform: finishCustomizing)
+        .animateDragReset(drag, with: motion)
         .animation(motion, value: hidden)
         .animation(motion, value: recall.style)
         .animation(motion, value: isEditing)

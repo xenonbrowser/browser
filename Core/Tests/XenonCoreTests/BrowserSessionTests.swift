@@ -1048,16 +1048,17 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Resizes windows an iPhone's screen cannot hold")
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let bottom = AddressPosition.choices[0], top = AddressPosition.choices[1]
+        let top = "Top", bottom = "Bottom"
         fixture.defaults.set("YES", forKey: "xenon.walkthrough.seen")
         fixture.defaults.set(top, forKey: AddressPosition.foldedKey)
-        fixture.defaults.set(bottom, forKey: AddressPosition.openKey)
+        fixture.defaults.set(top, forKey: AddressPosition.openKey)
         let browser = await fixture.browser()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         window.rootViewController = UIHostingController(rootView:
-            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults)
+                .environment(\._accessibilityReduceMotion, false))
         let restoreKey = makingKey(window)
         defer { restoreKey() }
         /// Every height the address is drawn at on its way to rest.
@@ -1072,16 +1073,16 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             }
             return seen
         }
-        // Once the window has settled, choosing the other edge slides the address there. Stop at the bottom, which
-        // moves with the window's inset before the window has its new size.
-        var choice = bottom
-        let deadline = ContinuousClock.now + .seconds(10)
-        while try await heights(after: {
-            choice = choice == top ? bottom : top
-            fixture.defaults.set(choice, forKey: AddressPosition.openKey)
-        }).count < 5 || choice == top {
-            guard ContinuousClock.now < deadline else { return XCTFail("The address never slid to its other edge") }
+        // Make the first choice as soon as the address is drawn. A retry would hide startup suppression.
+        try await rendered("Address at the top") {
+            guard let y = self.addressY(in: window) else { return false }
+            return y > 0 && y < window.bounds.midY
         }
+        let start = try XCTUnwrap(addressY(in: window)).rounded()
+        let moved = try await heights { fixture.defaults.set(bottom, forKey: AddressPosition.openKey) }
+        let end = try XCTUnwrap(moved.last)
+        XCTAssertGreaterThan(end, window.bounds.midY)
+        XCTAssertTrue(moved.contains { $0 > start && $0 < end }, "First choice jumped from \(start) to \(moved)")
         // It may be placed again as the window's edges are read, but never drawn on the way.
         let resized = try await heights { window.frame.size = CGSize(width: 466, height: 678) }
         XCTAssertLessThanOrEqual(resized.count, 3, "The address slid through \(resized)")

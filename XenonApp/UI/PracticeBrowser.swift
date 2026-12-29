@@ -354,7 +354,7 @@ struct PracticeBrowser: View {
     }
 
     @ViewBuilder private func hint(x: CGFloat = 0, y: CGFloat = 0) -> some View {
-        if active && !touched {
+        if active && !touched && motion != nil {
             Circle().fill(theme.tint.opacity(0.65))
                 .overlay { Circle().stroke(.white, lineWidth: 2) }
                 .frame(width: 22, height: 22)
@@ -364,7 +364,7 @@ struct PracticeBrowser: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .onAppear {
-                    if motion != nil && !demonstrated {
+                    if !demonstrated {
                         withAnimation(.easeInOut(duration: 1.1).delay(0.5)) { demonstrated = true }
                     }
                 }
