@@ -3,6 +3,14 @@ import Foundation
 import WebKit
 import XenonCore
 
+extension WKNavigationAction {
+    /// WebKit can omit the source frame for loads initiated by the browser.
+    var isMainFrameLink: Bool {
+        navigationType == .linkActivated && !shouldPerformDownload &&
+            (sourceFrame as WKFrameInfo?)?.isMainFrame == true && targetFrame?.isMainFrame != false
+    }
+}
+
 /// The windows a tab's page opens, and the offer to open one that was blocked.
 @MainActor
 final class TabPopUpController: TabController {
@@ -132,11 +140,14 @@ final class TabPopUpController: TabController {
 
     func openWindow(_ configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                     from webView: WKWebView) -> WKWebView? {
-        guard let tab, navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+        guard let tab, navigationAction.targetFrame == nil, let url = navigationAction.request.url,
+              !BrowserTab.blocksNavigation(to: url) else { return nil }
         let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
         // The child's navigation delegate unwraps a Safari link and cleans the web address.
         guard BrowserTab.canDisplay(url) || (mainFrame && LinkRules.webAddress(leavingForSafari: url) != nil) else {
             // A new window has no page on which to ask. Keep the decision with its opener.
+            guard mainFrame else { return nil }
+            let tapped = navigationAction.isMainFrameLink
             let departure = tab.departures
             Task { [weak tab, weak webView] in
                 guard let tab, let webView else { return }
@@ -145,14 +156,14 @@ final class TabPopUpController: TabController {
                         tab.isDisplayedInWindow() && !tab.isPrivateLocked()
                 }
                 guard current() else { return }
-                let result = await tab.route(url)
+                let result = await tab.route(url, allowOpening: tapped)
                 if current() { tab.linkPrompt = result.prompt }
             }
             return nil
         }
         var prompt: LinkPrompt?
         let destination = tab.linkDestination(for: navigationAction, url: url)
-        if url.isHTTPOrHTTPS, BrowserTab.changesHost(url, from: webView.url),
+        if navigationAction.isMainFrameLink, url.isHTTPOrHTTPS, BrowserTab.changesHost(url, from: webView.url),
            case .ask(let question) = tab.linkVerdict(destination) { prompt = question }
         // WebKit carries an opener's sandbox into the auxiliary window across navigations.
         // A subframe can add restrictions we cannot establish from the main response.

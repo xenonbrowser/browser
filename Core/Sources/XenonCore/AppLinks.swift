@@ -1,5 +1,15 @@
 import Foundation
 
+extension URLComponents {
+    /// A rewrite may copy the whole authority. Remove credentials before expanding its template.
+    init?(appLink url: URL) {
+        self.init(url: url, resolvingAgainstBaseURL: false)
+        guard host?.isEmpty == false else { return nil }
+        user = nil
+        password = nil
+    }
+}
+
 /// An app that Open Links in Apps can hand a link to.
 public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
     public var name: String
@@ -34,13 +44,16 @@ public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
 
     /// What to open so that `url` shows in this app.
     public func address(for url: URL) -> URL {
-        guard let rewrite, let scheme = url.scheme else { return url }
-        let address = url.absoluteString
-        guard let prefix = address.range(of: "\(scheme)://", options: [.anchored, .caseInsensitive]) else { return url }
+        guard let clean = URLComponents(appLink: url)?.url else { return url }
+        guard let rewrite, let scheme = clean.scheme else { return clean }
+        let address = clean.absoluteString
+        guard let prefix = address.range(of: "\(scheme)://", options: [.anchored, .caseInsensitive]) else { return clean }
         let rest = String(address[prefix.upperBound...])
         let path = String(rest.drop { !"/?#".contains($0) })
-        return URL(string: rewrite.replacingOccurrences(of: "{rest}", with: rest)
-            .replacingOccurrences(of: "{path}", with: path)) ?? url
+        let rewritten = rewrite.replacingOccurrences(of: "{rest}", with: rest)
+            .replacingOccurrences(of: "{path}", with: path)
+        guard let result = URL(string: rewritten), result.scheme != nil else { return clean }
+        return URLComponents(appLink: result)?.url ?? clean
     }
 
     /// The page to hand this app for `url`, which is `url` itself unless the app cannot read it. Nil when no page
@@ -236,7 +249,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
     /// Xenon is the browser it asks for, so the page loads here.
     public static func webAddress(leavingForSafari url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), ["x-safari-http", "x-safari-https"].contains(scheme),
-              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+              var parts = URLComponents(appLink: url) else { return nil }
         parts.scheme = String(scheme.dropFirst("x-safari-".count))
         return parts.url
     }

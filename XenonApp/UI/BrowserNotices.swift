@@ -13,6 +13,7 @@ struct BrowserNotices: View {
     @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    let openSettings: (SettingsPage?) -> Void
     @State private var slowTransfer: DownloadStore.Transfer.ID?
 
     var body: some View {
@@ -53,6 +54,7 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.loadCutShort)
         .animation(noticeMotion, value: tab.deferredSettingsNotice)
+        .animation(noticeMotion, value: tab.refusedAddress?.id)
         .animation(noticeMotion, value: tab.reader.readerUnavailable)
         .animation(noticeMotion, value: tab.popUps.blockedPopUps.count)
         .animation(noticeMotion, value: tab.popUps.blockedPopUps.noticeID)
@@ -91,7 +93,24 @@ struct BrowserNotices: View {
     }
 
     @ViewBuilder private var pageNotice: some View {
-        if let id = tab.popUps.blockedPopUps.noticeID {
+        if let (id, settingAllows) = tab.refusedAddress {
+            let dismiss: @MainActor () -> Void = { if tab.refusedAddress?.id == id { tab.refusedAddress = nil } }
+            let message = "Address not opened. "
+                + (settingAllows ? "Allow sign-in details in Settings." : "It includes sign-in details.")
+            let action = settingAllows ? "Search Settings" : nil
+            NoticePill(symbol: "person.badge.key", trigger: id, dismiss: dismiss) {
+                // Three lines on a phone, which outgrow the pill's minimum height.
+                Text(message).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10)
+                if let action {
+                    BrowserControl(title: action, symbol: "gearshape") {
+                        dismiss()
+                        openSettings(.search)
+                    }
+                }
+                BrowserControl(dismissing: "Dismiss address notice", action: dismiss)
+            }
+            .noticeLifetime(.addressRefused, id: id, says: message, action: action, dismiss: dismiss)
+        } else if let id = tab.popUps.blockedPopUps.noticeID {
             let count = tab.popUps.blockedPopUps.count
             let dismiss: @MainActor () -> Void = { tab.popUps.dismissPopUp(id) }
             let message = count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked"

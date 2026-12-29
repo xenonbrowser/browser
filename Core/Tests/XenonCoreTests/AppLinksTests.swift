@@ -121,6 +121,8 @@ struct AppLinksTests {
     @Test(arguments: [
         ("x-safari-https://redirect.x.com/a?ct=rw-null", "https://redirect.x.com/a?ct=rw-null"),
         ("X-Safari-HTTP://example.com/", "http://example.com/"),
+        ("x-safari-https://user:pass@example.com/a%2Fb?to=a@b#c", "https://example.com/a%2Fb?to=a@b#c"),
+        ("x-safari-https:///path", nil),
         ("https://example.com/", nil),
         ("itms-apps://apps.apple.com/app/id1", nil),
         ("x-safari-ftp://example.com/", nil),
@@ -146,6 +148,11 @@ struct AppLinksTests {
         let music = LinkApp(name: "Apple Music", rewrite: "music://{rest}")
         let album = try #require(URL(string: "HtTpS://music.apple.com/us/album/1?i=2"))
         #expect(music.address(for: album).absoluteString == "music://music.apple.com/us/album/1?i=2")
+        let signedIn = try #require(URL(string: "https://user:pass@music.apple.com/a%2Fb?to=a@b#c"))
+        #expect(music.address(for: signedIn).absoluteString == "music://music.apple.com/a%2Fb?to=a@b#c")
+        #expect(reddit.address(for: signedIn).absoluteString == "https://music.apple.com/a%2Fb?to=a@b#c")
+        let hostless = try #require(URL(string: "https:///album"))
+        #expect(music.address(for: hostless) == hostless)
         let opaque = try #require(URL(string: "music:album/1"))
         #expect(music.address(for: opaque) == opaque)
     }
@@ -663,7 +670,9 @@ final class LinkConsentTests: XCTestCase {
             let child = try XCTUnwrap(browser.tabManager.selectedTab)
             XCTAssertFalse(child === tab)
             if address.hasPrefix("URL.") {
-                try await rendered("Blob document") { child.loadedWebView?.title == "Blob" }
+                try await rendered("Blob document") { child.committed && child.loadedWebView?.title == "Blob" }
+                XCTAssertEqual(child.displayHost, view.url?.host)
+                XCTAssertEqual(child.connection, .none)
             }
             XCTAssertNil(child.linkPrompt)
             XCTAssertNil(tab.linkPrompt)
@@ -798,16 +807,18 @@ final class LinkConsentTests: XCTestCase {
             let (tab, view, page) = try await openedPage(browser)
             view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
             let start = try page.url()
-            // The frame's link reaches the tab's own decision, which keeps the page.
-            let asked = expectation(description: "The frame's link was decided")
-            defer { tab.standIn.linkVerdict = nil }
-            tab.standIn.linkVerdict = { [weak tab, window = tab.standIn.window] url in
-                if url.scheme == "x-safari-http" { asked.fulfill() }
-                return tab.flatMap { window?.linkVerdict(for: url, in: $0) } ?? .stay
-            }
+            // A refused frame must stop at navigation policy, before an app decision.
+            let capture = BrowserPrivacyTests.NavigationCapture()
+            capture.policyTab = tab
+            capture.matchingScheme = "x-safari-http"
+            view.navigationDelegate = capture
+            view.uiDelegate = capture
+            defer { view.navigationDelegate = tab; view.uiDelegate = tab }
             let link = "x-safari-" + (try page.url("/next").absoluteString)
             _ = try await view.callAsyncJavaScript(script, arguments: ["link": link], contentWorld: .page)
-            await fulfillment(of: [asked], timeout: 15)
+            await fulfillment(of: [capture.captured], timeout: 15)
+            XCTAssertEqual(capture.policy, .cancel, script)
+            XCTAssertNil(tab.linkPrompt, script)
             XCTAssertEqual(tab.url, start, script)
             XCTAssertEqual(view.url, start, script)
             XCTAssertEqual(browser.tabManager.tabs.count, 1, script)

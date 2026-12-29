@@ -57,7 +57,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 
 /// A notification's delivery choice is independent of the operation it describes.
 public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
-    case undoClose, popUps, loadCutShort, reader, appLinkFailure, unexpectedClose
+    case undoClose, popUps, addressRefused, loadCutShort, reader, appLinkFailure, unexpectedClose
     case bookmarkSaved, bookmarkRemoved, favoriteAdded, favoriteRemoved, readingAdded, readingRemoved, changesSaved, visitRemoved
     case translating, translated, translationFailed
     case downloading, downloadComplete, downloadFailed, systemDownload
@@ -74,6 +74,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .undoClose: "Undo Close"
         case .popUps: SettingsPage.Control.popUpBanner
+        case .addressRefused: "Address Not Opened"
         case .loadCutShort: "Page Didn’t Finish Loading"
         case .reader: "Reader Unavailable"
         case .appLinkFailure: "App Link Failed"
@@ -212,6 +213,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let fillInAddresses = "Fill In Addresses"
         public static let showStartPageWhenTapped = "Show Start Page When Tapped"
         public static let standardKeyboard = "Standard Keyboard"
+        public static let addressSignIn = "Allow Sign-In Details in Addresses"
         public static let blockAdsAndTrackers = "Block Ads and Trackers"
         public static let cleanTrackingLinks = "Clean Tracking Links"
         public static let globalPrivacyControl = "Global Privacy Control"
@@ -282,6 +284,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .search: [(Control.searchEngine, SearchEngine.builtIn.map(\.displayName) + ["custom", "add"]), (Control.searchSuggestions, []),
                        (Control.pastSearches, ["address"]), (Control.openTabs, ["address"]),
                        (Control.fillInAddresses, ["autocomplete"]), (Control.showStartPageWhenTapped, []),
+                       (Control.addressSignIn, ["credentials", "password", "user name", "HTTP authentication"]),
                        (Control.standardKeyboard, [])]
         case .privacy: [(Control.blockAdsAndTrackers, ["content blockers", "shields"]),
                         (Control.cleanTrackingLinks, ["utm", "tracking parameters"]),

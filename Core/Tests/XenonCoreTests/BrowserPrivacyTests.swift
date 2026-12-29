@@ -77,7 +77,8 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     // WebKit creates the navigation action. Stop the request before it reaches the network.
-    private final class NavigationCapture: NSObject, WKNavigationDelegate {
+    final class NavigationCapture: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var matchingScheme: String?
         var action: WKNavigationAction?
         weak var policyTab: BrowserTab?
         var policy: WKNavigationActionPolicy?
@@ -85,7 +86,19 @@ final class BrowserPrivacyTests: XCTestCase {
         var captureResponse = false
         let captured = XCTestExpectation(description: "WebKit requested a navigation decision")
 
+        // Script windows go straight to the UI delegate, without a navigation decision in the opener.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            let child = policyTab?.webView(webView, createWebViewWith: configuration, for: action, windowFeatures: windowFeatures)
+            policy = child == nil ? .cancel : .allow
+            captured.fulfill()
+            return child
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if let matchingScheme, navigationAction.request.url?.scheme != matchingScheme { return .allow }
+            // The tab restarts some links as its own load, which asks again. Keep the first decision.
+            guard captureResponse || action == nil else { return .cancel }
             action = navigationAction
             if captureResponse { return .allow }
             // Consult the tab before cancelling changes WebKit's selected history entry.
@@ -100,6 +113,45 @@ final class BrowserPrivacyTests: XCTestCase {
             response = navigationResponse
             captured.fulfill()
             return .cancel
+        }
+    }
+
+    func testOnlyMainFrameLinksCanHandOffToApps() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var handed: [URL] = []
+        let browser = await fixture.browser(handLink: { url, _ in handed.append(url); return true })
+        browser.profile.linkRules.otherSchemes = .allow
+        browser.profile.linkRules.otherSites = .allow
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try LocalPageFixture { _ in ("text/html", Data("<iframe srcdoc='<a href=about:blank target=_top>Link</a>'></iframe>".utf8)) }
+        let url = try page.url()
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        defer { view.navigationDelegate = tab }
+        let blob = try await view.evaluateJavaScript("URL.createObjectURL(new Blob(['example']))")
+        let blobAddress = try XCTUnwrap(blob as? String)
+        for (address, trigger) in [
+            ("sample://redirect", "location.href = address"),
+            ("sample://frame", "const a = frames[0].document.links[0]; a.href = address; a.click()"),
+            (BrowserEntry.link("private").absoluteString, "const a = document.createElement('a'); a.href = address; a.click()"),
+            ("data:text/plain,example", "location.href = address"),
+            (blobAddress, "location.href = address"),
+            ("https://other.test/frame", "const a = frames[0].document.links[0]; a.href = address; a.click()"),
+        ] {
+            let capture = NavigationCapture()
+            capture.policyTab = tab
+            view.navigationDelegate = capture
+            _ = try await view.callAsyncJavaScript(trigger, arguments: ["address": address], contentWorld: .page)
+            await fulfillment(of: [capture.captured], timeout: 15)
+            XCTAssertEqual(capture.action?.request.url?.absoluteString, address)
+            XCTAssertEqual(capture.policy, .cancel, address)
+            XCTAssertTrue(handed.isEmpty, "Handed off \(handed)")
+            handed.removeAll()
+            XCTAssertNil(tab.linkPrompt, address)
         }
     }
 

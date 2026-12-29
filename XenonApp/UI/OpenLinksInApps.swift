@@ -115,6 +115,12 @@ struct PagePromptCard: View {
                 IconTile.app(app, isPrivate: tab.isPrivate, size: 48)
             } message: {
                 question(prompt, app: app).fixedSize(horizontal: false, vertical: true)
+                if prompt.isScheme, !failed {
+                    Text(verbatim: prompt.url.absoluteString)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).textSelection(.disabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if prompt.apps.count > 1, !failed {
                     Picker("App", selection: Binding { app?.name ?? "" } set: { chosen = $0 }) {
                         ForEach(prompt.apps) { Text($0.name).tag($0.name) }

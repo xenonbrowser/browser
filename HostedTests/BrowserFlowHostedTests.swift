@@ -6,6 +6,18 @@ import XCTest
 @testable import XenonCore
 
 final class BrowserFlowHostedTests: HostedView {
+    func testSchemePromptExposesTheFullDestination() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let address = "maps://directions/central-station/to/museum-of-natural-history?entrance=west"
+        let url = try XCTUnwrap(URL(string: address))
+        tab.linkPrompt = LinkPrompt(url: url, key: "maps", isScheme: true, apps: [LinkApp(name: "Maps")])
+        let window = try hostWindow(PagePromptCard(tab: tab).environment(host.browser))
+        try await awaitElement("Open Once", in: window)
+        try await commitDisplay(of: window)
+        XCTAssertNotNil(accessible(address, in: window), "VoiceOver needs the full address before Open Once")
+    }
+
     func testOnlyRegularAppPromptsRequestAnIcon() async throws {
         let host = try await HostedBrowser(in: self)
         let icons = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }
@@ -63,12 +75,16 @@ final class BrowserFlowHostedTests: HostedView {
         try await awaitElement("Private tab, Receipt", in: window)
     }
 
-    private func router(privateTab: Bool = false, bookmark: Bool = false) async throws -> (HostedBrowser, UIWindow, URL) {
+    private func routerURL() throws -> URL {
         let page = try LocalPageFixture(credentials: "reader:synthetic") { _ in
             ("text/html", Data("<title>Router</title><p>Router settings</p>".utf8))
         }
         addTeardownBlock { withExtendedLifetime(page) {} }
-        let url = try page.url("/settings")
+        return try page.url("/settings")
+    }
+
+    private func router(privateTab: Bool = false, bookmark: Bool = false) async throws -> (HostedBrowser, UIWindow, URL) {
+        let url = try routerURL()
         let host = try await HostedBrowser(in: self) { fixture in
             if bookmark { try fixture.write([Bookmark(title: "Router", url: url)], key: BrowserStore.Keys.bookmarks) }
         }
@@ -116,6 +132,53 @@ final class BrowserFlowHostedTests: HostedView {
         }
         let text = try await view.evaluateJavaScript("document.body.innerText")
         XCTAssertEqual(text as? String, expected)
+    }
+
+    func testAddressSignInRequiresOptInAndConfirmationAtTheNamedServer() async throws {
+        let url = try routerURL()
+        let input = url.absoluteString.replacingOccurrences(of: "://", with: "://reader:synth%65tic@") + "?utm_source=x"
+        let host = try await HostedBrowser(in: self)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        host.browser.navigate(input, in: tab)
+        XCTAssertNil(tab.url)
+        let settings = try host.mount(.settings(.search), variant: .fastPadPortrait)
+        _ = try await requireElementScrolling("Standard Keyboard", in: settings)
+        let title = "Allow Sign-In Details in Addresses"
+        _ = try XCTUnwrap(accessible(title, in: settings), "Missing address sign-in switch")
+        try await flip(title, from: false, in: settings)
+        hostedScene.dismantleWindows()
+
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        await host.browser.privacy.prepareContentRules()
+        host.browser.navigate(input, in: tab)
+        XCTAssertEqual(tab.url, url)
+        let prompt = try await presentedController(UIAlertController.self, in: window)
+        XCTAssertEqual(prompt.title, "http://127.0.0.1:\(try XCTUnwrap(url.port))")
+        XCTAssertEqual(prompt.textFields?.first?.text, "reader")
+        XCTAssertEqual(prompt.textFields?.last?.isSecureTextEntry, true)
+        XCTAssertEqual(prompt.textFields?.last?.text, "synthetic")
+        try await answer("Sign In", in: window)
+        try await routerPage("Router settings", in: host, window: window)
+        XCTAssertEqual(tab.editableAddress, url.absoluteString)
+        XCTAssertFalse(host.browser.profile.pastSearches.contains(input))
+    }
+
+    func testARefusedSignInAddressSaysWhyAndOpensItsSetting() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let input = "reader:synthetic@example.com/"
+        host.browser.search(input, in: tab)
+        try await awaitElement("Address not opened. It includes sign-in details.", in: window)
+        XCTAssertNil(accessible("Search Settings", in: window), "The setting never allows a search")
+
+        host.browser.navigate(input, in: tab)
+        try await awaitElement("Address not opened. Allow sign-in details in Settings.", in: window)
+        try await press("Search Settings", in: window)
+        try await navigationBar("Search", in: window)
+        XCTAssertNil(tab.url)
     }
 
     func testServerSignInAsksAgainAfterAWrongPassword() async throws {

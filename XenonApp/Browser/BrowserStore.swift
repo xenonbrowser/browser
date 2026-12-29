@@ -1016,6 +1016,12 @@ final class BrowserStore {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         tab.pendingProviderSearch = nil
+        if !searchOnly, !savedLink, defaults.bool(forKey: ToolbarOptions.addressSignInKey),
+           let login = BrowserAddressResolver.signInAddress(text) {
+            let credential = URLCredential(user: login.user, password: login.password, persistence: .none)
+            submit(login.url, input: nil, query: nil, in: tab, prefersBundled: false, signIn: credential)
+            return
+        }
         let resolved = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
             .resolveDetailed(text, allowSearch: false)
         let destination = resolved?.url
@@ -1026,8 +1032,16 @@ final class BrowserStore {
             tab.pendingProviderSearch = (address, query, savedLink, !searchOnly)
             return
         }
-        guard let url = destination ?? profile.preferences.searchEngine.searchURL(for: text) else { return }
+        guard let url = destination ?? searchURL(for: text, in: tab, typed: !searchOnly && !savedLink) else { return }
         submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
+    }
+
+    /// No provider receives an address with sign-in details, so its tab says why nothing opened.
+    /// Only an address `typed` to be opened can follow the setting.
+    private func searchURL(for text: String, in tab: BrowserTab, typed: Bool) -> URL? {
+        let url = profile.preferences.searchEngine.searchURL(for: text)
+        if url == nil { tab.refusedAddress = (UUID(), typed && BrowserAddressResolver.signInAddress(text) != nil) }
+        return url
     }
 
     private func resumeSearches() {
@@ -1035,15 +1049,18 @@ final class BrowserStore {
             guard let pending = tab.pendingProviderSearch else { continue }
             tab.pendingProviderSearch = nil
             guard !retired, !covered, !privacy.isLocked(tab),
-                  let url = profile.preferences.searchEngine.searchURL(for: pending.query) else { continue }
+                  let url = searchURL(for: pending.query, in: tab, typed: pending.prefersBundled && !pending.savedLink)
+            else { continue }
             submit(url, input: pending.input, query: pending.query, in: tab,
                    prefersBundled: pending.prefersBundled, savedLink: pending.savedLink)
         }
     }
 
     private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
-                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false) {
-        if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled) {
+                        prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false,
+                        signIn: URLCredential? = nil) {
+        if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled,
+                                   signIn: signIn) {
             return
         }
         let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
@@ -1053,6 +1070,8 @@ final class BrowserStore {
             count(.search(engine: engine.isBuiltIn ? engine.id : "custom"), in: tab, at: url)
         }
         tab.load(url, prefersBundled: prefersBundled, addressInput: input, searchQuery: query, routed: true)
+        // Loading may have removed tracking parameters, so match the address the tab is opening.
+        if let signIn, let destination = tab.url { tab.dialogs.addressSignIn = (destination, signIn) }
     }
 
     /// Opens what changed in the running version offline-first from the bundled changelog when present,
@@ -1128,6 +1147,8 @@ final class BrowserStore {
         /// Asked by Open in New Tab or a drop on Tabs: keeping it here adds a tab, never reusing the start page.
         let newTab: Bool
         let incoming: Bool
+        /// Sign-in details typed with the address. Only this profile may use them, so `entry` leaves them out.
+        let signIn: URLCredential?
         var entry: Entry { Entry(url: url, incoming: incoming) }
     }
 
@@ -1139,7 +1160,7 @@ final class BrowserStore {
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
                         explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false,
                         input: String? = nil, query: String? = nil, prefersBundled: Bool = false,
-                        newTab: Bool = false, incoming: Bool = false) -> Bool {
+                        newTab: Bool = false, incoming: Bool = false, signIn: URLCredential? = nil) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !privacy.alwaysOpenPrivateTabs,
               Entry.canRequestProfile(for: url)
@@ -1156,7 +1177,8 @@ final class BrowserStore {
               target.id != profile.id else { return false }
         profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
                                       sourceID: tab?.id, newWindow: newWindow, input: input, query: query,
-                                      prefersBundled: prefersBundled, newTab: newTab, incoming: incoming)
+                                      prefersBundled: prefersBundled, newTab: newTab, incoming: incoming,
+                                      signIn: signIn)
         return true
     }
 
@@ -1172,7 +1194,7 @@ final class BrowserStore {
         }
         guard let source = tabManager.tabs.first(where: { $0.id == id }), !source.isPrivate, !privacy.isLocked(source) else { return }
         submit(prompt.url, input: prompt.input, query: prompt.query, in: source,
-               prefersBundled: prompt.prefersBundled, routed: true)
+               prefersBundled: prompt.prefersBundled, routed: true, signIn: prompt.signIn)
     }
 
     var libraryDestination: BrowserSheet?

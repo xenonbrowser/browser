@@ -604,6 +604,14 @@ extension BrowserSessionTests {
         view.stopLoading()
     }
 
+    func testInternationalHostsStayInASCIIInTheAddressPill() throws {
+        for (label, ascii) in [("аpple", "xn--pple-43d"), ("аррӏе", "xn--80ak6aa92e"), ("مثال", "xn--mgbh0fb")] {
+            let url = try XCTUnwrap(URL(string: "https://\(label).example/"))
+            let tab = BrowserTab(url: url, websiteDataStore: .nonPersistent()).hosted()
+            XCTAssertEqual(tab.displayHost, ascii + ".example")
+        }
+    }
+
     func testAnAddressWithoutASiteNeverShowsTheNameWrittenInIt() throws {
         for (address, shown) in [
             ("blob:https://www.shop.example/7f1c-bank.example", "shop.example"),
@@ -648,9 +656,6 @@ extension BrowserSessionTests {
             XCTAssertEqual(tab.connection, .http)
         }
 
-        let blob = "location.href = URL.createObjectURL(new Blob(['<title>Blob</title>'], {type: 'text/html'})); 0"
-        await completedNavigation(of: tab) { view.evaluateJavaScript(blob) }
-        XCTAssertEqual(ShownAddress(tab), ShownAddress("127.0.0.1", .none))
         withExtendedLifetime(local) {}
     }
 
@@ -664,7 +669,7 @@ extension BrowserSessionTests {
         let page = try LocalPageFixture.blockedPopUps(timeout: 15)
         let url = try page.url()
         guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
-        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads)
+        let notices = BrowserNotices(tab: tab, downloads: browser.profile.downloads, openSettings: { _ in })
         try await withPublishedView(notices, of: browser, fixture) { window in
             try await control("2 pop-ups blocked", in: window)
             XCTAssertEqual(elements(in: window) { $0.accessibilityLabel == "Dismiss pop-up" }.count, 1)

@@ -6,9 +6,21 @@ private func formValue(_ value: String) -> String {
     return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
 }
 
+/// Never send an address containing credentials to a search provider. A plain email is still a query.
+private func signInComponents(_ text: String) -> URLComponents? {
+    guard text.contains("@") else { return nil }
+    let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let parts = URLComponents(string: input), parts.user != nil { return parts }
+    // Only infer an authority for a single address, never for prose like "contact: a@b" or an email link.
+    guard !input.contains(where: \.isWhitespace), !input.lowercased().hasPrefix("mailto:"),
+          let parts = URLComponents(string: "https://" + input), parts.password != nil else { return nil }
+    return parts
+}
+
 /// The address a template names for `text`, which takes the place of `%s` or `{query}`. The text is escaped
 /// whole, so it cannot add a parameter or hold a placeholder of its own.
 private func address(_ template: String, for text: String) -> URL? {
+    guard signInComponents(text) == nil else { return nil }
     let value = formValue(text)
     return URL(string: template.replacingOccurrences(of: "%s", with: value).replacingOccurrences(of: "{query}", with: value))
 }
@@ -252,7 +264,7 @@ public enum AddressSuggestions {
             }
             // Bare hosts can be searches. Only interpret punctuation as address parts on a direct destination.
             if let url = BrowserAddressResolver().directURL(from: input),
-               !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil || url.user != nil {
+               !url.path.isEmpty || url.query != nil || url.fragment != nil || url.port != nil {
                 return nil
             }
             return engine.suggestionsURL(for: typed)
@@ -585,6 +597,17 @@ public struct BrowserAddressResolver: Sendable {
         resolveDetailed(input)?.url
     }
 
+    /// Only the address field may opt in. Neither the destination nor its history needs the password.
+    public static func signInAddress(_ input: String) -> (url: URL, user: String, password: String)? {
+        guard let parts = signInComponents(input), !input.contains(where: \.isWhitespace),
+              let user = parts.user, !user.isEmpty, let password = parts.password, !password.isEmpty,
+              let address = parts.url, address.isWebAddress,
+              var clean = URLComponents(appLink: address) else { return nil }
+        if clean.path.isEmpty { clean.path = "/" }
+        guard let url = clean.url else { return nil }
+        return (url, user, password)
+    }
+
     /// The stable destination of a saved favorite, including one that stores a query.
     public static func resolveSaved(_ input: String, preferences: BrowserPreferences = BrowserPreferences()) -> URL? {
         BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true).resolve(input)
@@ -625,7 +648,8 @@ public struct BrowserAddressResolver: Sendable {
         let prefix = input.prefix { !"/?#".contains($0) }
         if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
            let components = URLComponents(string: input) {
-            guard let url = components.url, url.isWebAddress else { return nil }
+            guard components.user == nil, components.password == nil,
+                  let url = components.url, url.isWebAddress else { return nil }
             return url
         }
 
@@ -733,6 +757,7 @@ public struct AddressSuggestionSections {
         let listed = Set(sites.map(\.url) + tabs.compactMap(\.url) + [direct].compactMap { $0 })
         pages = local?.pages(besides: listed) ?? []
 
+        guard resolved != nil else { searches = []; return }
         let start = typed.trimmingCharacters(in: .whitespaces)
         let recalled = AddressSuggestions.matches(typed, in: pastSearches, limit: 2) { [$0] }
         var found = direct == nil ? [(query: start, past: false)] : []

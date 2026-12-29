@@ -38,7 +38,11 @@ struct CertificateSummaryTests {
             subject: DistinguishedName { CommonName("example.test"); OrganizationName("Example Org") },
             signatureAlgorithm: .ecdsaWithSHA256,
             extensions: Certificate.Extensions {
-                SubjectAlternativeNames([.dnsName("example.test"), .dnsName("www.example.test"), .ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1]))])
+                SubjectAlternativeNames([
+                    .dnsName("example.test"), .dnsName("www.example.test"),
+                    .ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1])),
+                    .ipAddress(ASN1OctetString(contentBytes: [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])),
+                ])
             },
             issuerPrivateKey: .init(Self.issuerKey)
         )
@@ -70,7 +74,7 @@ struct CertificateSummaryTests {
         #expect(summary.issuer.summary == "Xenon Test Root (Xenon Tests)")
         #expect(summary.notBefore == notBefore)
         #expect(summary.notAfter == notAfter)
-        #expect(summary.dnsNames == ["example.test", "www.example.test"])
+        #expect(summary.dnsNames == ["example.test", "www.example.test", "127.0.0.1", "2001:db8::1"])
         #expect(summary.serialNumber == "0A:1B:2C:FF")
         #expect(summary.publicKeyAlgorithm == "ECDSA P-384")
         #expect(summary.publicKeySize == 384)
