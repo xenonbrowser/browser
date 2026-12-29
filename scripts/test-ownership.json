@@ -1075,6 +1075,7 @@
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
     "UI/Settings/SettingsView": [
+      "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch",
       "XenonTests/SettingsHostedTests/testClearingSettingsSearchAcceptsANewQuery",
       "@reportState",
       "@manageProfiles",

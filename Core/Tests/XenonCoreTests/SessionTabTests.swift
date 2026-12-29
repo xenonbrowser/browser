@@ -1949,7 +1949,14 @@ extension BrowserSessionTestCase {
         var presentation: (UIContextMenuInteraction, UIMenu)?
         try await rendered("Open \(title)") {
             if !activated {
-                activated = self.accessible(title, in: window, matching: matches)?.accessibilityActivate() == true
+                if let element = self.accessible(title, in: window, matching: matches) {
+                    activated = element.accessibilityActivate()
+                } else if let picker = self.accessible(title + ", ", in: window, prefix: true, matching: {
+                    // UIKit can fold the selected value into the menu button's label and omit its identifier.
+                    ($0 as? UIControl)?.showsMenuAsPrimaryAction == true && matches($0)
+                }) {
+                    activated = HostedAccessibility.activate(picker)
+                }
             }
             presentation = self.visibleMenu(in: window)
             return presentation != nil
