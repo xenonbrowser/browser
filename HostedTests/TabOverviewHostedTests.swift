@@ -4,6 +4,38 @@ import XCTest
 import XenonCore
 
 final class TabOverviewHostedTests: HostedView {
+    private func tiles(in size: CGSize, fold: CGRect) async throws -> [CGRect] {
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set("Tiles", forKey: ToolbarOptions.tabLayoutKey)
+        }
+        let tabs = host.browser.tabManager
+        for index in 1...11 { tabs.newTab(select: false).title = "Tile \(index)" }
+        let window = try host.mount(.overview, variant: .init(size: size), division: fold)
+        let first = try await settledElement("Start Page", in: window)
+        let others = elements(in: window) { $0.accessibilityLabel?.hasPrefix("Tile ") == true && $0.accessibilityTraits.contains(.button) }
+        return ([first] + others).map { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
+            .filter { !$0.isEmpty && window.bounds.contains($0) }
+    }
+
+    func testBookTilesLeaveTheFoldBetweenEqualColumns() async throws {
+        let size = HostedSize.duoInnerLandscape
+        let fold = CGRect(x: size.width / 2 - 20, y: 0, width: 40, height: size.height)
+        let frames = try await tiles(in: size, fold: fold)
+        XCTAssertFalse(frames.contains { $0.intersects(fold) }, "\(frames)")
+        let left = frames.filter { $0.maxX <= fold.minX }
+        XCTAssertFalse(left.isEmpty)
+        XCTAssertEqual(left.count, frames.count / 2)
+    }
+
+    func testLaptopTilesLeaveTheFoldBetweenRows() async throws {
+        let size = HostedSize.duoInner
+        let fold = CGRect(x: 0, y: size.height / 2 - 20, width: size.width, height: 40)
+        let frames = try await tiles(in: size, fold: fold)
+        XCTAssertTrue(frames.contains { $0.maxY <= fold.minY })
+        XCTAssertTrue(frames.contains { $0.minY >= fold.maxY })
+        XCTAssertFalse(frames.contains { $0.intersects(fold) }, "\(frames)")
+    }
+
     func testClearingATabSearchKeepsItOpen() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.overview)

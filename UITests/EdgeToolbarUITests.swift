@@ -175,7 +175,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.browserLayout": "Classic Browser", "-xenon.browserLayout.open": "Xenon",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         try requireDuoCover()
-        _ = try XCTUnwrap(simulatorHinge())
         let handle = app.buttons["Toolbar handle"].firstMatch
         let tabs = app.buttons["Tabs"].firstMatch
         let address = app.textFields["Address"].firstMatch
@@ -186,11 +185,9 @@ final class EdgeToolbarUITests: BrowserUITests {
             }, "The \(display) display must use \(classic ? "Classic Browser" : "Xenon")", line: line)
         }
         shows(classic: true, "cover")
-        fold(to: .pi)
-        app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
+        try setDuoPosture(.open)
         shows(classic: false, "inner")
-        fold(to: .zero)
-        app.windows.firstMatch.waitForFrame { $0.width < $0.height && $0.width < 500 }
+        try setDuoPosture(.closed)
         shows(classic: true, "cover")
     }
 

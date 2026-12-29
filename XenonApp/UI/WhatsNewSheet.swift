@@ -30,13 +30,14 @@ struct WhatsNewSheet: View {
     }
 
     var body: some View {
-        let bottom = window.usesBottomSheet
+        let folded = window.division != nil
+        let bottom = window.usesBottomSheet && !folded
         // Freeze the outgoing height during a swipe. Resize from the bottom up
         // so Close, Back and Next never travel with the top of the sheet.
         let height = pageHeights[position.swipeStart ?? position.page].map { $0 + navigationHeight }
         content
-            .frame(maxWidth: bottom ? .infinity : 580,
-                   maxHeight: bottom ? height : max(740, highlightLimit))
+            .frame(maxWidth: bottom || folded ? .infinity : 580,
+                   maxHeight: folded ? .infinity : bottom ? height : max(740, highlightLimit))
             .clipShape(.rect(cornerRadius: 32))
             .shadow(color: .black.opacity(0.16), radius: 18, y: 6)
             .padding(10)
@@ -60,10 +61,10 @@ struct WhatsNewSheet: View {
     }
 
     private var content: some View {
-        WalkthroughSurface { space in
+        WalkthroughSurface(division: window.division) { space in
             let room = {
                 var room = space
-                room.compact = lessonAxis(in: space.size, window: window) == .horizontal
+                if room.regions == nil { room.compact = lessonAxis(in: space.size, window: window) == .horizontal }
                 return room
             }()
             VStack(spacing: 0) {
@@ -79,7 +80,7 @@ struct WhatsNewSheet: View {
                 .padding(12)
                 .frame(maxWidth: 464)
                 .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { navigationHeight = $0 }
-                .padding(.leading, room.artworkWidth)
+                .padding(room.footerInsets(direction))
             }
         }
         .foregroundStyle(theme.ink)

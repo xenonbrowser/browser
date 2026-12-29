@@ -8,6 +8,7 @@ struct OnboardingWalkthrough: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
@@ -79,7 +80,7 @@ struct OnboardingWalkthrough: View {
     }
 
     var body: some View {
-        WalkthroughSurface { room in
+        WalkthroughSurface(division: window.division) { room in
             VStack(spacing: 0) {
                 // Keep the essentials before the optional pages for swiping back.
                 WalkthroughPager(position: $position, pages: essentials + power, move: move) { item, size in
@@ -91,7 +92,16 @@ struct OnboardingWalkthrough: View {
                 }
                 WalkthroughNavigation(page: step, pages: steps, hasEarlier: step != essentials.first,
                                       finish: "Finish walkthrough", move: move)
-                    .walkthroughFooter(in: room)
+                    .walkthroughFooter(in: room, direction: direction)
+            }
+            .overlay(alignment: room.regions != nil && direction == .rightToLeft ? .topLeading : .topTrailing) {
+                BrowserControl(dismissing: "Skip walkthrough") {
+                    browser.profile.acknowledgeFeedbackTip()
+                    dismiss()
+                }
+                .floatingBrowserControl(in: Circle())
+                .padding(12)
+                .padding(.top, room.regions?.second.minY ?? 0)
             }
         }
         .onChange(of: step) {
@@ -102,14 +112,6 @@ struct OnboardingWalkthrough: View {
         .onChange(of: position.paging) {
             // Removing the page during the slide interrupts the return to You’re set.
             if step == .finish && !position.paging { power = [] }
-        }
-        .overlay(alignment: .topTrailing) {
-            BrowserControl(dismissing: "Skip walkthrough") {
-                browser.profile.acknowledgeFeedbackTip()
-                dismiss()
-            }
-            .floatingBrowserControl(in: Circle())
-            .padding(12)
         }
         .foregroundStyle(theme.ink)
         .background { theme.startCanvas(sparse: true).ignoresSafeArea() }

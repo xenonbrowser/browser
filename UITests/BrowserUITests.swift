@@ -374,7 +374,9 @@ class BrowserUITests: XCTestCase {
 
     var app: XCUIApplication {
         if let running { return running }
-        if setsOrientationAtLaunch { XCUIDevice.shared.orientation = orientation }
+        // setDuoPosture already oriented the device before moving the hinge.
+        // Repeating it here can rotate the arriving cover during its first layout.
+        if setsOrientationAtLaunch, originalOrientation == nil { XCUIDevice.shared.orientation = orientation }
         #if DEBUG && targetEnvironment(simulator)
         if warmCandidate, let channel = Self.channel, channel.app.state == .runningForeground {
             do { try channel.reset(arguments) }

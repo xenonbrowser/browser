@@ -53,6 +53,18 @@ final class SettingsUITests: BrowserUITests {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.21))
     }
 
+    func testLaptopKeepsTheWelcomeLessonBelowTheFold() throws {
+        configure(["-xenon.walkthrough.seen": "NO"])
+        try setDuoPosture(.laptop)
+        let welcome = app.staticTexts["Welcome to Xenon"]
+        // The window reaches portrait before the full-screen cover finishes turning.
+        let center = windowFrame.midX
+        welcome.waitForFrame { abs($0.midX - center) <= 1 }
+        welcome.waitForRest()
+        attachScreenshot(named: "Laptop welcome")
+        XCTAssertGreaterThan(welcome.frame.minY, windowFrame.midY)
+    }
+
     func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
         orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",

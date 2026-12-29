@@ -419,7 +419,8 @@ final class SiteIconLifecycleTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView:
-            TabOverview(supportsSplit: false, band: nil, pageInsets: EdgeInsets(), addressEdge: .top, addressRoom: 0,
+            TabOverview(workspace: BrowserLayout(size: window.bounds.size, division: nil, split: false),
+                        band: nil, pageInsets: EdgeInsets(), addressEdge: .top, addressRoom: 0,
                         covers: .constant(true), openSettings: { _ in }, close: {}, page: tab.set)
                 .environment(browser).environment(\.profileIcons, icons).defaultAppStorage(fixture.defaults))
         defer { makingKey(window)() }
