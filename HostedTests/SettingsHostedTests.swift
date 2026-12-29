@@ -405,6 +405,35 @@ final class SettingsHostedTests: HostedView {
         try await pick("Automatic", from: "Reading Voice", in: window)
     }
 
+    func testHapticGeneratorsFollowTheKeyWindowAndDetachOnDisconnect() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let haptics = BrowserHaptics(defaults: fixture.defaults)
+        let first = try hostWindow(EmptyView())
+        haptics.connect(to: try XCTUnwrap(first.windowScene))
+        defer { haptics.connect(to: nil) }
+
+        func generators(in window: UIWindow) -> [UIImpactFeedbackGenerator] {
+            window.interactions.compactMap { $0 as? UIImpactFeedbackGenerator }
+        }
+
+        haptics.play(.tap)
+        let light = try XCTUnwrap(generators(in: first).first, "Keep the light generator attached between ticks")
+        for _ in 0..<20 {
+            haptics.play(.pull(.middle))
+            haptics.play(.pull(.armed))
+        }
+        XCTAssertEqual(generators(in: first).count, 2)
+        XCTAssertTrue(generators(in: first).contains { $0 === light })
+
+        let second = try hostWindow(EmptyView())
+        XCTAssertTrue(generators(in: first).isEmpty)
+        haptics.play(.tap)
+        XCTAssertEqual(generators(in: second).count, 1)
+        haptics.connect(to: nil)
+        XCTAssertTrue(generators(in: second).isEmpty)
+    }
+
     func testHapticStrengthPersistsWhenOpenedFromSearch() async throws {
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set("Off", forKey: BrowserHaptics.Strength.key)

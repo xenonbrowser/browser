@@ -585,7 +585,9 @@ private struct TabStack<Card: View>: View {
             }
             .animation(motion?.speed(1.2), value: ids)
             .allowsHitTesting(!ids.isEmpty && leaving == nil)
-            .gesture(TabPan(axis: .horizontal, browsing: true, enabled: !ids.isEmpty) { _, offset, speed, ended in
+            .gesture(TabPan(axis: .horizontal, browsing: true, enabled: !ids.isEmpty, onTouch: {
+                if closeAll != nil && index == 0 { browser.haptics.prepare(.pull(.first)) }
+            }) { _, offset, speed, ended in
                 guard !ids.isEmpty else { return }
                 let travel = sign * offset
                 let movement = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
@@ -597,6 +599,7 @@ private struct TabStack<Card: View>: View {
                         if next != stretchImpact {
                             stretchImpact = next
                             browser.haptics.play(.pull(next))
+                            if next == .last { browser.haptics.prepare(.pull(.armed)) }
                         }
                     }
                     return

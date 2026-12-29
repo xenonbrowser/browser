@@ -1171,6 +1171,7 @@ extension BrowserSessionTests {
         for strength in BrowserHaptics.Strength.allCases {
             impacts.removeAll()
             fixture.defaults.set(strength.rawValue, forKey: BrowserHaptics.Strength.key)
+            let reads = fixture.defaults.hapticStrengthReads
             silent()
             XCTAssertTrue(impacts.isEmpty)
             tap()
@@ -1181,6 +1182,7 @@ extension BrowserSessionTests {
             for stage in [BrowserLayout.PullStage.first, .middle, .last, .armed, .resting] {
                 haptics.play(.pull(stage))
             }
+            XCTAssertEqual(fixture.defaults.hapticStrengthReads, reads, "Ticks use the current strength without reading preferences")
             if strength == .off {
                 XCTAssertTrue(impacts.isEmpty)
                 continue
