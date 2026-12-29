@@ -23,6 +23,8 @@ struct BrowserFixture {
     let defaults: RecordingDefaults
     let directory: URL
     let ruleStore: WKContentRuleListStore
+    /// Simulate native playback without requiring an audio output on the simulator host.
+    let playingMedia = NSHashTable<WKWebView>.weakObjects()
     #if XENON_FEATURE_SYNC
     var syncAccount: @Sendable (SyncService.Hosted, String) -> SyncAccount = SyncModel.keychainAccount
     #endif
@@ -81,6 +83,13 @@ struct BrowserFixture {
                                                      fetch: { _ in throw URLError(.notConnectedToInternet) }),
             systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
             totalsDirectory: directory.appending(path: "Totals"),
+            requestPlaybackState: { [playingMedia] view, reply in
+                if playingMedia.count == 0 {
+                    BrowserStore.Profile.webKitPlaybackState(view, reply)
+                } else {
+                    reply(playingMedia.contains(view) ? .playing : .none)
+                }
+            },
             scanApps: {
                 guard let heldAppScan else { return await LinkApp.installed() }
                 heldAppScan.started.fulfill()

@@ -65,7 +65,7 @@ final class BrowserStore {
             let idle = NSHashTable<BrowserTab>.weakObjects()
             for tab in candidates {
                 guard let view = tab.loadedWebView else { continue }
-                view.requestMediaPlaybackState { [weak self, weak tab, weak view, trimGeneration] state in
+                requestPlaybackState(view) { [weak self, weak tab, weak view, trimGeneration] state in
                     guard let self, self.trimGeneration == trimGeneration, state != .playing,
                           let tab, let view, tab.loadedWebView === view, tab.canEvictPage else { return }
                     idle.add(tab)
@@ -353,6 +353,11 @@ final class BrowserStore {
         @ObservationIgnored private var currentRuleJSON: String?
         @ObservationIgnored private(set) var currentRuleList: WKContentRuleList?
         @ObservationIgnored private(set) var privateRuleList: WKContentRuleList?
+        typealias PlaybackRequest = @MainActor (WKWebView, @escaping @MainActor (WKMediaPlaybackState) -> Void) -> Void
+        static let webKitPlaybackState: PlaybackRequest = { view, reply in
+            view.requestMediaPlaybackState { reply($0) }
+        }
+        private let requestPlaybackState: PlaybackRequest
         let scanApps: @MainActor () async -> Set<String>
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let redirect: @MainActor (URL) async -> URL?
@@ -410,6 +415,7 @@ final class BrowserStore {
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             totalsDirectory: URL = URL.applicationSupportDirectory.appending(path: "Totals"),
+            requestPlaybackState: @escaping PlaybackRequest = Profile.webKitPlaybackState,
             scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
@@ -428,6 +434,7 @@ final class BrowserStore {
             self.siteIcons = siteIcons
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+            self.requestPlaybackState = requestPlaybackState
             self.scanApps = scanApps
             self.handLink = handLink
             self.redirect = redirect
