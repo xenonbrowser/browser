@@ -153,16 +153,13 @@ final class LibraryStore {
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
     func favoriteOffers(in tab: BrowserTab) async -> [FavoriteOffers] {
-        var taken = Set(profile.shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
-        func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
-            FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
-        }
-        let open = await suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
-        let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
-            .map { Bookmark(title: $0.name, url: $0.url) }
-        let offers = [fresh("Open Tabs", open), fresh("Visited Most", most),
-                      fresh("Bookmarks", Array(profile.bookmarks.prefix(20)))]
-        return offers.filter { !$0.pages.isEmpty }
+        let revision = suggestionRevision
+        let open = await suggestedTabs(in: tab)
+        guard revision == suggestionRevision, !Task.isCancelled else { return [] }
+        let offers = await FavoriteOffers.sections(open: open, visits: suggestedActivity(in: tab).visits,
+                                                   bookmarks: profile.bookmarks, shortcuts: profile.shortcuts)
+        guard revision == suggestionRevision, !Task.isCancelled else { return [] }
+        return offers
     }
 
     func removeShortcut(_ shortcut: QuickLink) {
@@ -665,6 +662,20 @@ struct FavoriteOffers: Identifiable {
     let title: String
     let pages: [Bookmark]
     var id: String { title }
+
+    @concurrent static func sections(open tabs: [OpenTabCandidate], visits: [HistoryEntry],
+                                     bookmarks: [Bookmark], shortcuts: [QuickLink]) async -> [Self] {
+        var taken = Set(shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
+        func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
+            FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
+        }
+        let open = tabs.compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
+        let most = AddressSuggestions.mostVisited(visits, limit: 8)
+            .map { Bookmark(title: $0.name, url: $0.url) }
+        let offers = [fresh("Open Tabs", open), fresh("Visited Most", most),
+                      fresh("Bookmarks", Array(bookmarks.prefix(20)))]
+        return offers.filter { !$0.pages.isEmpty }
+    }
 }
 
 extension WKWebsiteDataStore {

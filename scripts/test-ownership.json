@@ -245,6 +245,7 @@
     "held": "XenonTests/BrowserSessionTests/testAddressAndSplitRemainUsableWhileTheLibraryIsHeld",
     "suggestions": [
       "@held",
+      "XenonTests/BrowserSessionTests/testShowFavoritesInPrivateSearchControlsPrivateSuggestions",
       "XenonTests/BrowserSessionTests/testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges",
       "@address"
     ],
@@ -700,6 +701,9 @@
       "@profilePages"
     ],
     "Browser/TabManager": [
+      "XenonTests/BrowserSessionTests/testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory",
+      "XenonTests/BrowserSessionTests/testLaunchBringsInTheKeptIconsOfALibraryListsFirstRows",
+      "XenonTests/BrowserSessionTests/testOpeningALibraryListBringsInTheKeptIconsOfItsLaterRows",
       "@lockedCommands",
       "@undoArticle",
       "@shared",
@@ -1000,6 +1004,8 @@
       "@typing"
     ],
     "UI/FavoriteEditor": [
+      "XenonTests/LibraryHostedTests/testBookmarkEditorFromSettingsNeedsNoOpenTab",
+      "XenonTests/BrowserSessionTests/testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions",
       "@favoriteMenu",
       "XenonTests/LibraryHostedTests/testInvalidPhotoKeepsTheFavoriteIconAndAllowsSaving",
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"

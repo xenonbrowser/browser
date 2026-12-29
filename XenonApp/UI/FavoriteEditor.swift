@@ -14,7 +14,10 @@ struct FavoriteEditor: View {
     @State var bookmark: Bookmark? = nil
     let tab: BrowserTab?
     private var isPrivate: Bool { tab?.isPrivate == true }
-    @State private var offers: [FavoriteOffers] = []
+    @State private var loaded: (revision: Int, offers: [FavoriteOffers])?
+    private var offers: [FavoriteOffers] {
+        loaded?.revision == browser.library.suggestionRevision ? loaded?.offers ?? [] : []
+    }
     @State private var photo: PhotosPickerItem?
     @State private var choosingPhoto = false
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
@@ -75,11 +78,14 @@ struct FavoriteEditor: View {
             }
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
+        .task(id: browser.profile.libraryRevision) {
+            if bookmark != nil { await browser.profile.prepareBookmarkIndex() }
+        }
         .task(id: browser.library.suggestionRevision) {
             guard isNew, let tab else { return }
-            offers = []
+            let revision = browser.library.suggestionRevision
             let result = await browser.library.favoriteOffers(in: tab)
-            if !Task.isCancelled { offers = result }
+            if !Task.isCancelled { loaded = (revision, result) }
         }
         .onReceive(browser.profile.folderRenamed) { renamed in
             if let path = bookmark?.path { bookmark?.path = renamed(path) }
@@ -119,9 +125,10 @@ struct FavoriteEditor: View {
     }
 
     private var destination: URL? {
-        guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
+        guard let bookmark, let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address),
+              resolved.kind == .direct,
               resolved.url.isHTTPOrHTTPS,
-              !browser.profile.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
+              browser.profile.canUse(resolved.url, forBookmark: bookmark.id) else { return nil }
         return resolved.url
     }
 

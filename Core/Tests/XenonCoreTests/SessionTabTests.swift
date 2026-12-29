@@ -1674,8 +1674,16 @@ extension BrowserSessionTests {
     func testHistoryRelocksOnBackgroundAndLeavesTheAddressSuggestions() async throws {
         let history = try await LockedHistory()
         defer { history.fixture.remove() }
+        let tab = try XCTUnwrap(history.first.tabManager.selectedTab)
+        func favoriteHosts() async -> [String] {
+            await history.first.library.favoriteOffers(in: tab).flatMap(\.pages).compactMap { $0.url.host }
+        }
+        let unlocked = await favoriteHosts()
+        XCTAssertTrue(unlocked.contains("locked-history.example"))
         history.relock()
         try await history.assertOffersHistory(false, in: history.first)
+        let locked = await favoriteHosts()
+        XCTAssertFalse(locked.contains("locked-history.example"))
     }
 
     func testLockedHistoryRejectsAFailedOrStaleApproval() async throws {

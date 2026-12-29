@@ -219,43 +219,84 @@ final class TabManager {
         await profile.hydrateLibrary?.value
         let cards = BrowserLayout.mostStartCards
         // Every favorite, and each section's cards up to the most a window holds.
-        await warmIcons(for: pages(in: .favorites) + profile.history.prefix(cards).map(\.url)
-            + recentlyClosed.prefix(cards).map(\.url) + profile.readingList.prefix(cards).map(\.url)
-            + profile.bookmarks.prefix(cards).map(\.url))
+        async let pictures: Void = prepareFavoritePictures()
+        var visible = await pages(in: .favorites)
+        for list in [BrowserSheet.history, .recentlyClosed, .reading] {
+            visible += await pages(in: list, limit: cards)
+        }
+        // The start page shows recent bookmarks regardless of folder.
+        visible += profile.bookmarks.prefix(cards).map(\.url)
+        await warmIcons(for: visible)
+        await pictures
         startPageReady = true
         BangTable.preload()
         // The library's lists open onto their first rows, which then show kept icons on their first frame.
         for list in [BrowserSheet.history, .bookmarks, .reading, .recentlyClosed] {
-            await warmIcons(for: Array(pages(in: list).prefix(SiteIcons.batch)))
+            await warmIcons(in: list, limit: SiteIcons.batch)
         }
     }
 
-    /// A library list's pages, first row to last. A favorite with an icon of its own shows no site's.
-    private func pages(in list: BrowserSheet) -> [URL?] {
+    private func prepareFavoritePictures() async {
+        await profile.siteIcons.prepare(profile.shortcuts.compactMap {
+            if case .picture(let source) = $0.icon { source } else { nil }
+        })
+    }
+
+    /// The library opens outside any folder. Stop as soon as the first batch is full,
+    /// retaining at most one batch of fallback rows when most bookmarks are in folders.
+    @concurrent private static func bookmarkPages(_ bookmarks: [Bookmark], limit: Int) async -> [URL] {
+        guard limit > 0 else { return [] }
+        var root = [URL](), nested = [URL]()
+        for page in bookmarks {
+            guard !Task.isCancelled else { return [] }
+            if page.path.isEmpty {
+                root.append(page.url)
+                if root.count == limit { break }
+            } else if nested.count < limit {
+                nested.append(page.url)
+            }
+        }
+        root.append(contentsOf: nested.prefix(limit - root.count))
+        return root
+    }
+
+    private func pages(in list: BrowserSheet, limit: Int = .max) async -> [URL] {
         switch list {
-        case .favorites: profile.shortcuts.map { $0.icon == nil ? BrowserAddressResolver.resolveSaved($0.address) : nil }
-        case .history: profile.history.map(\.url)
-        case .reading: profile.readingList.map(\.url)
-        case .recentlyClosed: recentlyClosed.map(\.url)
-        // The list opens on the bookmarks outside any folder.
-        case .bookmarks: (profile.bookmarks.filter { $0.path.isEmpty } + profile.bookmarks.filter { !$0.path.isEmpty }).map(\.url)
+        case .favorites: profile.shortcuts.prefix(limit).compactMap {
+            $0.icon == nil ? BrowserAddressResolver.resolveSaved($0.address) : nil
+        }
+        case .history: profile.history.prefix(limit).map(\.url)
+        case .reading: profile.readingList.prefix(limit).map(\.url)
+        case .recentlyClosed: recentlyClosed.prefix(limit).compactMap(\.url)
+        case .bookmarks: await Self.bookmarkPages(profile.bookmarks, limit: limit)
         default: []
         }
     }
 
-    /// Brings into memory what rows and tiles for `pages` show: their sites' kept icons and the favorites'
-    /// chosen pictures. Nothing here asks a site.
-    private func warmIcons(for pages: [URL?]) async {
-        async let pictures: Void = profile.siteIcons.prepare(profile.shortcuts.compactMap {
-            if case .picture(let source) = $0.icon { source } else { nil }
-        })
-        await profile.siteIcons.warm(pages.compactMap { $0.flatMap(AddressSuggestions.site(of:)) })
-        await pictures
+    @concurrent private static func iconSites(_ pages: [URL]) async -> [String] {
+        var sites = [String]()
+        for page in pages {
+            guard !Task.isCancelled else { return [] }
+            if let site = AddressSuggestions.site(of: page) { sites.append(site) }
+        }
+        return sites
+    }
+
+    private func warmIcons(for pages: [URL]) async {
+        let icons = profile.siteIcons
+        let generation = icons.generation
+        let sites = await Self.iconSites(pages)
+        guard generation == icons.generation, !Task.isCancelled else { return }
+        await icons.warm(sites)
     }
 
     /// A library list on screen brings in the icons of all its rows, a batch at a time, until it closes.
-    func warmIcons(in list: BrowserSheet) async {
-        await warmIcons(for: pages(in: list))
+    func warmIcons(in list: BrowserSheet, limit: Int = .max) async {
+        let generation = profile.siteIcons.generation
+        let urls = await pages(in: list, limit: limit)
+        guard !Task.isCancelled, generation == profile.siteIcons.generation else { return }
+        if case .favorites = list { await prepareFavoritePictures() }
+        await warmIcons(for: urls)
     }
 
     func finishRestoration() async {

@@ -154,13 +154,21 @@ final class LibraryHostedTests: HostedView {
     func testBookmarkEditorFromSettingsNeedsNoOpenTab() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             let link = Bookmark(title: "Saved bookmark", url: try XCTUnwrap(URL(string: "https://a.test")))
-            try fixture.write([link], key: BrowserStore.Keys.bookmarks)
+            let other = Bookmark(title: "Other bookmark", url: try XCTUnwrap(URL(string: "https://b.test")))
+            try fixture.write([link, other], key: BrowserStore.Keys.bookmarks)
         }
         let window = try await settings("Bookmarks", in: host)
         let row = try await settledElement("Saved bookmark, a.test", in: window)
         try choose("Edit Bookmark", from: await contextActions(for: row, in: window))
         try await navigationBar("Edit Bookmark", in: window)
         XCTAssertTrue(host.browser.tabManager.tabs.isEmpty)
+        try await settledElement("Save", in: window) { !$0.accessibilityTraits.contains(.notEnabled) }
+        let address = try await field(in: window) { $0.text == "https://a.test" }
+        address.text = "https://b.test"
+        address.sendActions(for: .editingChanged)
+        try await settledElement("Save", in: window) { $0.accessibilityTraits.contains(.notEnabled) }
+        host.browser.profile.bookmarks.removeLast()
+        try await settledElement("Save", in: window) { !$0.accessibilityTraits.contains(.notEnabled) }
     }
 
     func testClearLatestDayKeepsEarlierHistory() async throws {

@@ -124,10 +124,14 @@ struct ObservingIcons<Content: View>: View {
     func warm(_ sites: [String]) async {
         let started = generation
         var queued = Set<String>()
-        var missing = sites.filter { kept(for: $0) == nil && queued.insert($0).inserted }[...]
-        while !missing.isEmpty, !Task.isCancelled, generation == started {
-            let batch = Array(missing.prefix(Self.batch))
-            missing = missing.dropFirst(Self.batch)
+        var remaining = sites[...]
+        while !remaining.isEmpty, !Task.isCancelled, generation == started {
+            let batch = remaining.prefix(Self.batch).filter { kept(for: $0) == nil && queued.insert($0).inserted }
+            remaining = remaining.dropFirst(Self.batch)
+            if batch.isEmpty {
+                await Task.yield()
+                continue
+            }
             // What is on screen waits for this read, so it runs ahead of the tiles' own.
             let found = await onDisk(qos: .userInitiated) { store in
                 batch.compactMap { site in store.data(for: site).flatMap(Self.thumbnail).map { (site, $0) } }
