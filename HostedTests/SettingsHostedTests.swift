@@ -644,6 +644,17 @@ final class SettingsHostedTests: HostedView {
         return (window, before)
     }
 
+    func testSupportUsesTheSelectedThemeBelowTheSky() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(NavigationStack {
+            SupportSettings().settingsPage("Support Xenon")
+        }.browserPalette(.rewind))
+        try await settledElement("Restore Purchases", in: window)
+        let paper = try await windowPixels(window, at: [CGPoint(x: 20, y: window.bounds.height - 30)])[0]
+        // Rewind has warm paper. The purple Support Sky ends above the body.
+        XCTAssertGreaterThan(paper.red, paper.blue)
+    }
+
     func testSupportXenonOpensFromSettingsWithoutAnAccount() async throws {
         let (window, before) = try await visit("Support Xenon")
         try await arrives("Thank you!", on: "Support Xenon", in: window)

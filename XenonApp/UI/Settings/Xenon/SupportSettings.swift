@@ -3,6 +3,7 @@ import SwiftUI
 import XenonCore
 
 struct SupportSettings: View {
+    @Environment(\.browserTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.purchase) private var purchase
     @Environment(\.dismiss) private var dismiss
@@ -22,12 +23,6 @@ struct SupportSettings: View {
     }
 
     private var dark: Bool { scheme == .dark }
-    private var ink: Color {
-        dark ? Color(red: 0.97, green: 0.95, blue: 1) : Color(red: 0.16, green: 0.10, blue: 0.28)
-    }
-    private var purple: Color {
-        dark ? Color(red: 0.78, green: 0.68, blue: 1) : Color(red: 0.38, green: 0.21, blue: 0.79)
-    }
     // Match the two edges of the corresponding SupportSky rendition.
     private var sky: Color {
         dark ? Color(red: 0.086, green: 0.075, blue: 0.22) : Color(red: 0.224, green: 0.192, blue: 0.722)
@@ -35,16 +30,6 @@ struct SupportSettings: View {
     private var clouds: Color {
         dark ? Color(red: 0.09, green: 0.075, blue: 0.157) : Color(red: 1, green: 0.973, blue: 0.965)
     }
-    private var floorColor: Color {
-        dark ? Color(red: 0.065, green: 0.055, blue: 0.12) : Color(red: 0.965, green: 0.95, blue: 1)
-    }
-    private var surface: Color {
-        dark ? Color(red: 0.16, green: 0.135, blue: 0.24) : .white
-    }
-    private var highlight: Color {
-        dark ? Color(red: 0.24, green: 0.17, blue: 0.38) : Color(red: 0.95, green: 0.93, blue: 1)
-    }
-
     private var canSubscribe: Bool { !store.active && !store.plans.isEmpty }
     private var tipping: Bool { !canSubscribe || (wantsTip && !store.tips.isEmpty) }
 
@@ -67,8 +52,13 @@ struct SupportSettings: View {
                                 }
                                 .allowsHitTesting(false)
                         }
+                        .overlay(alignment: .bottom) {
+                            LinearGradient(colors: [clouds.opacity(0), clouds, theme.paper],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: 42)
+                                .allowsHitTesting(false)
+                        }
                         .accessibilityHidden(true)
-                        .padding(.bottom, -18)
                     VStack(spacing: compact ? 12 : 17) {
                         welcome
                         if store.loading && store.plans.isEmpty && store.tips.isEmpty {
@@ -80,7 +70,7 @@ struct SupportSettings: View {
                                     mode("One-time tip", tip: true)
                                 }
                                 .padding(4)
-                                .background(purple.opacity(0.11), in: Capsule())
+                                .background(theme.tint.opacity(0.11), in: Capsule())
                             }
                             if tipping {
                                 tipBenefits
@@ -102,8 +92,7 @@ struct SupportSettings: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .background(LinearGradient(colors: [clouds, clouds, floorColor],
-                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .background(theme.paper.ignoresSafeArea())
         }
         // The sky runs under the bar, which stays so arriving here or going back never lays a page out again.
         .ignoresSafeArea(edges: .top)
@@ -121,8 +110,8 @@ struct SupportSettings: View {
             .ownBackground()
         }
         .multilineTextAlignment(.center)
-        .foregroundStyle(ink.opacity(0.8))
-        .tint(purple)
+        .foregroundStyle(theme.ink)
+        .tint(theme.tint)
         .buttonStyle(.plain)
         .alert("Support Xenon", isPresented: Binding(
             get: { store.message != nil },
@@ -152,7 +141,7 @@ struct SupportSettings: View {
         VStack(spacing: 7) {
             Text("Thank you!")
                 .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                .foregroundStyle(ink)
+                .foregroundStyle(theme.ink)
                 .accessibilityAddTraits(.isHeader)
             if store.active {
                 Text(supporterMessage)
@@ -169,12 +158,12 @@ struct SupportSettings: View {
         return Button { withAnimation(motion) { wantsTip = tip } } label: {
             Text(title)
                 .font(.subheadline.weight(selected ? .bold : .medium))
-                .foregroundStyle(selected ? purple : ink.opacity(0.74))
+                .foregroundStyle(selected ? theme.tint : theme.ink.opacity(0.74))
                 .frame(maxWidth: .infinity)
                 .browserTapTarget()
                 .background {
                     if selected {
-                        Capsule().fill(dark ? highlight : surface)
+                        Capsule().fill(theme.panel)
                             .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
                             .matchedGeometryEffect(id: "mode", in: modeHighlight)
                     }
@@ -206,7 +195,7 @@ struct SupportSettings: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(icon.title).font(.subheadline.weight(.semibold))
-                                Text(price).font(.caption).foregroundStyle(ink.opacity(0.75))
+                                Text(price).font(.caption).foregroundStyle(theme.ink.opacity(0.75))
                             }
                             .multilineTextAlignment(.leading)
                         }
@@ -259,7 +248,7 @@ struct SupportSettings: View {
                 } label: {
                     Group {
                         if store.busy {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(theme.paper)
                         } else if tipping {
                             Text("Send a \(product.displayPrice) tip")
                         } else if yearly {
@@ -270,14 +259,12 @@ struct SupportSettings: View {
                     }
                     .font(.body.weight(.semibold))
                     .contentTransition(.opacity)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.paper)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(LinearGradient(colors: [Color(red: 0.31, green: 0.22, blue: 0.8),
-                                                        Color(red: 0.56, green: 0.19, blue: 0.76)],
-                                               startPoint: .leading, endPoint: .trailing), in: Capsule())
-                    .shadow(color: purple.opacity(0.18), radius: 7, y: 5)
+                    .background(theme.ink, in: Capsule())
+                    .shadow(color: theme.tint.opacity(0.18), radius: 7, y: 5)
                 }
                 .disabled(store.busy)
                 Group {
@@ -313,18 +300,18 @@ struct SupportSettings: View {
                             .font(.subheadline.weight(.medium))
                         Spacer(minLength: 4)
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(purple.opacity(selected ? 1 : 0.3))
+                            .foregroundStyle(theme.tint.opacity(selected ? 1 : 0.3))
                             .accessibilityHidden(true)
                     }
                 }
                 Text(product.displayPrice)
                     .font(tipping ? .subheadline.weight(.semibold) : .title2.bold())
-                    .foregroundStyle(tipping && selected ? purple : ink)
+                    .foregroundStyle(tipping && selected ? theme.tint : theme.ink)
             }
             .padding(tipping ? 4 : 14)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: tipping ? .center : .leading)
-            .background(selected ? highlight : surface.opacity(0.75), in: shape)
-            .overlay(shape.strokeBorder(purple.opacity(selected ? 1 : 0.2), lineWidth: selected ? 2 : 1))
+            .background(selected ? theme.mist : theme.panel, in: shape)
+            .overlay(shape.strokeBorder(theme.tint.opacity(selected ? 1 : 0.2), lineWidth: selected ? 2 : 1))
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -347,7 +334,7 @@ struct SupportSettings: View {
                 }
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(purple)
+            .foregroundStyle(theme.tint)
             layout {
                 Link(destination: URL(string: "https://xenonbrowser.com/privacy")!) {
                     Text("Privacy Policy").browserTapTarget()
