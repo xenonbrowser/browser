@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Changed", "summary": "Start page themes take up less space on your device."},
+  {"category": "Fixed", "summary": "Frost is easier to see on the Christmas start page in Light Mode."},
+  {"category": "Fixed", "summary": "The status bar blends into pages that use translucent theme colours."}
+]}
