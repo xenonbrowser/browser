@@ -248,6 +248,12 @@ final class SupportStoreTests: XCTestCase {
     private let gravity = CGVector(dx: 0, dy: 1)
 
     func testSnowFallsAndSettlesOnlyWhileThePaneShowsItsStartPage() throws {
+        for reduced in [false, true] {
+            try checkSnowRemoval(reduced: reduced)
+        }
+    }
+
+    private func checkSnowRemoval(reduced: Bool) throws {
         let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -258,7 +264,8 @@ final class SupportStoreTests: XCTestCase {
                 .winterWeather(panes: [(tab, CGRect(origin: .zero, size: snowBounds))], orientation: .portrait,
                                visible: true, exposed: true)
                 .environment(\.snowpack, motion)
-                .environment(\.snowRunning, true))
+                .environment(\.snowRunning, true)
+                .environment(\._accessibilityReduceMotion, reduced))
         window.frame = CGRect(origin: .zero, size: snowBounds)
         window.isHidden = false
         defer { window.isHidden = true }
@@ -280,6 +287,9 @@ final class SupportStoreTests: XCTestCase {
         let website = try settled()
         XCTAssertEqual(website.fields, 0, "No snow may fall over a website")
         XCTAssertNil(website.control.flakes.path, "Snow settled on a control must melt once a website opens")
+
+        XCTAssertEqual(website.control.flakes.animation(forKey: kCATransition) != nil, !reduced,
+                       "Only animate the removal of settled snow when motion is enabled")
 
         tab.url = nil
         start = try settled()

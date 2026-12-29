@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Reduce Motion now keeps the start page logo still, clears walkthrough hints and stops toolbars, notices and snow from animating as they settle."},
+  {"category": "Fixed", "summary": "Controls animate as soon as the window opens, and the private browsing lock appears immediately when you switch tabs."}
+]}

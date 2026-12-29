@@ -560,6 +560,7 @@ private struct SnowField: UIViewRepresentable {
         field.scale = context.environment.displayScale
         field.amount = context.environment.snowAmount
         field.exposed = exposed
+        field.animatesRemoval = context.environment.browserAnimation != nil
         field.collects = context.environment.snowSettles
         field.active = context.environment.snowRunning
         field.orientation = orientation
@@ -572,6 +573,7 @@ private struct SnowField: UIViewRepresentable {
     final class Field: UIView {
         var amount = Snowfall.Amount.medium
         var collects = true
+        var animatesRemoval = true
         var exposed = true
         /// What this field draws in: its own sky, or the start page's sky and the controls its snow settles on.
         private var surfaces: [SnowSurface.Layer] {
@@ -706,12 +708,15 @@ private struct SnowField: UIViewRepresentable {
             mist.opacity = 0
             for fern in crystals { fern.opacity = 0 }
             lastCoverage = 0
-            // The field may already be out of its window, so match the pane alone. The snow melts rather than vanishing.
-            let melt = CATransition()
-            melt.type = .fade
-            melt.duration = 0.3
+            // Dismantling can precede the environment update when Reduce Motion turns on.
+            let animate = animatesRemoval && !UIAccessibility.isReduceMotionEnabled
             for surface in motion?.surfaces.allObjects ?? [] where surface.pane == tab.id && surface.flakes.path != nil {
-                surface.flakes.add(melt, forKey: "melt")
+                if animate {
+                    let melt = CATransition()
+                    melt.type = .fade
+                    melt.duration = 0.3
+                    surface.flakes.add(melt, forKey: kCATransition)
+                }
                 surface.flakes.path = nil
             }
         }
