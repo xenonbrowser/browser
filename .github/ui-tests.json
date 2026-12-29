@@ -51,6 +51,7 @@
     "ViewportUITests/testDraggingTheButtonPillMovesItToTheOtherEdge": {"boundary": "e2e-smoke", "reason": "Move the live toolbar between screen edges using its drag handle."},
     "ViewportUITests/testFieldInAScrollerThatMeasuresTheKeyboard": {"boundary": "system-ui", "reason": "The page must measure the visual viewport while the software keyboard is up."},
     "ViewportUITests/testFieldInAScrollerThatShrinksForTheKeyboard": {"boundary": "system-ui", "reason": "iOS keyboard presentation must resize the WebKit viewport and its inner scroller together."},
+    "ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover": {"boundary": "duo-hinge", "reason": "Only the closed Duo exchanges the camera insets during a half turn with a live WebKit page."},
     "ViewportUITests/testLowWebFieldBottomHidden": {"boundary": "system-ui", "reason": "Check the low web field against the real keyboard with the bottom controls hidden."},
     "ViewportUITests/testLowWebFieldBottomShown": {"boundary": "system-ui", "reason": "Check the low web field against the real keyboard with the bottom controls visible."},
     "ViewportUITests/testSafeAreaPaddingDoesNotMoveTheArticleWhenToolbarsHideAndReturn": {"boundary": "webkit-gesture", "reason": "A slow drag must preserve the article position as WebKit changes safe area padding."},

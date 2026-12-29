@@ -200,7 +200,7 @@ public struct BrowserLayout {
         }
         let start = atTop && windowControls > 0 ? windowControls + 8 : 0
         let width = min(editing ? pane.width - 32 : min(360, pane.width * 0.72), pane.width - 16 - start)
-        // A larger bottom inset is the keyboard, which the pill stays above.
+        // Only the home indicator allows a dip. Stay above a camera or keyboard.
         let dip = editing || !(24...40).contains(safeBottom) ? 0 : min(10, safeBottom - 24)
         return CGRect(x: max(start, (pane.width - width) / 2), y: atTop ? 8 : pane.height - addressHeight - 2 + dip,
                       width: width, height: addressHeight)
@@ -480,17 +480,18 @@ public struct BrowserLayout {
         }
     }
 
-    /// A docked keyboard takes more of the pane than the home indicator.
-    public static func hasKeyboard(safeBottom: CGFloat) -> Bool { safeBottom > 40 }
+    /// SwiftUI includes a docked keyboard in the pane's inset. The window includes only the display's edges.
+    public static func hasKeyboard(safeBottom: CGFloat, windowBottom: CGFloat) -> Bool {
+        safeBottom > windowBottom
+    }
 
     /// `placement` is where the pane's controls rest, and `safeBottom` the inset under the pane, which the web
-    /// view runs into. A larger inset is the keyboard, which WebKit keeps the page clear of by itself, as it
+    /// view runs into. WebKit keeps the page clear of the keyboard by itself, as it
     /// does while the address is typed into (`editing`): the page then gives up nothing more, and the run the
     /// controls take stays `previousExpanded`, what it was before the keyboard came up.
     public static func pageBottom(pane: CGSize, placement: Controls, hasButtons: Bool, safeBottom: CGFloat,
-                                  previousExpanded: CGFloat, controls: ControlsVisibility,
+                                  keyboard: Bool, previousExpanded: CGFloat, controls: ControlsVisibility,
                                   editing: Bool, hidden: HiddenToolbars = .edgeTab) -> PageBottom {
-        let keyboard = hasKeyboard(safeBottom: safeBottom)
         let reach = placement.bottomReach(in: pane, hasButtons: hasButtons)
         // A page's bar stands as far above the controls as one row of them stands above another.
         let expanded = keyboard ? previousExpanded : reach > 0 ? reach + 8 + safeBottom : 0

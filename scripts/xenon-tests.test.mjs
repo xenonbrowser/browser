@@ -1208,6 +1208,8 @@ test("compact owners select the rail and keyboard cases without promoting other 
   const profile = "XenonApp/Browser/BrowserProfiles.swift";
   const report = "XenonApp/UI/Feedback/FeedbackSheet.swift";
   const layout = "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout";
+  const cover = [layout, "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"];
+  assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover);
   assert.deepEqual(plan(["XenonApp/UI/BrowserControls.swift"]).duo, [layout]);
   assert.deepEqual(plan(["XenonApp/UI/Feedback/ScreenshotMarkup.swift"]).duo,
     ["XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays"]);
@@ -1217,7 +1219,7 @@ test("compact owners select the rail and keyboard cases without promoting other 
     assert.ok(!pad.some(id => id.endsWith("/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays")), owner);
     assert.ok(pad.includes(shortRail) && !handset.includes(shortRail) && handset.includes(phoneKeyboard), owner);
     assert.equal(handset.length, 4, owner);
-    assert.deepEqual(duo, ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? [layout] : [], owner);
+    assert.deepEqual(duo, ["UI/BrowserChrome", "UI/BrowserRootView"].includes(owner) ? cover : [], owner);
   }
 });
 

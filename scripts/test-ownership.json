@@ -332,6 +332,10 @@
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "coverLayout": [
+      "@browserLayout",
+      "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"
+    ],
     "browserLayout": [
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
       "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference",
@@ -1419,9 +1423,9 @@
     "BrowserLayout"
   ],
   "duoOwners": {
-    "BrowserLayout": "@browserLayout",
-    "UI/BrowserRootView": "@browserLayout",
-    "UI/BrowserChrome": "@browserLayout",
+    "BrowserLayout": "@coverLayout",
+    "UI/BrowserRootView": "@coverLayout",
+    "UI/BrowserChrome": "@coverLayout",
     "UI/BrowserControls": "@browserLayout",
     "UI/Feedback/ScreenshotMarkup": "@feedbackImages"
   },

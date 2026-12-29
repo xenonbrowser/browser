@@ -232,8 +232,9 @@ struct BrowserChrome: View {
     let addressAtTop: Bool
     /// The Browser Layout of the display the window is on.
     let style: BrowserStyle
-    /// The home-indicator inset under the pane, which a bottom address dips into.
-    var safeBottom: CGFloat = 0
+    /// The inset under this pane, including any docked keyboard.
+    let safeBottom: CGFloat
+    let hasKeyboard: Bool
     /// How far an iPad window's own buttons reach along the row of an address at the top.
     var windowControls: CGFloat = 0
     /// Whether the address has the status bar's row to itself, with websites starting below it.
@@ -324,7 +325,7 @@ struct BrowserChrome: View {
     // keeps the address in place so it can take the keyboard from the page.
     private var typingOnPage: Bool {
         guard #available(iOS 26, *), !onStartPage, tab.pageError == nil, !isEditing, !tab.wantsAddressFocus,
-              !customizing, BrowserLayout.hasKeyboard(safeBottom: safeBottom) else { return false }
+              !customizing, hasKeyboard else { return false }
         return tab.loadedWebView?.isTyping == true
     }
 
@@ -361,7 +362,8 @@ struct BrowserChrome: View {
                                             && buttons.shown.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
-            previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
+            keyboard: hasKeyboard, previousExpanded: tab.pageBottom.expanded, controls: tab.controls,
+            editing: isEditing, hidden: recall.style)
         let recallStyle = controls.hidden(recall.style, typing: typingOnPage)
         let recallTop = BrowserLayout.recallTop(placement: controls, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
@@ -522,7 +524,7 @@ struct BrowserChrome: View {
             holdsAddress = typing && !tucked
             // Dismissing the keyboard brings back auto-hidden controls just like scrolling up.
             // A deliberate hide or Until tapped still needs the edge tab.
-            if !typing, !BrowserLayout.hasKeyboard(safeBottom: safeBottom) {
+            if !typing, !hasKeyboard {
                 tab.controls = tab.controls.scrolledUp
             }
         }

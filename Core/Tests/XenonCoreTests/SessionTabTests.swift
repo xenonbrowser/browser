@@ -792,6 +792,11 @@ extension BrowserSessionTests {
             let window = try mountOverview(of: browser, in: fixture)
             defer { window.isHidden = true; window.rootViewController = nil }
             window.traitOverrides.preferredContentSizeCategory = tiles ? .large : .accessibilityExtraExtraExtraLarge
+            if tiles {
+                // Closed Duo in landscape, camera above the grid and home indicator below it.
+                window.frame.size = CGSize(width: 678, height: 466)
+                window.rootViewController?.additionalSafeAreaInsets = UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 0)
+            }
             window.layoutIfNeeded()
             let closeTitle = "Close " + tab.title
             try await rendered("resting preview and close button") {
@@ -805,6 +810,9 @@ extension BrowserSessionTests {
             let frame = close.accessibilityFrame
             if tiles {
                 XCTAssertTrue(card.accessibilityFrame.insetBy(dx: -1, dy: -1).contains(frame))
+                let newTab = try await control("New tab", in: window)
+                XCTAssertLessThan(card.accessibilityFrame.maxY, newTab.accessibilityFrame.minY,
+                                  "The bottom bar covers the tile's caption")
             } else {
                 XCTAssertGreaterThanOrEqual(frame.minY, picture.accessibilityFrame.minY - 1)
                 XCTAssertGreaterThanOrEqual(frame.minX, picture.accessibilityFrame.minX - 1)

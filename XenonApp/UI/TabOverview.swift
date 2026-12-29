@@ -69,7 +69,7 @@ struct TabOverview: View {
                                 height: proxy.size.height + insets.top + insets.bottom)
             // Adjacent pages coexist during a swipe. Each preview keeps the palette of its own tab.
             let shapeFor: (Bool) -> PageShape = { isPrivate in
-                PageShape(screen: screen, insets: pageInsets, addressEdge: addressEdge,
+                PageShape(screen: screen, safeHeight: proxy.size.height, insets: pageInsets, addressEdge: addressEdge,
                           addressRoom: addressRoom, theme: isPrivate ? privateTheme : regularTheme)
             }
             let shape = shapeFor(showsPrivate)
@@ -284,9 +284,12 @@ struct TabOverview: View {
         let large = typeSize.isAccessibilitySize
         // Large text makes cards wider, so their titles have room to wrap.
         let least = max(150, shape.screen.width / 3.6) * (large ? 1.5 : 1)
+        let bottomRoom: CGFloat = 106
         let columns: [GridItem]
         if tabs.count == 1 {
-            columns = [GridItem(.fixed(shape.screen.width * 0.54))]
+            // Fit the preview and its caption above the bar even on a short landscape cover.
+            let height = max(80, shape.safeHeight - bottomRoom - 44)
+            columns = [GridItem(.fixed(min(shape.screen.width * 0.54, height * shape.aspect)))]
         } else if tabs.count > 2 && shape.screen.width < 500 {
             // Leave both captions above the controls on a portrait phone.
             let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
@@ -307,7 +310,7 @@ struct TabOverview: View {
                 }
                 .padding(.horizontal, 34)
                 .padding(.top, 16)
-                .padding(.bottom, 106)
+                .padding(.bottom, bottomRoom)
             }
             .onAppear { if let id = browser.tabManager.selectedTabID { reader.scrollTo(id, anchor: .center) } }
         }
@@ -638,6 +641,7 @@ private struct PullEdge: Shape {
 private struct PageShape {
     /// The whole display, in the overview's coordinates.
     let screen: CGRect
+    let safeHeight: CGFloat
     let insets: EdgeInsets
     let addressEdge: VerticalEdge
     let addressRoom: CGFloat

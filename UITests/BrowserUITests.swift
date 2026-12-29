@@ -508,13 +508,16 @@ class BrowserUITests: XCTestCase {
         running?.setValue(false, forKey: "idleAnimationWaitEnabled")
     }
 
-    /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright. `scripts/test-selection.mjs`
+    /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright by default. `scripts/test-selection.mjs`
     /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
-    func requireDuoCover() throws {
+    func requireDuoCover(orientation: UIDeviceOrientation = .portrait) throws {
         // The UI runner has its own traits, so read the size the app got.
         let size = app.frame.size
         try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
-        XCUIDevice.shared.orientation = .portrait
+        if XCUIDevice.shared.orientation != orientation { XCUIDevice.shared.orientation = orientation }
+        // A half turn keeps the same dimensions, but XCTest can return while the window is still off its origin.
+        let expected = orientation.isLandscape ? CGSize(width: 678, height: 466) : CGSize(width: 466, height: 678)
+        app.windows.firstMatch.waitForFrame { $0 == CGRect(origin: .zero, size: expected) }
     }
 
     var windowScale: CGFloat { windowFrame.width / app.frame.width }

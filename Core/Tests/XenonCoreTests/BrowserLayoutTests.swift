@@ -411,7 +411,8 @@ struct BrowserLayoutTests {
             #expect(rest.hidden(stored) == .addressPill && rest.hidden(stored, typing: true) == .addressPill)
         }
         #expect(rest.address.contains(rest.recallPillCenter))
-        let reach = BrowserLayout.pageBottom(pane: pane, placement: rest, hasButtons: true, safeBottom: 34, previousExpanded: 0,
+        let reach = BrowserLayout.pageBottom(pane: pane, placement: rest, hasButtons: true, safeBottom: 34,
+                                             keyboard: false, previousExpanded: 0,
                                              controls: .away, editing: false, hidden: .edgeTab)
         #expect((BrowserLayout.recallTop(placement: rest, hidden: .edgeTab) != nil) == rest.addressAtTop)
         #expect((reach.obscured > 0) == !rest.addressAtTop)
@@ -549,19 +550,32 @@ struct BrowserLayoutTests {
     @Test func aPagesBottomBarsStandClearOfWhatTheControlsTakeOfTheBottomEdge() {
         let cover = CGSize(width: 466, height: 562), open = CGSize(width: 951, height: 600)
         func bottom(_ pane: CGSize = cover, addressAtTop: Bool = false, atBottom: Bool = false, aside: Bool = false,
-                    slots: Int = 4, safeBottom: CGFloat = 34, previous: CGFloat = 0,
+                    slots: Int = 4, safeBottom: CGFloat = 34, windowBottom: CGFloat = 34, previous: CGFloat = 0,
                     controls: ControlsVisibility = .shown, editing: Bool = false,
                     hidden: HiddenToolbars = .edgeTab) -> BrowserLayout.PageBottom {
             let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: addressAtTop,
                                                    safeBottom: safeBottom, atBottom: atBottom, beside: true,
                                                    onRight: true, fraction: 1, handle: !atBottom,
                                                    aside: aside) { room, _ in min(room, slots) }
+            let keyboard = BrowserLayout.hasKeyboard(safeBottom: safeBottom, windowBottom: windowBottom)
             return BrowserLayout.pageBottom(pane: pane, placement: placement, hasButtons: slots > 0,
-                                            safeBottom: safeBottom, previousExpanded: previous, controls: controls,
+                                            safeBottom: safeBottom, keyboard: keyboard, previousExpanded: previous, controls: controls,
                                             editing: editing, hidden: hidden)
         }
         // The address dips 10pt into the home indicator's 34pt, and a page's bar stops 8pt above it.
         #expect(bottom() == BrowserLayout.PageBottom(expanded: 80, obscured: 80))
+        // The closed Duo's camera can move below the address. Only the home indicator allows a dip.
+        let upright = CGSize(width: 466, height: 678), sideways = CGSize(width: 678, height: 466)
+        for (window, top, base, clearance): (CGSize, CGFloat, CGFloat, CGFloat) in [
+            (upright, 82, 34, 80), (sideways, 82, 34, 80), (sideways, 0, 82, 138)
+        ] {
+            let pane = CGSize(width: window.width, height: window.height - top - base)
+            #expect(bottom(pane, safeBottom: base, windowBottom: base) ==
+                    BrowserLayout.PageBottom(expanded: clearance, obscured: clearance))
+            let typing = CGSize(width: window.width, height: window.height - top - 260)
+            #expect(bottom(typing, safeBottom: 260, windowBottom: base, previous: clearance) ==
+                    BrowserLayout.PageBottom(expanded: clearance, obscured: 0))
+        }
         // On a pane too narrow for one row the address stands a row above the button bar, and a page's bar
         // above both. Where they share a row, the page gives up no more than for the address alone.
         #expect(bottom(atBottom: true).obscured == 134)
