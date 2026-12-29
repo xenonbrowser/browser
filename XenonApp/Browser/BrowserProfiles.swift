@@ -164,6 +164,11 @@ final class BrowserProfiles: ObservableObject {
             let store = preferences(for: UUID(uuidString: id))
             for (key, value) in values { store.set(value, forKey: key) }
         }
+        // A seeded session belongs to the first window of this scenario. A previous Duo
+        // display can have claimed the unsuffixed key under a different scene identifier.
+        if defaults.volatileDomain(forName: UserDefaults.argumentDomain)[BrowserStore.Keys.session] is Data {
+            defaults.removeObject(forKey: BrowserStore.Keys.originalScene)
+        }
         defaults.set(seeds.isEmpty ? nil : seeds.mapValues { Array($0.keys) }, forKey: seededKey)
     }
     #endif

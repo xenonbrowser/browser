@@ -349,6 +349,8 @@
       "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
     "coverLayout": [
+      "XenonUITests/EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection",
+      "XenonUITests/EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked",
       "@browserLayout",
       "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"
     ],

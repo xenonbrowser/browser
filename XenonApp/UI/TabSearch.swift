@@ -207,6 +207,15 @@ struct TabPan: UIGestureRecognizerRepresentable {
     private let tracking: (space: Namespace.ID, update: (CGPoint?, Bool) -> Void)?
     private let action: ((CGPoint, CGFloat, CGFloat, Bool) -> Void)?
 
+    /// Observe the first touch without competing with a page's scrolling, selection or links.
+    init(enabled: Bool, onTouch: @escaping () -> Void) {
+        axis = .horizontal
+        self.enabled = enabled
+        self.onTouch = onTouch
+        tracking = nil
+        action = nil
+    }
+
     init(axis: Axis, browsing: Bool = false, enabled: Bool, onTouch: (() -> Void)? = nil,
          action: @escaping (CGPoint, CGFloat, CGFloat, Bool) -> Void) {
         self.axis = axis
@@ -231,6 +240,7 @@ struct TabPan: UIGestureRecognizerRepresentable {
         context.coordinator.axis = axis
         context.coordinator.browsing = browsing
         context.coordinator.onTouch = onTouch
+        context.coordinator.recognizesPan = action != nil || tracking != nil
         pan.isEnabled = enabled
     }
 
@@ -274,10 +284,11 @@ struct TabPan: UIGestureRecognizerRepresentable {
         var axis = Axis.horizontal
         var browsing = false
         var onTouch: (() -> Void)?
+        var recognizesPan = true
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             onTouch?()
-            return true
+            return recognizesPan
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {

@@ -548,6 +548,9 @@ struct BrowserChrome: View {
             }
         }
         .offset(y: -band)
+        .onChange(of: isEditing || typingOnPage) { _, typing in
+            if typing { browser.tabManager.activatePane(tab) }
+        }
         .onChange(of: typingOnPage) { _, typing in
             holdsAddress = typing && !tucked
             // Dismissing the keyboard brings back auto-hidden controls just like scrolling up.

@@ -2,6 +2,8 @@ import XCTest
 
 final class ViewportUITests: BrowserUITests {
     func testFixedBarsFollowTheCameraWhenTurningTheDuoCover() throws {
+        // Exercise a cover launch after another display owned the original session, even on a fresh simulator.
+        configure(["-xenon.profilePreferences": #"{ original = { "browser.originalScene.v1" = "previous-display"; }; }"#])
         configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
                    "-xenon.toolbars.clearCamera": "YES", "-xenon.toolbars.clearCamera.open": "YES",
                    "-xenon.pill.bottom": "NO"])

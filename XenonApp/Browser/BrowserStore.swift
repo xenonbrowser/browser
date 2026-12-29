@@ -1389,15 +1389,18 @@ final class BrowserStore {
     private func resolveTargetTab(preferring tab: BrowserTab?, routed url: URL) -> BrowserTab {
         let isPrivate = privacy.alwaysOpenPrivateTabs
         func takesLink(_ tab: BrowserTab) -> Bool { !isPrivate || (tab.isPrivate && !privacy.isLocked(tab)) }
+        let target: BrowserTab
         if let tab, takesLink(tab), tabManager.tabs.contains(where: { $0 === tab }) {
-            tab.wantsAddressFocus = false
-            return tab
+            target = tab
+        } else if let selected = tabManager.selectedTab, selected.url == nil, selected.isPrivate == isPrivate, takesLink(selected) {
+            target = selected
+        } else {
+            return tabManager.insertTab(isPrivate: isPrivate, url: url, unlockIfLocked: true)
         }
-        if let selected = tabManager.selectedTab, selected.url == nil, selected.isPrivate == isPrivate, takesLink(selected) {
-            selected.wantsAddressFocus = false
-            return selected
-        }
-        return tabManager.insertTab(isPrivate: isPrivate, url: url, unlockIfLocked: true)
+        // Reusing a tab makes no selection change. Reveal its pane even when the split no longer fits.
+        tabManager.activatePane(target)
+        target.wantsAddressFocus = false
+        return target
     }
 
     /// Adds to the browsing totals, unless the tab is private or the page, by default the tab's own, is unrecorded.

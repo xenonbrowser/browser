@@ -478,9 +478,13 @@ struct BrowserLayoutTests {
         (CGSize(width: 382, height: 580), false), (CGSize(width: 594, height: 368), false),
         (CGSize(width: 385, height: 571), false), (CGSize(width: 669, height: 867), true),
         (CGSize(width: 951, height: 585), true), (CGSize(width: 951, height: 190), true),
+        (CGSize(width: 678, height: 466), false), (CGSize(width: 669, height: 951), true),
+        (CGSize(width: 699, height: 390), false), (CGSize(width: 700, height: 390), true),
+        (CGSize(width: 844, height: 390), true), (CGSize(width: 640, height: 550), true),
     ])
     func splitFollowsWindowSize(_ size: CGSize, canSplit: Bool) {
         let single = BrowserLayout(size: size, division: nil, split: false)
+        #expect(single.supportsSplit == canSplit)
         #expect(single.primary.size == size)
         #expect(single.chrome == single.primary)
         #expect(single.companion == nil)
@@ -527,6 +531,17 @@ struct BrowserLayoutTests {
                 else if !top { #expect(controls.address.maxY == size.height - 2) }
             }
         }
+    }
+
+    @Test func keyboardCoversTheLowerPaneWithoutMovingTheSplit() {
+        let window = CGSize(width: 669, height: 951)
+        let visible = CGSize(width: 669, height: 373.5)
+        let seam = CGRect(x: 0, y: 373.5, width: 669, height: 40)
+        let layout = BrowserLayout(size: visible, division: seam, split: true, window: window, keyboardHeight: 461.5)
+        #expect(layout.primary == CGRect(origin: .zero, size: visible))
+        #expect(layout.companion == CGRect(x: 0, y: 413.5, width: 669, height: 421.5))
+        let flat = BrowserLayout(size: visible, division: nil, split: true, window: window, keyboardHeight: 461.5)
+        #expect(flat.companion == CGRect(x: 334, y: 0, width: 335, height: visible.height))
     }
 
     @Test func onePageSpansTheFold() {
