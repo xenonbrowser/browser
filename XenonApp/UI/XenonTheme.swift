@@ -54,21 +54,32 @@ extension XenonTheme {
 
     /// On wide windows only stretch the outer scenery. The middle 60% contains all the rings.
     func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil, live: Bool = false) -> some View {
-        Canvas { context, size in
-            let sky = context.resolve(Image(decorative: collection.rawValue + "Sky"))
+        GeometryReader { proxy in
+            let size = proxy.size
+            let image = Image(decorative: collection.rawValue + "Sky")
             let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
-            context.draw(sky, in: frame)
-            if frame.width < size.width {
-                let edge = (size.width - frame.width * 0.6) / 2
-                let width = edge / 0.2
-                for left in [true, false] {
-                    var side = context
-                    side.clip(to: Path(CGRect(x: left ? 0 : size.width - edge, y: 0, width: edge, height: size.height)))
-                    side.draw(sky, in: CGRect(x: left ? 0 : size.width - width, y: frame.minY,
-                                              width: width, height: frame.height))
+            // Let the compositor resize a single picture. Only a stretched
+            // horizon needs to draw and clip separate pieces of the artwork.
+            if frame.width >= size.width {
+                image.resizable()
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
+            } else {
+                Canvas { context, size in
+                    let sky = context.resolve(image)
+                    context.draw(sky, in: frame)
+                    let edge = (size.width - frame.width * 0.6) / 2
+                    let width = edge / 0.2
+                    for left in [true, false] {
+                        var side = context
+                        side.clip(to: Path(CGRect(x: left ? 0 : size.width - edge, y: 0, width: edge, height: size.height)))
+                        side.draw(sky, in: CGRect(x: left ? 0 : size.width - width, y: frame.minY,
+                                                  width: width, height: frame.height))
+                    }
                 }
             }
         }
+        .clipped()
         .hueRotation(collection == .christmas ? .degrees(markHue) : artworkHue)
         .overlay {
             if live, collection == .christmas { Snowfall() }
@@ -179,8 +190,12 @@ extension EnvironmentValues {
     @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
+    // Recreating the animation on an unrelated environment update invalidates
+    // every control that reads it. The curve is fixed for the life of the process.
+    private static let browserSpring = Animation.spring(.browser)
+
     var browserAnimation: Animation? {
-        accessibilityReduceMotion ? nil : .spring(.browser)
+        accessibilityReduceMotion ? nil : Self.browserSpring
     }
 }
 

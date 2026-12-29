@@ -12,7 +12,6 @@ struct TabOverview: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var direction
     let workspace: BrowserLayout
-    private var supportsSplit: Bool { workspace.supportsSplit }
 
     /// The status title, bar, search and stack share the controls' leaf in book posture.
     private var controlMargins: EdgeInsets {
@@ -94,7 +93,7 @@ struct TabOverview: View {
                             if compact { bar(shape).frame(maxWidth: 340) }
                         }
                         .padding(.bottom, compact ? 4 : 12)
-                        TabRows(tabs: tabs(on: page), tools: $tools, supportsSplit: supportsSplit, compact: compact, close: close)
+                        TabRows(tabs: tabs(on: page), tools: $tools, compact: compact, close: close)
                         if !compact {
                             if !showsPrivate { undoButton(shape) }
                             bar(shape)
@@ -108,7 +107,10 @@ struct TabOverview: View {
                             LazyHStack(spacing: 0) {
                                 ForEach(pages, id: \.self) { set in
                                     let panelShape = shapeFor(set.isPrivate)
-                                    panel(set, panelShape).browserPalette(panelShape.theme).frame(width: proxy.size.width)
+                                    panel(set, panelShape)
+                                        .environment(\.tabPageShape, panelShape)
+                                        .browserPalette(panelShape.theme)
+                                        .frame(width: proxy.size.width)
                                 }
                             }
                             .scrollTargetLayout()
@@ -121,11 +123,12 @@ struct TabOverview: View {
                         // A scroll view starts at its first page whatever its position names, and a display that
                         // folds leaves it between two.
                         .onAppear { pager.settle(on: page) }
-                        .onChange(of: proxy.size) { pager.settle(on: page) }
+                        .onChange(of: proxy.size.width) { pager.settle(on: page) }
                     }
                     .overlay(alignment: .bottom) { bar(shape).padding(controlMargins) }
                 }
             }
+            .onChange(of: screen, initial: true) { cards.screen = screen }
             .allowsHitTesting(cards.openingFrom == nil)
             .opacity(1 - zoom)
             .background {
@@ -151,10 +154,11 @@ struct TabOverview: View {
             }
             // Pinching the overview open goes back to the page.
             .simultaneousGesture(MagnifyGesture().onEnded {
-                if $0.magnification > 1.25, let tab = browser.tabManager.selectedTab { leave(for: tab, shape) }
+                if $0.magnification > 1.25, let tab = browser.tabManager.selectedTab { leave(for: tab, in: screen) }
             })
         }
         .browserPalette(theme)
+        .environment(\.tabSupportsSplit, workspace.supportsSplit)
         .coordinateSpace(.named(Self.space))
         .background {
             theme.tabBackdrop(isPrivate: showsPrivate)
@@ -187,11 +191,11 @@ struct TabOverview: View {
 
     /// Leave for `tab`: its card grows into the page where that card is on screen, and the overview fades
     /// where it is not.
-    private func leave(for tab: BrowserTab?, _ shape: PageShape, from source: CGRect? = nil) {
+    private func leave(for tab: BrowserTab?, in screen: CGRect, from source: CGRect? = nil) {
         arriving = false
         guard motion != nil, browser.tabManager.splitTab == nil, let tab, !browser.privacy.isLocked(tab), tab.lastError == nil,
               source != nil || tab.url == nil || tab.snapshots.cachedPreview != nil,
-              let frame = source ?? cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
+              let frame = source ?? cards.frames[tab.id], frame.intersects(screen) else { return close() }
         flying = tab
         card = frame
         withAnimation(motion) {
@@ -209,7 +213,7 @@ struct TabOverview: View {
             cards.openingFrom = nil
             return
         }
-        leave(for: tab, shape, from: source)
+        leave(for: tab, in: shape.screen, from: source)
     }
 
     private func openTab(in set: TabSet, _ shape: PageShape) {
@@ -250,7 +254,7 @@ struct TabOverview: View {
                         && tools.search == nil && !tools.closable(tabs).isEmpty
                     TabStack(tabs: tabs, shape: shape, selected: browser.tabManager.selectedTabID,
                              closeAll: canClose ? { tools.pulledToClose = true } : nil) { tab, focused, departing in
-                        card(tab, shape, focused: focused, departing: departing)
+                        card(tab, focused: focused, departing: departing)
                     }
                 }
                 .padding(.top, 16)
@@ -354,7 +358,7 @@ struct TabOverview: View {
                     }
                     LazyVGrid(columns: columns, spacing: spacing) {
                         ForEach(tabs) { tab in
-                            card(tab, shape).frame(height: rowHeight, alignment: .top)
+                            card(tab).frame(height: rowHeight, alignment: .top)
                         }
                     }
                     .animation(motion, value: tabs.map(\.id))
@@ -381,22 +385,23 @@ struct TabOverview: View {
         }
     }
 
-    private func card(_ tab: BrowserTab, _ shape: PageShape, focused: Bool = true,
-                      departing: Binding<UUID?> = .constant(nil)) -> some View {
-        TabCard(tab: tab, shape: shape, stacked: stacked, focused: focused, departing: departing,
-                supportsSplit: supportsSplit,
+    private func card(_ tab: BrowserTab, focused: Bool = true,
+                      departing: Binding<UUID?>? = nil) -> some View {
+        TabCard(tab: tab, cards: cards, stacked: stacked, focused: focused,
+                depart: { departing?.wrappedValue = tab.id },
                 sorting: tools.sorting, marked: tools.selection?.contains(tab.id),
-                flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
+                flying: flying?.id == tab.id, motion: motion, finish: { leave(for: nil, in: cards.screen) }) { frame, screen in
             cards.frames[tab.id] = frame
-            guard flying?.id == tab.id, frame.intersects(shape.screen) else { return }
+            guard flying?.id == tab.id, frame.intersects(screen) else { return }
             // The grid scrolls to the card after it first says where it is, so a page shrinking into it follows.
             if arriving { arrive(at: frame) } else if zoom == 0 { card = frame }
         } select: {
             if tools.shouldOpen(tab.id) {
                 browser.tabManager.select(tab)
-                leave(for: tab, shape)
+                leave(for: tab, in: cards.screen)
             }
         }
+        .equatable()
     }
 
     private func bar(_ shape: PageShape) -> some View {
@@ -720,7 +725,9 @@ private struct PageShape {
 
 /// Where each card's page is, kept out of view state so that a scrolling grid redraws nothing.
 private final class CardFrames {
+    var screen = CGRect.zero
     var frames: [UUID: CGRect] = [:]
+    var sizes: [UUID: CGSize] = [:]
     var newButton: CGRect?
     var undoButton: CGRect?
     /// The outgoing frame must be frozen synchronously. A SwiftUI state write can land after
@@ -812,6 +819,25 @@ private struct TabPreview: View {
     @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
 
     var body: some View {
+        // The cached bitmap already fills the card from its top edge. Only live
+        // content needs a display-sized layout transformed into the resting card.
+        if tab.url != nil, tab.snapshots.refreshingPreviewPane == nil, let image = tab.snapshots.cachedPreview {
+            let picture = PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
+            if inFlight { picture }
+            else { picture.clipShape(RoundedRectangle(cornerRadius: shape.radius)) }
+        } else if inFlight {
+            content
+        } else {
+            GeometryReader { card in
+                content
+                    .flown(to: CGRect(origin: .zero, size: card.size),
+                           from: CGRect(origin: .zero, size: shape.screen.size), radius: shape.radius)
+                    .frame(width: card.size.width, height: card.size.height, alignment: .topLeading)
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if tab.url == nil, !inFlight {
             let mark = StartPageMark.Layout(small: smallHeader)
             let inset = shape.insets.top + (shape.addressEdge == .top ? shape.addressRoom : 0)
@@ -839,8 +865,6 @@ private struct TabPreview: View {
                 .background(Color(uiColor: tab.bandColour))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        } else if let image = tab.snapshots.cachedPreview {
-            PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
         } else {
             VStack(spacing: 16) {
                 tab.previewIcon(size: max(96, shape.screen.width * 0.19), theme: shape.theme)
@@ -862,33 +886,42 @@ struct PageBounds: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
-private struct TabCard: View {
-    private var theme: XenonTheme { shape.theme }
+private extension EnvironmentValues {
+    @Entry var tabPageShape: PageShape?
+}
+
+private struct TabCard: View, @MainActor Equatable {
     @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
-    let shape: PageShape
+    let cards: CardFrames
     let stacked: Bool
     let focused: Bool
-    @Binding var departing: UUID?
-    let supportsSplit: Bool
+    let depart: () -> Void
     let sorting: Bool
     /// Whether the card is picked while tabs are being selected; `nil` outside that mode.
     let marked: Bool?
     /// Whether the tab's page is in flight between the screen and this card, which stays empty meanwhile.
     let flying: Bool
+    // Selection and dismissal capture the overview's motion as well as using it here.
+    let motion: Animation?
     let finish: () -> Void
-    /// Takes where the card's page is, in the overview's coordinates.
-    let place: (CGRect) -> Void
+    /// The page frame and the display it was measured on, both in overview coordinates.
+    let place: (CGRect, CGRect) -> Void
     let select: () -> Void
-    @Environment(\.browserAnimation) private var motion
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .footnote) private var iconSize: CGFloat = 16
     /// Distance along the dismissal axis, up in the stack and left in the grid.
     @State private var swipe: CGFloat = 0
     @State private var exitOffset: CGFloat = 0
     /// Where on the card the finger took hold. The card turns about it, so that part leads and the rest trails.
     @State private var grip = UnitPoint.center
-    @State private var size = CGSize(width: 1, height: 1)
+    private var size: CGSize { cards.sizes[tab.id] ?? CGSize(width: 1, height: 1) }
+
+    // The callbacks use the same overview state and live frames for this tab. The
+    // page below reads the changing display geometry independently of its controls.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tab === rhs.tab && lhs.cards === rhs.cards && lhs.stacked == rhs.stacked &&
+            lhs.focused == rhs.focused && lhs.sorting == rhs.sorting &&
+            lhs.marked == rhs.marked && lhs.flying == rhs.flying && lhs.motion == rhs.motion
+    }
 
     private var title: String { tab.title }
     private var travel: CGFloat { max(1, stacked ? size.height : size.width) }
@@ -903,8 +936,8 @@ private struct TabCard: View {
         // Closing can clear the preview and change the start page's toolbar gutter. Keep the
         // page intact until it clears the display, continuing at the finger's release speed.
         swipe = offset
-        withAnimation(motion.speed(1.2)) { departing = tab.id }
-        let distance = max(1, (stacked ? shape.screen.height : shape.screen.width) + offset)
+        withAnimation(motion.speed(1.2), depart)
+        let distance = max(1, (stacked ? cards.screen.height : cards.screen.width) + offset)
         let duration = min(0.25, distance / max(1, -speed))
         let slope = max(0, -speed) * duration / distance
         withAnimation(.timingCurve(1.0 / 3, slope / 3, 2.0 / 3, 2.0 / 3, duration: duration)) {
@@ -915,38 +948,13 @@ private struct TabCard: View {
     }
 
     var body: some View {
+        #if DEBUG || XENON_DEV
+        let _ = tab.cardEvaluations += 1
+        #endif
         Button(action: select) {
             VStack(spacing: 8) {
-                if stacked {
-                    caption
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 12)
-                        .padding(.trailing, max(44, size.width * 0.22))
-                        .frame(minHeight: 36)
-                }
-                // Cards keep the shape of the whole display, like the pages they show.
-                Color.clear
-                    .aspectRatio(shape.aspect, contentMode: .fit)
-                    .overlay(alignment: .topLeading) {
-                        GeometryReader { card in
-                            TabPreview(tab: tab, shape: shape)
-                                .flown(to: CGRect(origin: .zero, size: card.size),
-                                       from: CGRect(origin: .zero, size: shape.screen.size), radius: shape.radius)
-                                .frame(width: card.size.width, height: card.size.height, alignment: .topLeading)
-                        }
-                    }
-                    .overlay {
-                        let outline = RoundedRectangle(cornerRadius: shape.radius)
-                        outline.strokeBorder(.white.opacity(focused ? 0.42 : 0.22), lineWidth: 1)
-                    }
-                    .background {
-                        RoundedRectangle(cornerRadius: shape.radius)
-                            .fill(theme.paper)
-                            .shadow(color: .black.opacity(0.24), radius: stacked ? 16 : 8, y: 6)
-                    }
-                    .opacity(flying ? 0 : 1)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
-                    .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
+                if stacked { caption }
+                Page(tab: tab, stacked: stacked, focused: focused, flying: flying, place: place)
                 if !stacked { caption }
             }
             .contentShape(Rectangle())
@@ -956,7 +964,9 @@ private struct TabCard: View {
         .accessibilityValue(tab.isPinned ? "Pinned" : "")
         .accessibilityAddTraits(marked ?? (tab.id == browser.tabManager.selectedTabID) ? .isSelected : [])
         .help(title)
-        .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
+        .onGeometryChange(for: CGSize.self, of: \.size) { size in
+            cards.sizes[tab.id] = size
+        }
         .gesture(TabPan(axis: stacked ? .vertical : .horizontal, enabled: marked == nil && !sorting, action: swiped))
         // Kept out of the button's label, which would take the control's taps and its accessible name.
         .overlayPreferenceValue(PageBounds.self) { page in
@@ -971,7 +981,7 @@ private struct TabCard: View {
                 }
             }
         }
-        .modifier(TabActions(tab: tab, sorting: sorting, supportsSplit: supportsSplit, finish: finish))
+        .modifier(TabActions(tab: tab, sorting: sorting, finish: finish))
         // Held at the top, the top goes first; held at the bottom, the bottom; held in the middle, it stays level.
         .rotationEffect(.degrees(stacked ? 0 : 15 * swipe / travel * (1 - 2 * grip.y)), anchor: grip)
         .offset(x: stacked ? 0 : swipe, y: stacked ? swipe : 0)
@@ -981,15 +991,74 @@ private struct TabCard: View {
         .allowsHitTesting(exitOffset == 0)
     }
 
-    private var caption: some View {
-        // The symbols take the title's size, so large text grows them beside it instead of over it.
-        HStack(spacing: 8) {
-            if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-            tab.previewIcon(size: iconSize, theme: theme).frame(width: iconSize, height: iconSize)
-            Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
+    private struct Page: View {
+        @Environment(\.tabPageShape) private var shape
+        let tab: BrowserTab
+        let stacked: Bool
+        let focused: Bool
+        let flying: Bool
+        let place: (CGRect, CGRect) -> Void
+
+        var body: some View {
+            if let shape {
+                // Cards keep the shape of the whole display, like the pages they show.
+                Color.clear
+                    .aspectRatio(shape.aspect, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        TabPreview(tab: tab, shape: shape)
+                    }
+                    .overlay {
+                        let outline = RoundedRectangle(cornerRadius: shape.radius)
+                        outline.strokeBorder(.white.opacity(focused ? 0.42 : 0.22), lineWidth: 1)
+                    }
+                    .background {
+                        RoundedRectangle(cornerRadius: shape.radius)
+                            .fill(shape.theme.paper)
+                            .shadow(color: .black.opacity(0.24), radius: stacked ? 16 : 8, y: 6)
+                    }
+                    .opacity(flying ? 0 : 1)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: { place($0, shape.screen) })
+                    .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
+            }
         }
-        .font(stacked ? .headline : .footnote.weight(.medium))
-        .foregroundStyle(theme.ink)
+    }
+
+    private var caption: some View {
+        Caption(tab: tab, stacked: stacked, focused: focused)
+    }
+
+    private struct Caption: View {
+        @ObservedObject var tab: BrowserTab
+        let stacked: Bool
+        let focused: Bool
+        @Environment(\.browserTheme) private var theme
+        @Environment(\.dynamicTypeSize) private var typeSize
+        @ScaledMetric(relativeTo: .footnote) private var iconSize: CGFloat = 16
+        @State private var inset: CGFloat = 44
+
+        var body: some View {
+            if stacked {
+                label
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 12)
+                    .padding(.trailing, inset)
+                    .frame(minHeight: 36)
+                    .onGeometryChange(for: CGFloat.self, of: { max(44, $0.size.width * 0.22) }) { inset = $0 }
+            } else {
+                label
+            }
+        }
+
+        private var label: some View {
+            // The symbols take the title's size, so large text grows them beside it instead of over it.
+            HStack(spacing: 8) {
+                if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
+                tab.previewIcon(size: iconSize, theme: theme).frame(width: iconSize, height: iconSize)
+                Text(tab.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
+            }
+            .font(stacked ? .headline : .footnote.weight(.medium))
+            .foregroundStyle(theme.ink)
+        }
     }
 
     /// Whether the tab is picked, or the button that closes it, in the corner of its page.

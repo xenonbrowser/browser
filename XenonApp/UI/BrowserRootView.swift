@@ -20,8 +20,7 @@ struct BrowserRootView: View {
         var bottom: CGFloat
         var occlusions: [CGRect]
     }
-    /// Suppress only layout passes that move the window edges or status cluster.
-    @State private var settledMetrics: WindowMetrics?
+    @State private var hasWindow = false
     @State private var sheet: BrowserSheet.Presentation?
     /// A report alert's tap: one report's details, or My Reports for a bundled alert.
     private enum ReportRequest: Equatable { case list, item(UUID), details(UUID) }
@@ -416,7 +415,7 @@ struct BrowserRootView: View {
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
-        settledMetrics != nil && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+        hasWindow && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
             sheet == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
@@ -563,21 +562,24 @@ struct BrowserRootView: View {
             .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights,
                              content: sheetContent)
             .sheet(item: presentation(highlights: false), content: sheetContent)
-            .environment(\.showSheet) { destination, tab in
-                sheet = .init(destination: destination, tab: tab)
-            }
-            .environment(\.openReportedFix, openReportedFix)
-            .environment(\.openDownload) { openedDownload = $0 }
             .opensDownload($openedDownload, covers: $showsDownload)
             .onChange(of: browser.tabManager.tabs) { _, tabs in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab,
                    !tabs.contains(where: { $0.id == tab.id }) { self.sheet = nil }
             }
-            .transaction { if settledMetrics != metrics { $0.disablesAnimations = true } }
-            .onChange(of: metrics, initial: true) { _, updated in
-                if updated.window != .zero { settledMetrics = updated }
+            // A size or status-band change overrides animation for this transaction.
+            // Writing each measurement back into view state laid out the whole workspace again.
+            .transaction(value: metrics) { $0.disablesAnimations = true }
+            .transaction { if !hasWindow { $0.disablesAnimations = true } }
+            .onChange(of: metrics.window != .zero, initial: true) { _, ready in
+                if ready { hasWindow = true }
             }
         }
+        .environment(\.showSheet) { destination, tab in
+            sheet = .init(destination: destination, tab: tab)
+        }
+        .environment(\.openReportedFix, openReportedFix)
+        .environment(\.openDownload) { openedDownload = $0 }
         .background {
             // From iOS 27.3 a view hears only of the regions that overlap it, so the status band's are asked for by
             // the view that lies under it.

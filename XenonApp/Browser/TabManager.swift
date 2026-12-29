@@ -127,7 +127,7 @@ final class TabManager {
     }
 
     /// Older snapshots contain bookmarks. Their id, title and URL decode without a position.
-    struct ClosedTab: Identifiable, Codable, Sendable {
+    struct ClosedTab: Identifiable, Codable, Equatable, Sendable {
         let id: UUID
         let title: String
         let url: URL?

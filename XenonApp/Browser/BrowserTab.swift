@@ -49,6 +49,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var canGoForward = false
     #if DEBUG || XENON_DEV
     // Include render counts in the navigation trace without logging every frame.
+    var cardEvaluations = 0
     var chromeEvaluations = 0
     var webViewUpdates = 0
     #endif
@@ -1669,7 +1670,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO isLoading=\(webView.isLoading) progress=\(String(format: "%.2f", webView.estimatedProgress))")
                         #if DEBUG || XENON_DEV
-                        DiagnosticLog.record("tab[\(self.shortID)] renders chrome=\(self.chromeEvaluations) web=\(self.webViewUpdates)")
+                        DiagnosticLog.record("tab[\(self.shortID)] renders chrome=\(self.chromeEvaluations) web=\(self.webViewUpdates) cards=\(self.cardEvaluations)")
                         #endif
                         self.isLoading = webView.isLoading
                         self.noteDisplayedPage(in: webView)

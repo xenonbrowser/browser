@@ -465,9 +465,7 @@ struct NewTabView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {
                 ForEach(browser.profile.shortcuts.prefix(shown)) { favorite in
-                    FavoriteTile(favorite: favorite, tab: tab, browser: browser, fetches: fetchesIcons,
-                                 interactive: previewInsets == nil)
-                        .equatable()
+                    startTile(.favorite(favorite))
                 }
                 if !addInHeading {
                     addFavorite
@@ -479,41 +477,32 @@ struct NewTabView: View {
                 }
             }
         case .recent:
-            cards(section, visits, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
+            cards(section, visits, all: .history) { .recent($0.title, $0.url) }
         case .recentlyClosed:
-            cards(section, closed, all: .recentlyClosed) { closed in
-                if let url = closed.url {
-                    card(closed.title, url) { browser.tabManager.reopen(closed, in: tab) }
-                }
-            }
+            cards(section, closed, all: .recentlyClosed, item: StartPageTile.Item.closed)
         case .readingList:
-            cards(section, browser.profile.readingList, all: .reading) { page in
-                ReadingLink(page: page, tab: tab, open: open) { action in
-                    StartCard(title: page.title, url: page.url, fetches: fetchesIcons, open: action)
-                        .overlay(alignment: .topTrailing) {
-                            if page.offlineCopy != nil {
-                                Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Available offline").padding(6)
-                            }
-                        }
-                }
-            }
+            cards(section, browser.profile.readingList, all: .reading, item: StartPageTile.Item.reading)
         case .bookmarks:
-            cards(section, browser.profile.bookmarks, all: .bookmarks) { page in card(page.title, page.url, bookmark: page) { open(page.url) } }
+            cards(section, browser.profile.bookmarks, all: .bookmarks, item: StartPageTile.Item.bookmark)
         }
+    }
+
+    private func startTile(_ item: StartPageTile.Item) -> some View {
+        StartPageTile(item: item, tab: tab, browser: browser, fetches: fetchesIcons, interactive: previewInsets == nil)
+            .equatable()
     }
 
     /// Show the first two rows of each nonempty section, with its full list behind the heading.
     @ViewBuilder
-    private func cards<Page: Identifiable, Card: View>(_ section: StartSection, _ pages: [Page],
-                                                       all: BrowserSheet? = nil,
-                                                       @ViewBuilder card: @escaping (Page) -> Card) -> some View {
+    private func cards<Page: Identifiable>(_ section: StartSection, _ pages: [Page], all: BrowserSheet,
+                                           item: @escaping (Page) -> StartPageTile.Item) -> some View {
         let available = min(paneWidth, Self.column) - 2 * Self.margin - gutter.leading - gutter.trailing
         let columns = BrowserLayout.cardColumns(3, availableWidth: available, accessibilityText: typeSize.isAccessibilitySize)
-        StartHeading(section.title, styled: true, all: all.map { list in { show(list, tab) } })
+        StartHeading(section.title, styled: true, all: { show(all, tab) })
         let items = pages.prefix(columns * BrowserLayout.startCardRows)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns), spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, page in
-                card(page)
+                startTile(item(page))
                     .overlay(alignment: .bottom) {
                         if index + columns < items.count { Divider().padding(.horizontal, 12) }
                     }
@@ -531,16 +520,6 @@ struct NewTabView: View {
             Color.clear.xenonPanel()
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
         }
-    }
-
-    /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
-    private func card(_ title: String, _ url: URL, bookmark: Bookmark? = nil, open: @escaping () -> Void) -> some View {
-        StartCard(title: title, url: url, fetches: fetchesIcons, open: open)
-            .pageActions(title, url, tab: tab, bookmark: bookmark)
-    }
-
-    private func open(_ url: URL) {
-        browser.openLink(url, in: tab, prefersBundled: true)
     }
 }
 
@@ -723,10 +702,17 @@ struct StartCard: View {
     }
 }
 
-/// A favorite on the start page. The page is drawn again for every change to its tab and to the store, many times
-/// while a new tab opens, and a full page holds every favorite. A tile is only built again when its favorite changes.
-private struct FavoriteTile: View, @MainActor Equatable {
-    let favorite: QuickLink
+/// Reflow the grid and its dividers without rebuilding unchanged links and their menus.
+private struct StartPageTile: View, @MainActor Equatable {
+    enum Item: Equatable {
+        case favorite(QuickLink)
+        case recent(String, URL)
+        case closed(TabManager.ClosedTab)
+        case reading(Bookmark)
+        case bookmark(Bookmark)
+    }
+
+    let item: Item
     let tab: BrowserTab
     /// Read when a tile is used, so it is no reason to draw the tile again.
     let browser: BrowserStore
@@ -736,11 +722,45 @@ private struct FavoriteTile: View, @MainActor Equatable {
     @Environment(\.browserTheme) private var theme
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.favorite == rhs.favorite && lhs.tab === rhs.tab && lhs.fetches == rhs.fetches
+        lhs.item == rhs.item && lhs.tab === rhs.tab && lhs.browser === rhs.browser && lhs.fetches == rhs.fetches
             && lhs.interactive == rhs.interactive
     }
 
     var body: some View {
+        switch item {
+        case .favorite(let favorite):
+            favoriteTile(favorite)
+        case .recent(let title, let url):
+            card(title, url) { open(url) }
+        case .closed(let closed):
+            if let url = closed.url {
+                card(closed.title, url) { browser.tabManager.reopen(closed, in: tab) }
+            }
+        case .bookmark(let page):
+            card(page.title, page.url, bookmark: page) { open(page.url) }
+        case .reading(let page):
+            ReadingLink(page: page, tab: tab, open: open) { action in
+                StartCard(title: page.title, url: page.url, fetches: fetches, open: action)
+                    .overlay(alignment: .topTrailing) {
+                        if page.offlineCopy != nil {
+                            Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Available offline").padding(6)
+                        }
+                    }
+            }
+        }
+    }
+
+    /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
+    private func card(_ title: String, _ url: URL, bookmark: Bookmark? = nil, open: @escaping () -> Void) -> some View {
+        StartCard(title: title, url: url, fetches: fetches, open: open)
+            .pageActions(title, url, tab: tab, bookmark: bookmark)
+    }
+
+    private func open(_ url: URL) {
+        browser.openLink(url, in: tab, prefersBundled: true)
+    }
+
+    @ViewBuilder private func favoriteTile(_ favorite: QuickLink) -> some View {
         let label = StartTile(title: favorite.title) {
             FavoriteIcon(favorite: favorite, fetches: fetches)
                 .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
