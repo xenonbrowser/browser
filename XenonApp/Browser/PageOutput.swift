@@ -262,7 +262,7 @@ extension BrowserTab {
                 }
                 return panel.map { ($0, place.offset) }
             }
-            func restorePosition() {
+            @MainActor func restorePosition() {
                 guard documents == document else { return }
                 if scroll.zoomScale != zoom { scroll.setZoomScale(zoom, animated: true) }
                 if scroll.contentOffset != offset { scroll.contentOffset = offset }
