@@ -59,6 +59,9 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: PageHost, context: Context) {
+        #if DEBUG || XENON_DEV
+        tab.webViewUpdates += 1
+        #endif
         guard let source = tab.loadedWebView, let webView = tab.displayedWebView else { return }
         if host.page !== webView {
             context.coordinator.stopBandAnimation()

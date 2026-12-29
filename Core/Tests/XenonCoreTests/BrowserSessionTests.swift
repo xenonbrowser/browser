@@ -1688,6 +1688,19 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertNotEqual(engine, .brave)
         first.library.toggleBookmark("Saved", url)
         XCTAssertTrue(second.library.isBookmarked(url))
+        let favorite = QuickLink(title: "First", address: " https://shared.example/ ")
+        let duplicate = QuickLink(title: "Second", address: url.absoluteString)
+        first.library.keepShortcut(favorite)
+        first.library.keepShortcut(duplicate)
+        XCTAssertTrue(second.library.isFavorite(url))
+        second.library.toggleFavorite("Shared", url)
+        XCTAssertFalse(first.profile.shortcuts.contains { $0.id == favorite.id })
+        XCTAssertTrue(first.library.isFavorite(url))
+        var edited = duplicate
+        edited.address += "#section"
+        second.library.keepShortcut(edited)
+        XCTAssertFalse(first.library.isFavorite(url))
+        XCTAssertTrue(first.library.isFavorite(try XCTUnwrap(URL(string: edited.address))))
         XCTAssertFalse(refresh.withLock { $0 })
         second.profile.preferences.searchEngine = .brave
         XCTAssertTrue(refresh.withLock { $0 }, "Changing the search engine must refresh its reader in the first window")

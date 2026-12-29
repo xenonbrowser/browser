@@ -182,9 +182,9 @@ struct AddressField<Leading: View, Tools: View>: View {
         .onSubmit(submit)
         .contextMenu {
             if !isEditing {
-                if let url = tab.shareableURL {
+                if tab.url != nil {
                     Button("Copy URL", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.copyLink(url, isPrivate: tab.isPrivate)
+                        UIPasteboard.general.copyLink(tab.shareableURL, isPrivate: tab.isPrivate)
                     }
                     SharePageButton(tab: tab)
                 }

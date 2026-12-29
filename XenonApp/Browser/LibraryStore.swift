@@ -121,13 +121,15 @@ final class LibraryStore {
         guard !browser.retired else { return }
         guard profile.shortcuts.indices.contains(index), let source = profile.shortcuts.firstIndex(where: { $0.id == id }),
               source != index else { return }
-        let item = profile.shortcuts.remove(at: source)
-        profile.shortcuts.insert(item, at: index)
+        var links = profile.shortcuts
+        let item = links.remove(at: source)
+        links.insert(item, at: index)
+        profile.shortcuts = links
         browser.persist(profile.shortcuts, key: Keys.shortcuts)
     }
 
     private func favorite(at url: URL) -> QuickLink? {
-        profile.shortcuts.first { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString == url.absoluteString }
+        profile.favorites.byURL[url.absoluteString]
     }
 
     func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
@@ -157,7 +159,7 @@ final class LibraryStore {
         let open = await suggestedTabs(in: tab)
         guard revision == suggestionRevision, !Task.isCancelled else { return [] }
         let offers = await FavoriteOffers.sections(open: open, visits: suggestedActivity(in: tab).visits,
-                                                   bookmarks: profile.bookmarks, shortcuts: profile.shortcuts)
+                                                   bookmarks: profile.bookmarks, favorites: profile.favorites)
         guard revision == suggestionRevision, !Task.isCancelled else { return [] }
         return offers
     }
@@ -509,13 +511,31 @@ final class LibraryStore {
 extension BrowserStore.Profile {
     private typealias Keys = BrowserStore.Keys
 
+    /// Keep the ordered tiles and their lookup together, including during off-main restoration.
+    struct Favorites: Sendable {
+        let links: [QuickLink]
+        let byURL: [String: QuickLink]
+
+        init(_ links: [QuickLink]) {
+            self.links = links
+            var index: [String: QuickLink] = [:]
+            for link in links {
+                // Several saved addresses can resolve to the same page. Toggle the first visible match.
+                if let key = BrowserAddressResolver.resolveSaved(link.address)?.absoluteString, index[key] == nil {
+                    index[key] = link
+                }
+            }
+            byURL = index
+        }
+    }
+
     fileprivate struct Library: Sendable {
         let bookmarks: [Bookmark]
         let folders: [Bookmark.Path]
         let reading: [Bookmark]?
         let readingIndexIntact: Bool
         let history: [HistoryEntry]
-        let shortcuts: [QuickLink]
+        let favorites: Favorites
     }
 
     /// Reads the saved library away from the main actor and merges it with what is already on screen.
@@ -550,10 +570,10 @@ extension BrowserStore.Profile {
         }
         articles.prune(keeping: saved.reading != nil && saved.readingIndexIntact ? readingList : nil)
         if shortcuts.isEmpty {
-            shortcuts = saved.shortcuts
+            favorites = saved.favorites
         } else {
             let favorites = Set(shortcuts.map(\.address))
-            shortcuts = saved.shortcuts.filter { !favorites.contains($0.address) } + shortcuts
+            shortcuts = saved.favorites.links.filter { !favorites.contains($0.address) } + shortcuts
         }
         if needsAdultPurge { await adultSiteUpdate?.value }
         guard !disposed else { return }
@@ -646,7 +666,7 @@ private extension BrowserStore.SnapshotReader {
                         : read([Bookmark].self, key: BrowserStore.Keys.readingList),
                      readingIndexIntact: !hasDamage(for: BrowserStore.Keys.readingList),
                      history: read([HistoryEntry].self, key: BrowserStore.Keys.history) ?? [],
-                     shortcuts: shortcuts)
+                     favorites: .init(shortcuts))
     }
 }
 
@@ -664,8 +684,8 @@ struct FavoriteOffers: Identifiable {
     var id: String { title }
 
     @concurrent static func sections(open tabs: [OpenTabCandidate], visits: [HistoryEntry],
-                                     bookmarks: [Bookmark], shortcuts: [QuickLink]) async -> [Self] {
-        var taken = Set(shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
+                                     bookmarks: [Bookmark], favorites: BrowserStore.Profile.Favorites) async -> [Self] {
+        var taken = Set(favorites.byURL.keys)
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
             FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
         }

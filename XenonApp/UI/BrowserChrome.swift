@@ -336,6 +336,9 @@ struct BrowserChrome: View {
     }
 
     var body: some View {
+        #if DEBUG || XENON_DEV
+        let _ = tab.chromeEvaluations += 1
+        #endif
         let hasPrompt = profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil || tab.formReload != nil
         let (controls, buttons) = placement
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
@@ -965,7 +968,7 @@ struct BrowserChrome: View {
             case .connection: EmptyView()
             // This one saves the site's zoom. The page menu's own lasts only as long as its tab.
             case .zoom: pageZoomButton(onToolbar: false)
-            case .share: SharePageButton(tab: tab, closesItsMenu: true)
+            case .share: SharePageButton(tab: tab)
             default: menuItem(item)
             }
         }
@@ -1095,22 +1098,15 @@ struct BrowserChrome: View {
 struct SharePageButton: View {
     @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
-    /// Set where the button is gone before the share sheet opens. A `ShareLink` presents from itself.
-    var closesItsMenu = false
 
     var body: some View {
-        if browser.profile.defaultBrowser.eligible, tab.continuationURL != nil {
-            Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareWebPage)
-        } else if closesItsMenu || tab.isPrivate {
-            // The tab must be able to dismiss a private share even after its controls disappear.
-            Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol, action: tab.shareAddress)
-                .disabled(tab.url == nil)
-        } else {
-            // A failed or still loading page can share its address without a rendered document.
-            ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {
-                Label(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol)
+        Button(PageMenuItem.share.title, systemImage: PageMenuItem.share.symbol) {
+            if browser.profile.defaultBrowser.eligible, tab.continuationURL != nil {
+                tab.shareWebPage()
+            } else {
+                tab.shareAddress()
             }
-            .disabled(tab.url == nil)
         }
+        .disabled(tab.url == nil)
     }
 }

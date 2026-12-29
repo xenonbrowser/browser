@@ -129,6 +129,51 @@ final class PageToolsHostedTests: HostedView {
         }
     }
 
+    func testProgressTicksLeaveTheToolbarAndWebViewAlone() async throws {
+        let host = try await toolbarBrowser("tabs,handle,reload")
+        try await host.load(article())
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser, variant: portrait)
+        try await awaitElement("Reload", in: window)
+        tab.isLoading = true
+        try await awaitElement("Stop loading", in: window)
+        try await awaitElement("Loading page", in: window)
+        let root = try XCTUnwrap(window.rootViewController?.view)
+        func flush() {
+            root.setNeedsLayout()
+            root.layoutIfNeeded()
+        }
+        // Drive the same view graph synchronously so other page events cannot enter the sample.
+        tab.title = "Before"
+        flush()
+        let chrome = tab.chromeEvaluations
+        let web = tab.webViewUpdates
+        for tick in 1...20 {
+            tab.estimatedProgress = Double(tick) / 20
+            flush()
+        }
+        XCTAssertEqual(tab.chromeEvaluations - chrome, 0)
+        XCTAssertEqual(tab.webViewUpdates - web, 0)
+        tab.title = "After"
+        flush()
+        XCTAssertGreaterThan(tab.chromeEvaluations, chrome)
+        XCTAssertGreaterThan(tab.webViewUpdates, web)
+    }
+
+    func testShareCleansTheAddressOnlyWhenPressed() async throws {
+        let host = try await toolbarBrowser("tabs,handle,share")
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        _ = tab.displayWebView()
+        tab.url = try XCTUnwrap(URL(string: "https://example.org/article"))
+        let observer = tab.standIn
+        let window = try host.mount(.browser, variant: portrait)
+        try await awaitElement("Share", in: window)
+        XCTAssertEqual(observer.linksCleaned, 0)
+        try await press("Share", in: window)
+        try await dismissShareSheet(in: window)
+        XCTAssertEqual(observer.linksCleaned, 1)
+    }
+
     func testPrivateShareSheetDisappearsOnLock() async throws {
         let host = try await toolbarBrowser("tabs,handle,share")
         await host.browser.privacy.setPrivateLock(true)

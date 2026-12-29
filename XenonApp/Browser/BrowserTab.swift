@@ -47,12 +47,30 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var showsConnection = false
     @Published var canGoBack = false
     @Published var canGoForward = false
-    @Published var estimatedProgress = 0.0
+    #if DEBUG || XENON_DEV
+    // Include render counts in the navigation trace without logging every frame.
+    var chromeEvaluations = 0
+    var webViewUpdates = 0
+    #endif
+    // Only the progress bar reads the fraction. Reload and Stop observe loading transitions independently.
+    @MainActor @Observable
+    final class LoadProgress {
+        var estimatedProgress = 0.0
+        var isLoading = false
+    }
+    private let progress = LoadProgress()
+    var estimatedProgress: Double {
+        get { progress.estimatedProgress }
+        set { progress.estimatedProgress = newValue }
+    }
+    var isLoading: Bool {
+        get { progress.isLoading }
+        set { progress.isLoading = newValue }
+    }
     @Published var controls = ControlsVisibility.shown
     /// Whether the controls stand on their other edges for a moment, clear of what they rest over. Their stored
     /// places stay as they are; the next page brings them back there.
     @Published var controlsAside = false
-    @Published var isLoading = false
     private struct FailedNavigation {
         let error: PageError
         /// The page WebKit still holds under the error, because the failed load never replaced it.
@@ -1575,7 +1593,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func observeWebView(_ webView: WKWebView) {
         observations = [
             webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.loadedWebView === webView, self.failedNavigation == nil else { return }
                     self.title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                         ?? webView.url.map(Self.publicURL)?.host ?? self.url?.host
@@ -1583,7 +1601,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     // A login token never reaches the address field, the share sheet or a saved session.
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO url=\(DiagnosticLog.redacted(webView.url, isPrivate: self.isPrivate))")
@@ -1596,7 +1614,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             // The band above the page is redrawn when the colour the page names for browser chrome changes.
             webView.observe(\.themeColor) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
                         self.objectWillChange.send()
@@ -1604,7 +1622,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.underPageBackgroundColor) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO underPage=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
                         self.objectWillChange.send()
@@ -1612,25 +1630,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor in self?.syncCanGoBack() }
+                MainActor.assumeIsolated { self?.syncCanGoBack() }
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if self?.loadedWebView === webView { self?.canGoForward = webView.canGoForward }
                 }
             },
             webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor in self?.objectWillChange.send() }
+                MainActor.assumeIsolated { self?.objectWillChange.send() }
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if self?.loadedWebView === webView { self?.estimatedProgress = webView.estimatedProgress }
                 }
             },
             webView.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     if let self, self.loadedWebView === webView {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO isLoading=\(webView.isLoading) progress=\(String(format: "%.2f", webView.estimatedProgress))")
+                        #if DEBUG || XENON_DEV
+                        DiagnosticLog.record("tab[\(self.shortID)] renders chrome=\(self.chromeEvaluations) web=\(self.webViewUpdates)")
+                        #endif
                         self.isLoading = webView.isLoading
                         self.noteDisplayedPage(in: webView)
                     }

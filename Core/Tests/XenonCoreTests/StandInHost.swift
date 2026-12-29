@@ -48,7 +48,11 @@ final class StandInHost: BrowserTabHost {
         if let handLink { return await handLink(url, app) }
         return await window?.handLink(url, to: app, from: tab) == true
     }
-    func cleanLink(_ url: URL, in tab: BrowserTab) -> URL { window?.cleanLink(url, in: tab) ?? url }
+    private(set) var linksCleaned = 0
+    func cleanLink(_ url: URL, in tab: BrowserTab) -> URL {
+        linksCleaned += 1
+        return window?.cleanLink(url, in: tab) ?? url
+    }
     func linkVerdict(for url: URL, in tab: BrowserTab) -> LinkVerdict {
         linkVerdict?(url) ?? window?.linkVerdict(for: url, in: tab) ?? .stay
     }

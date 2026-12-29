@@ -324,7 +324,11 @@ final class BrowserStore {
             return existing.count == 1 && existing.contains(id)
         }
 
-        var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
+        var favorites = Favorites([]) { didSet { invalidateSuggestions() } }
+        var shortcuts: [QuickLink] {
+            get { favorites.links }
+            set { favorites = Favorites(newValue) }
+        }
         var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
         var readingList: [Bookmark]
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
@@ -499,7 +503,6 @@ final class BrowserStore {
             folders = []
             bookmarks = []
             readingList = []
-            shortcuts = []
             history = []
             unrecordedSites = []
             shieldExceptions = []
