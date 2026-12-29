@@ -316,6 +316,12 @@ extension View {
     /// For pages with fields whose keyboard has no key that lowers it, such as a number pad or a field of many lines.
     func hidesKeyboard() -> some View { modifier(KeyboardHiding()) }
 
+    /// Only release or cancellation resets GestureState to nil. Crossing the starting point is still a drag.
+    func animateDragReset(_ translation: CGSize?, with motion: Animation?) -> some View {
+        let resting = translation == nil
+        return animation(resting ? motion : nil, value: resting)
+    }
+
     func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true, draggable: Bool = false) -> some View {
         background {
             BrowserGlass(shape: shape)
