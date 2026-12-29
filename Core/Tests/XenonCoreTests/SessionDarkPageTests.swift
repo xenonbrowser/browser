@@ -404,8 +404,13 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let window = try showing(view, style: .dark)
         defer { window.isHidden = true; window.rootViewController = nil }
         await completedNavigation(of: tab) { tab.load(page) }
+        // The page is checked before its next paint, or a little later when the last check was slow.
         func check(_ expected: String, line: UInt = #line) async throws {
-            let color = try await view.evaluateJavaScript("getComputedStyle(document.body).backgroundColor")
+            let color = try await view.callAsyncJavaScript("""
+                const color = () => getComputedStyle(document.body).backgroundColor;
+                for (let frames = 0; frames < 300 && color() !== expected; frames++) await new Promise(requestAnimationFrame);
+                return color();
+                """, arguments: ["expected": expected], contentWorld: .page)
             XCTAssertEqual(color as? String, expected, line: line)
         }
         let themed = "rgb(24, 26, 27)", original = "rgb(255, 255, 255)"
@@ -426,7 +431,6 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
             _ = try await view.callAsyncJavaScript("""
                 const sheet = document.querySelector('link').sheet;
                 sheet.cssRules[0].style.colorScheme = scheme;
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 """, arguments: ["scheme": scheme], contentWorld: .page)
             try await check(expected)
         }

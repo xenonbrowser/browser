@@ -221,6 +221,37 @@ struct PageToolsTests {
         #expect(try await run("__xenonSetDark.authorDark()", in: view) as? Bool == false)
     }
 
+    /// Each check restyles the whole page, so a site that adds hundreds of stylesheets must not get one for each.
+    @Test(.timeLimit(.minutes(1))) func aPageThatKeepsAddingStylesIsCheckedOnceAFrameAndRestsAfterACostlyCheck() async throws {
+        let view = await page("<!doctype html><p>Text</p>")
+        let engine = """
+        let on = true;
+        globalThis.DarkReader = {isEnabled: () => on, enable() { on = true; }, disable() { on = false; }, setFetchMethod() {}};
+        """
+        try await run("void " + PageTools.darkPage(engine: engine) + "(true)", in: view)
+        let checks = try await view.callAsyncJavaScript("""
+        // Hold the frames and the clock. A check takes 20 ms.
+        let count = 0, clock = 1000, frames = [];
+        const computed = getComputedStyle;
+        window.getComputedStyle = node => { count++; clock += 20; return computed(node); };
+        window.requestAnimationFrame = callback => frames.push(callback);
+        performance.now = () => clock;
+        const draw = () => { frames.splice(0).forEach(callback => callback(clock)); return count; };
+        const add = async css => {
+          const style = document.createElement('style');
+          style.textContent = css;
+          await new Promise(loaded => { style.onload = loaded; document.head.append(style); });
+        };
+        for (let i = 0; i < 30; i++) await add(`.part${i} { color: red }`);
+        const burst = [count, draw()];
+        await add(':root { color-scheme: dark }');
+        const resting = draw();
+        clock += 1000;
+        return [...burst, resting, draw(), Number(DarkReader.isEnabled())];
+        """, contentWorld: .defaultClient)
+        #expect(checks as? [Int] == [0, 1, 1, 2, 0], "The last style, added during the rest, still counts")
+    }
+
     @Test func aDarkPageKeepsPicturesAndThePagesOwnFilters() async throws {
         let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
             + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"
