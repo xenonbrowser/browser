@@ -27,8 +27,24 @@
   }
 
   // The choice belongs to the tab. Only the need to recolor belongs to this document.
+  // Each check restyles the whole page, which can take 100 ms or more, and a large site adds hundreds of
+  // stylesheets as it loads. Every reason to check shares one check before the next paint.
+  // ponytail: resting for four times what a check took leaves the page most of its time. Under constant
+  // changes a site's own theme switch waits that long.
+  let frame = null, rested = 0;
+  const check = () => {
+    cancelAnimationFrame(frame);
+    frame = null;
+    const start = performance.now();
+    apply(!authorDark());
+    const end = performance.now();
+    rested = end + 4 * (end - start);
+  };
   const refresh = () => {
-    if (setDark.requested) apply(!authorDark());
+    frame ??= requestAnimationFrame(function wait() {
+      if (performance.now() < rested) frame = requestAnimationFrame(wait);
+      else check();
+    });
   };
   const source = node => node?.matches?.('style:not(.darkreader), link[rel~="stylesheet" i], meta[name="color-scheme" i]');
   const changes = new MutationObserver(records => {
@@ -44,14 +60,6 @@
   // The two worlds share a tab's setup channel. Only this document uses this signal.
   const changed = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const watchScheme = () => document.dispatchEvent(new CustomEvent(channel, {detail: changed}));
-  let frame = null;
-  function schemeChanged() {
-    if (frame !== null) return;
-    frame = requestAnimationFrame(() => {
-      frame = null;
-      refresh();
-    });
-  }
   function setDark(requested) {
     if (requested !== setDark.requested) {
       setDark.requested = requested;
@@ -60,7 +68,7 @@
         changes.observe(document, {subtree: true, childList: true, characterData: true,
           attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
         appearance.addEventListener('change', refresh);
-        document.addEventListener(changed, schemeChanged);
+        document.addEventListener(changed, refresh);
         // WebKit can start either world first. Ask now and again if the page starts later.
         document.addEventListener(channel + '-ready', watchScheme, {once: true});
         watchScheme();
@@ -69,7 +77,7 @@
       } else {
         changes.disconnect();
         appearance.removeEventListener('change', refresh);
-        document.removeEventListener(changed, schemeChanged);
+        document.removeEventListener(changed, refresh);
         document.removeEventListener(channel + '-ready', watchScheme);
         document.dispatchEvent(new CustomEvent(channel));
         if (frame !== null) cancelAnimationFrame(frame);
@@ -85,6 +93,8 @@
   }
   // Whether the page is dark on its own. Other scripts in this world ask here.
   setDark.authorDark = authorDark;
+  // Runs a waiting check now, for a script about to say that the page is ready to show.
+  setDark.settle = () => { if (frame !== null) check(); };
   return globalThis.__xenonSetDark = setDark;
 })(function transform(enabled) {
   if (!enabled) {
