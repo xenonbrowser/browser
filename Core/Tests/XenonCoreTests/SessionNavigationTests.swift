@@ -68,8 +68,12 @@ extension BrowserSessionTests {
                 """.utf8))
         }
         let origin = try banner.url()
-        let parent = try LocalPageFixture { _ in
-            ("text/html", Data("<iframe src='\(origin.absoluteString)'></iframe>".utf8))
+        let parent = try LocalPageFixture { path in
+            if path != "/" { return ("text/html", Data("<p>Embedded article</p>".utf8)) }
+            return ("text/html", Data("""
+                <iframe src="/article"></iframe>
+                <iframe src="\(origin.absoluteString)"></iframe>
+                """.utf8))
         }
         defer { withExtendedLifetime(parent) {} }
         let page = try inPrivateFrame ? parent.url() : origin
@@ -78,13 +82,27 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
-        await completedNavigation(of: tab) { tab.load(page) }
-        let scripts = view.configuration.userContentController.userScripts
-        guard scripts.contains(where: { $0.injectionTime == .atDocumentEnd && !$0.isForMainFrameOnly }) else {
-            return XCTFail("No document-end script for all frames. Saved choices: \(banner.submissions("/saved"))")
+        let controller = view.configuration.userContentController
+        if inPrivateFrame {
+            // Install the probe after the tab has installed its scripts, before the next document starts.
+            guard await completedNavigation(of: tab, action: { tab.load(page.appendingPathComponent("start")) }) else { return }
+            controller.addUserScript(WKUserScript(source: """
+                const repeat = window.setInterval.bind(window);
+                window.scans = 0;
+                window.setInterval = (...args) => { window.scans++; return repeat(...args); };
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: PageTools.consentWorld))
         }
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         await fulfillment(of: [saved], timeout: 15)
         XCTAssertEqual(banner.submissions("/saved"), ["POST [true,false,false,false,false]"])
+        if inPrivateFrame {
+            let source = await PageTools.consentSource.value?.engine
+            let script = try XCTUnwrap(controller.userScripts.first { $0.source == source })
+            XCTAssertTrue(script.isForMainFrameOnly, "Ordinary frames receive the entire consent engine")
+            let scans = try await view.callAsyncJavaScript("return [window.scans, frames[0].scans]",
+                                                           contentWorld: PageTools.consentWorld)
+            XCTAssertEqual(scans as? [Int], [1, 0], "The embedded article must not start a consent scan")
+        }
     }
 
     func testOneTrustRejectsOptionalCookiesWithoutASettingsButton() async throws {
@@ -219,7 +237,7 @@ extension BrowserSessionTests {
     }
 
     func testChefCookieDeclinesProfiling() async throws {
-        try await checkChefCookie(control: #"<input type="checkbox" checked>"#, saved: "[[true,false]]")
+        try await checkChefCookie(control: #"<input type="checkbox" checked>"#, saved: "[[true,false]]", inFrame: true)
     }
 
     func testChefCookieKeepsProfilingOff() async throws {
@@ -234,7 +252,7 @@ extension BrowserSessionTests {
         try await checkChefCookie(control: #"<input type="checkbox" checked onclick="return false">"#, saved: "[]")
     }
 
-    private func checkChefCookie(control: String, saved: String) async throws {
+    private func checkChefCookie(control: String, saved: String, inFrame: Bool = false) async throws {
         try await checkAnswer(to: """
             <div class="chefcookie" id="cc-banner">
               <button class="chefcookie__button--settings">Settings</button>
@@ -255,7 +273,7 @@ extension BrowserSessionTests {
             };
             const report = () => panel.hidden ? 'unopened' : JSON.stringify(saves);
             </script>
-            """, reports: saved)
+            """, reports: saved, inFrame: inFrame)
     }
 
     func testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies() async throws {
@@ -352,7 +370,7 @@ extension BrowserSessionTests {
 
     func testDataGrailBannerSavesOnlyRequiredCookies() async throws {
         try await checkDataGrail(layer: #"<button class="dg-button accept_all">Accept All</button>"#
-            + #"<button class="dg-button reject_all">Reject All</button>"#, reports: #"["reject_all"]"#)
+            + #"<button class="dg-button reject_all">Reject All</button>"#, reports: #"["reject_all"]"#, inFrame: true)
     }
 
     func testDataGrailOptOutNoticeClosesWithTheSavedChoice() async throws {
@@ -370,7 +388,7 @@ extension BrowserSessionTests {
         """
 
     /// DataGrail's banner as traeger.com shows it. Closing it before a choice is stored would turn every category on.
-    private func checkDataGrail(layer: String, saved: String? = nil, reports: String) async throws {
+    private func checkDataGrail(layer: String, saved: String? = nil, reports: String, inFrame: Bool = false) async throws {
         let cookie = saved.map { "document.cookie = 'datagrail_consent_preferences=\($0); path=/';" } ?? ""
         try await checkAnswer(to: """
             <aside class="dg-consent-banner dg-bottom"></aside>
@@ -386,11 +404,11 @@ extension BrowserSessionTests {
             };
             const report = () => JSON.stringify(actions);
             </script>
-            """, reports: reports)
+            """, reports: reports, inFrame: inFrame)
     }
 
     /// Loads a banner page and compares what its `report()` returns once the engine has finished with it.
-    private func checkAnswer(to body: String, reports: String,
+    private func checkAnswer(to body: String, reports: String, inFrame: Bool = false,
                              file: StaticString = #filePath, line: UInt = #line) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -399,6 +417,7 @@ extension BrowserSessionTests {
         await browser.privacy.prepareContentRules()
         let banner = try LocalPageFixture { path in
             if path == "/" { return ("text/html", Data("<title>Start</title>".utf8)) }
+            if path == "/embed" { return ("text/html", Data("<iframe src='/banner'></iframe>".utf8)) }
             if path == "/finished" { return ("text/plain", Data()) }
             return ("text/html", Data("""
                 <!doctype html><meta charset="utf-8">\(body)
@@ -422,8 +441,8 @@ extension BrowserSessionTests {
             const finish = () => document.dispatchEvent(new Event('finished'));
             window.focus = () => { focusWindow(); finish(); };
             window.setTimeout = (run, delay) => later(delay === 5000 ? () => { run(); finish(); } : run, delay);
-            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .world(name: "XenonConsent")))
-        let next = page.appendingPathComponent("banner")
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: !inFrame, in: PageTools.consentWorld))
+        let next = page.appendingPathComponent(inFrame ? "embed" : "banner")
         guard await completedNavigation(of: tab, action: { tab.load(next) }) else { return }
         await fulfillment(of: [finished], timeout: 15)
         XCTAssertEqual(banner.submissions("/finished"), ["POST \(reports)"], file: file, line: line)
@@ -441,7 +460,7 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let controller = view.configuration.userContentController
         await completedNavigation(of: tab) { tab.load(page) }
-        let source = await PageTools.consentSource.value
+        let source = await PageTools.consentSource.value?.engine
         let consent = try XCTUnwrap(source)
         XCTAssertTrue(controller.userScripts.contains { $0.source == consent })
         fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)

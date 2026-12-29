@@ -10,7 +10,7 @@ final class SessionCookieRulesTests: BrowserSessionTestCase {
     /// or off, known or unknown to the rule, with its refusal or the elements it looks for first missing, and with one
     /// more category that the rule has no name for.
     func testNoBundledRuleAcceptsOptionalCookies() async throws {
-        let source = await PageTools.consentSource.value
+        let source = await PageTools.consentSource.value?.engine
         let script = try XCTUnwrap(source)
         let list = try XCTUnwrap(Bundle.main.resourceURL).appending(path: "ConsentOMatic/Rules.json")
         let rules = try String(contentsOf: list, encoding: .utf8)
@@ -20,8 +20,16 @@ final class SessionCookieRulesTests: BrowserSessionTestCase {
         context.exceptionHandler = { errors.append($1?.toString() ?? "") }
         context.evaluateScript(Self.modelledPages)
         context.evaluateScript("""
+            let serializedRules = 0, serializedSaves = 0;
             const engine = function(only, window, document, location, setTimeout, setInterval, clearTimeout, clearInterval,
                                     MutationObserver, HTMLElement, console) {
+            // Count work in the shipped script only, leaving the fixture's rule copies out.
+            const JSON = Object.create(globalThis.JSON);
+            JSON.stringify = (value, ...args) => {
+              if (value?.methods) serializedRules++;
+              if (value?.name === 'SAVE_CONSENT') serializedSaves++;
+              return globalThis.JSON.stringify(value, ...args);
+            };
             \(script.replacingCharacters(in: bundled, with: "[only]"))
             };
             const {$schema, ...bundled} = Object.assign({}, ...\(rules));
@@ -43,6 +51,8 @@ final class SessionCookieRulesTests: BrowserSessionTestCase {
         let all = rulesWhere("true")
         XCTAssertEqual(all.subtracting(rulesWhere("run.reached")), [])
         XCTAssertGreaterThan(rulesWhere("run.answered").count, all.count / 2)
+        XCTAssertEqual(context.evaluateScript("serializedRules").toInt32(), 0, "Click checks serialized entire CMP rules")
+        XCTAssertEqual(context.evaluateScript("serializedSaves").toInt32(), 0, "Click checks serialized save methods")
         XCTAssertEqual(errors, [])
     }
 

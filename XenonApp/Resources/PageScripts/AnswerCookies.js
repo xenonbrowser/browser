@@ -1,6 +1,11 @@
 loadEngine => {
   'use strict';
   if (document.contentType !== 'text/html' || !document.body) return;
+  // A delayed reply must not start an engine in a replacement document or start a second one.
+  if (window.top && window !== window.top) {
+    if (window.xenonConsentRequested !== true) return;
+    delete window.xenonConsentRequested;
+  }
   const ancestors = location.ancestorOrigins;
   const origin = ancestors?.length ? ancestors.item(ancestors.length - 1) : location.origin;
   const chrome = {
@@ -35,7 +40,25 @@ loadEngine => {
   const accepts = /(accept|agree|allow)(?!.{0,3}(selected|partial|some|valgte))|optin\b|yes\b|"consent"/i;
   // The last one is a switch chosen for being off.
   const optsIn = /(accept|allow|agree)all(?!.?select)|(?<![a-z]|view.)all(?![a-z])|aria-checked\W*false/i;
-  const optIns = new Set(), opened = new Set(), known = new Set(), checkboxes = [], target = action => JSON.stringify(action.config.target);
+  // Prepare only a matched CMP, before its first method runs. The engine keeps the original
+  // configs, but different methods can name the same target with separate objects.
+  const policies = new WeakMap(), targets = new WeakMap(), target = action => targets.get(action.config);
+  const prepare = cmp => {
+    const policy = {hasConsents: false, saves: new Set()};
+    const visit = (node, saving) => {
+      if (!node || typeof node !== 'object') return;
+      if (Object.hasOwn(node, 'consents')) policy.hasConsents = true;
+      if (node.target) {
+        const name = JSON.stringify(node.target);
+        targets.set(node, name);
+        if (saving) policy.saves.add(name);
+      }
+      for (const child of Object.values(node)) visit(child, saving);
+    };
+    for (const method of rules[cmp.name].methods) visit(method.action, method.name === 'SAVE_CONSENT');
+    policies.set(cmp, policy);
+  };
+  const optIns = new Set(), opened = new Set(), known = new Set(), checkboxes = [];
   let step, choosing = null, refused = false;
   const around = (type, name, body) => {
     const original = type.prototype[name];
@@ -48,6 +71,7 @@ loadEngine => {
     return ConsentEngine.singleton.numClicks > clicks;
   };
   around(CMP, 'runMethod', function(run, name) {
+    if (!policies.has(this)) prepare(this);
     if (!this.isCustomMethod(name)) step = name;
     return run();
   });
@@ -113,14 +137,14 @@ loadEngine => {
     if (refuses.test(name)) return true;
     if (optsIn.test(name) || optIns.has(name)) return false;
     // Some rules save as the last step of answering, with the button their save method names.
-    const saves = step === 'SAVE_CONSENT' || step === 'DO_CONSENT' && JSON.stringify(
-      rules[action.cmp.name].methods.find(method => method.name === 'SAVE_CONSENT') ?? null).includes(name);
+    const policy = policies.get(action.cmp);
+    const saves = step === 'SAVE_CONSENT' || step === 'DO_CONSENT' && policy.saves.has(name);
     if (saves && (checkboxes.some(leftOn) || known.size && control && unknownOn(control))) return false;
     if (refused) return true;
     if (accepts.test(name)) return false;
     if (choosing ? !/save/i.test(name) : !saves && !/accept|agree|allow/i.test(name)) return true;
     // Saving is a refusal too when everything is off, even if the rule has no name for any of it.
-    return !known.size && JSON.stringify(rules[action.cmp.name]).includes('"consents":') && !!control && !unknownOn(control);
+    return !known.size && policy.hasConsents && !!control && !unknownOn(control);
   };
   for (const type of [ClickAction, MultiClickAction]) {
     around(type, 'execute', async function(run) { if (mayPress(this)) await run(); });
@@ -177,7 +201,7 @@ loadEngine => {
         trueAction: {type: 'click', ...inDataGrail('.dg-header-close'), verified: choiceStored}}}}]
   };
   ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, ({handled, clicks}) => {
-    if (handled && clicks > 0) globalThis.webkit?.messageHandlers.xenonCookieAnswer?.postMessage('');
+    if (handled && clicks > 0) globalThis.webkit?.messageHandlers.xenonCookieAnswer?.postMessage('answered');
   });
   // The pinned ChefCookie rule has only an opt-in action. Its Accept button also
   // saves settings, so never let the generic click run without a verified refusal.
