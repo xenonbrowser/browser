@@ -187,7 +187,9 @@ struct SiteSettingsPanel: View {
                         browser.privacy.updateSite(for: tab.url, in: tab) { $0 = updated }
                     }, tab: tab)
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
+                        guard browser.privacy.siteHasOwnSettings(tab.url, in: tab) else { return }
                         browser.privacy.resetSite(for: tab)
+                        if !browser.privacy.siteHasOwnSettings(tab.url, in: tab) { browser.haptics.play(.discard) }
                     }
                     .disabled(!browser.privacy.siteHasOwnSettings(tab.url, in: tab))
                 } header: {

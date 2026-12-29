@@ -577,6 +577,14 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
         return data
     }
 
+    private var strengthReads = 0
+    var hapticStrengthReads: Int { lock.withLock { strengthReads } }
+
+    override func string(forKey key: String) -> String? {
+        if key == BrowserHaptics.Strength.key { lock.withLock { strengthReads += 1 } }
+        return super.string(forKey: key)
+    }
+
     private var writes: [String: Int] = [:]
     private let fixtureName: String
 

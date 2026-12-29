@@ -350,8 +350,11 @@ final class FeedbackHostedTests: HostedView {
         host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
         try await host.load(article())
         let window = try await general(host)
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
         try await submit(in: window)
         try await awaitElement("Feedback Sent", in: window)
+        XCTAssertEqual(taps, 1, "An unfollowed report confirms once")
         XCTAssertNil(accessible("My Reports", in: window))
         XCTAssertNil(accessible("Report Notifications", in: window))
         XCTAssertTrue(try XCTUnwrap(host.feedback.reports).items.isEmpty)

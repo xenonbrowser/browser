@@ -430,6 +430,7 @@ struct PageErrorView: View {
         case .search:
             if let query = error.searchQuery {
                 browser.search(query, in: tab)
+                browser.haptics.play(.tap)
             }
         case .editAddress:
             tab.wantsAddressFocus = true
@@ -541,8 +542,9 @@ enum PageErrorActionKind: Hashable {
 
     var feedback: BrowserHaptics.Feedback {
         switch self {
-        case .closeTab: .actionOwned
-        default: .silent
+        case .closeTab, .search: .actionOwned
+        case .editAddress, .readingList: .automatic
+        case .retry, .reload, .goBack: .silent
         }
     }
 }

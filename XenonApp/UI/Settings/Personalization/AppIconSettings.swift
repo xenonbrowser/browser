@@ -20,6 +20,7 @@ extension AppIconCatalog {
 }
 
 struct AppIconSettings: View {
+    @Environment(BrowserStore.self) private var browser
     @Environment(\.supportStore) private var store
     @State private var catalog = AppIconCatalog(categories: [])
     @State private var selectedID: String?
@@ -74,6 +75,7 @@ struct AppIconSettings: View {
             do {
                 try await store.choose(icon, from: catalog)
                 syncSelection()
+                if selectedID == icon.id { browser.haptics.play(.tap) }
             } catch {
                 errorMessage = error.localizedDescription
                 syncSelection()

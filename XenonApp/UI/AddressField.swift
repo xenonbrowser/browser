@@ -94,6 +94,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             let adjacent = index + (movesBack ? -1 : 1)
             if tabs.indices.contains(adjacent) {
                 browser.tabManager.select(tabs[adjacent])
+                browser.haptics.play(.tap)
             } else if adjacent == tabs.count {
                 browser.tabManager.newTab(isPrivate: tab.isPrivate)
             }

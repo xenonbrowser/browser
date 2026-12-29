@@ -173,7 +173,7 @@ const policy = [
       "Run the synchronous default-browser status query directly in a detached task."],
     [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
     [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
-    [/\bUserDefaults\.didChangeNotification\b(?![^{}]*?\)\s*\.receive\(on:\s*(?:DispatchQueue|RunLoop|OperationQueue)\.main\b)/,
+    [/\bUserDefaults\.didChangeNotification\b(?![^{}]*?\)\s*\.(?:sinkOnMain\b|receive\(on:\s*(?:DispatchQueue|RunLoop|OperationQueue)\.main\b))/,
       "Deliver defaults notifications on main."],
     [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
     [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,

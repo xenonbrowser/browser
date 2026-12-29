@@ -51,6 +51,20 @@ final class TabOverviewHostedTests: HostedView {
         XCTAssertEqual(search.text, "")
     }
 
+    func testTabOptionsConfirmOpeningAndChangingLayoutOnce() async throws {
+        let key = "xenon.tabs.layout"
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("Stack", forKey: key) }
+        let window = try host.mount(.overview)
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
+        try await press("Tab options", in: window)
+        try await awaitElement("Tiles", in: window)
+        XCTAssertEqual(taps, 1)
+        try await press("Tiles", in: window)
+        try await awaitCondition("Tiles selected") { host.defaults.string(forKey: key) == "Tiles" }
+        XCTAssertEqual(taps, 2)
+    }
+
     private let card = "Private tab, Start Page"
 
     private func privateStack() async throws -> UIWindow {

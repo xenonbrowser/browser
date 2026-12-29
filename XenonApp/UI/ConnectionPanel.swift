@@ -41,8 +41,11 @@ extension BrowserTab {
         return siteDataPage == page ? records : nil
     }
 
-    func removeSiteData(_ records: [WKWebsiteDataRecord]) async {
-        await dataStore?.remove(records)
+    @discardableResult
+    func removeSiteData(_ records: [WKWebsiteDataRecord]) async -> Bool {
+        guard let dataStore, !records.isEmpty else { return false }
+        await dataStore.remove(records)
+        return true
     }
 }
 
@@ -230,13 +233,15 @@ struct ConnectionPanel<Tools: View>: View {
             }
         }
         Button("Remove Cookies and Site Data", systemImage: "trash", role: .destructive) {
-            guard let records = siteData, let origin = tab.siteDataPage else { return }
+            guard !removing, let records = siteData, let origin = tab.siteDataPage else { return }
             removing = true
             Task {
                 defer { removing = false }
-                await tab.removeSiteData(records)
-                guard tab.siteDataPage == origin, let remaining = await tab.siteDataRecords() else { return }
-                siteData = remaining
+                let removed = await tab.removeSiteData(records)
+                if tab.siteDataPage == origin, let remaining = await tab.siteDataRecords() {
+                    siteData = remaining
+                }
+                if removed { browser.haptics.play(.discard) }
             }
         }
         .disabled((count ?? 0) == 0 || removing)

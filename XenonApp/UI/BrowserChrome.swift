@@ -408,10 +408,7 @@ struct BrowserChrome: View {
                                             action: browser.haptics.action { showToolbars() })
                     .frame(maxWidth: alone.width)
                     .accessibilityValue(tab.displayHost ?? "")
-                    .accessibilityAction(named: asideTitle) {
-                        tab.controlsAside.toggle()
-                        browser.haptics.play(.tap)
-                    }
+                    .accessibilityAction(named: asideTitle, toggleAside)
                     .help("Show toolbars")
                     .position(x: controls.recallPillCenter.x, y: controls.recallPillCenter.y + band)
                     .transition(.opacity)
@@ -432,9 +429,7 @@ struct BrowserChrome: View {
                         let vertical = abs(move.height) >= abs(move.width)
                         if controls.bar && vertical { return }
                         if controls.bar && across {
-                            guard pinnedRight == nil else { return }
                             withAnimation(motion) { switchEdge() }
-                            browser.haptics.play(.tap)
                         } else if across || vertical {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
@@ -655,7 +650,7 @@ struct BrowserChrome: View {
             let pull = controls.addressAtTop ? drag.translation.height : -drag.translation.height
             if !isEditing, pull > 40, pull > 2 * abs(drag.translation.width) {
                 showTabs()
-                browser.haptics.play(.open)
+                browser.haptics.play(.tap)
             }
         })
     }
@@ -679,7 +674,7 @@ struct BrowserChrome: View {
                 let outward = onRight ? move.width : -move.width
                 // A swipe off the pill's own edge sends the toolbars away.
                 if outward > 30, outward > abs(move.height) {
-                    tab.controls = .away
+                    hideToolbars()
                     return
                 }
                 putDown(buttonsAt: CGPoint(x: pill.midX + move.width, y: pill.midY + move.height))
@@ -694,21 +689,23 @@ struct BrowserChrome: View {
         let rest = BrowserLayout.pillRest(droppedAt: CGPoint(x: point.x + chrome.minX - page.minX, y: point.y),
                                           pane: page.size, address: home.controls.address,
                                           buttons: home.buttons.slots(forward: tab.canGoForward), handle: hasHandle, railTop: railTop)
+        guard tab.controlsAside || (pinnedRight == nil && storedRight != rest.onRight) || fraction != rest.fraction else { return }
         withAnimation(motion) {
             tab.controlsAside = false
             if pinnedRight == nil { storedRight = rest.onRight }
             fraction = rest.fraction
         }
+        browser.haptics.play(.tap)
     }
 
     /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
     @ViewBuilder private func moveActions(bar: Bool = false) -> some View {
         Button("Move to the other edge", action: switchEdge)
         if !bar {
-            Button("Move up") { fraction = max(fraction - 0.1, 0) }
-            Button("Move down") { fraction = min(fraction + 0.1, 1) }
+            Button("Move up") { move(to: max(fraction - 0.1, 0)) }
+            Button("Move down") { move(to: min(fraction + 0.1, 1)) }
         }
-        Button(asideTitle) { tab.controlsAside.toggle() }
+        Button(asideTitle, action: toggleAside)
     }
 
     /// The buttons in a row along the bottom edge, or on the top one in Classic Browser. It has no handle; a swipe
@@ -720,7 +717,7 @@ struct BrowserChrome: View {
         }
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = outward * drag.translation.height
-            if pull > 30, pull > abs(drag.translation.width) { tab.controls = .away }
+            if pull > 30, pull > abs(drag.translation.width) { hideToolbars() }
         })
         .foregroundStyle(toolbarColor)
         .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
@@ -756,21 +753,38 @@ struct BrowserChrome: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             // A tap sends the toolbars away, for a page that does not scroll.
-            .toolbarHold(customize) { if !customizing { tab.controls = .away } }
+            .toolbarHold(customize, tap: hideToolbars)
             .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
             .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
-                                                 aside: tab.controlsAside, move: { fraction = $0 },
+                                                 aside: tab.controlsAside, move: move(to:),
                                                  switchEdge: switchEdge))
-            .accessibilityAction { tab.controls = .away }
-            .accessibilityAction(named: ToolbarButton.hideToolbars.title) { tab.controls = .away }
-            .accessibilityAction(named: asideTitle) {
-                tab.controlsAside.toggle()
-            }
+            .accessibilityAction { hideToolbars() }
+            .accessibilityAction(named: ToolbarButton.hideToolbars.title, hideToolbars)
+            .accessibilityAction(named: asideTitle, toggleAside)
+    }
+
+    private func hideToolbars() {
+        guard !customizing, tab.controls != .away else { return }
+        tab.controls = .away
+        browser.haptics.play(.tap)
+    }
+
+    private func toggleAside() {
+        tab.controlsAside.toggle()
+        browser.haptics.play(.tap)
+    }
+
+    private func move(to position: Double) {
+        guard fraction != position else { return }
+        fraction = position
+        browser.haptics.play(.tap)
     }
 
     private func switchEdge() {
-        if pinnedRight == nil { storedRight.toggle() }
+        guard pinnedRight == nil else { return }
+        storedRight.toggle()
+        browser.haptics.play(.tap)
     }
 
     @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {

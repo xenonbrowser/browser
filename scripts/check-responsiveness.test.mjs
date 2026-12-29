@@ -53,6 +53,16 @@ for (const [name, layout, violation, message] of [
   });
 }
 
+test("defaults observers must deliver changes on the main thread", () => {
+  const file = "XenonApp/Browser/BrowserHaptics.swift";
+  const findings = sink => check({ [file]: `NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+    .${sink} { update() }` })
+    .filter(finding => finding.startsWith(file));
+  assert.deepEqual(findings("sink"), [`${file}:1 Deliver defaults notifications on main.`]);
+  assert.deepEqual(findings("receive(on: DispatchQueue.main).sink"), []);
+  assert.deepEqual(findings("sinkOnMain"), []);
+});
+
 test("a window that reads its saved tabs or prepares its picture before controls are usable fails", () => {
   const file = "XenonApp/Browser/TabManager.swift";
   const source = readFileSync(join(root, file), "utf8");

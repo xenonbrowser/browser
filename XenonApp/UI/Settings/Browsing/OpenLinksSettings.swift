@@ -50,7 +50,10 @@ struct OpenLinksSettings: View {
         }
         .alert("Reset all app link settings?", isPresented: $confirmsReset) {
             Button("Reset All", role: .destructive) {
-                if !browser.retired { browser.profile.resetLinkRules() }
+                guard !browser.retired else { return }
+                let changed = browser.profile.linkRules != LinkRules()
+                browser.profile.resetLinkRules()
+                if changed { browser.haptics.play(.discard) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

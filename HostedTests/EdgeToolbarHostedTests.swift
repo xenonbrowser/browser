@@ -22,7 +22,10 @@ final class EdgeToolbarHostedTests: HostedView {
             XCTAssertEqual(outcome, result, "Contact lasted \(duration) ms")
         }
 
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
         try await pressHandle(for: 100, liftDelay: 550, expecting: hidden)
+        XCTAssertEqual(taps, 1, "A short contact hides the toolbar once")
         try await restore(in: window)
         try await pressHandle(for: 650, liftDelay: 0, expecting: editor)
     }
@@ -51,18 +54,24 @@ final class EdgeToolbarHostedTests: HostedView {
         tab.controls = .away
         let window = try host.mount(.browser, variant: portrait)
         let frame = try await settledElement("Show toolbars", in: window).accessibilityFrame
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
         let start = CGPoint(x: frame.midX - 5, y: frame.midY)
         try await gesture(in: window, from: start, to: CGPoint(x: start.x, y: start.y - 160))
         try await settledElement("Show toolbars", in: window) { $0.accessibilityFrame == frame }
         XCTAssertEqual(host.defaults.double(forKey: "xenon.pill.fraction"), 0.25)
+        XCTAssertEqual(taps, 0, "An ignored vertical drag stays quiet")
         let center = window.convert(window.bounds, to: window.screen.coordinateSpace).midX
         try await gesture(in: window, from: start, to: CGPoint(x: center - 100, y: start.y))
         let crossed = try await settledElement("Show toolbars", in: window) { $0.accessibilityFrame.midX < center }
         XCTAssertEqual(host.defaults.double(forKey: "xenon.pill.fraction"), 0.25)
+        XCTAssertEqual(taps, 1, "The edge switch confirms once")
+        host.defaults.set("Off", forKey: BrowserHaptics.Strength.key)
         let left = crossed.accessibilityFrame
         try await gesture(in: window, from: CGPoint(x: left.midX + 5, y: left.midY),
                           to: CGPoint(x: left.midX + 100, y: left.midY))
         try await awaitElement("Tabs", in: window)
+        XCTAssertEqual(taps, 1, "Off silences a successful restore")
     }
 
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
