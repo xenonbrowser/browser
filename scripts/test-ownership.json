@@ -364,6 +364,12 @@
     ],
     "darkPages": [
       "@formSignIn",
+      "XenonTests/SessionDarkPageTests/testOffOnlySamplesMainFrameEdgesOncePerPaint",
+      "XenonTests/SessionDarkPageTests/testToggleReachesAFrameStillLoadingAnImage",
+      "XenonTests/SessionDarkPageTests/testBackRestoresTheCurrentDarkPagePreference",
+      "XenonTests/SessionDarkPageTests/testAWaitingSchemeCheckRunsBeforeThePageIsReportedReady",
+      "XenonTests/SessionDarkPageTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
+      "XenonTests/SessionDarkPageTests/testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt",
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageFollowsAppearanceAfterCancelledNavigation",
       "XenonTests/SessionDarkPageTests/testDarkPageUpgradePreservesImplicitAndPrivateChoices",
       "XenonTests/SessionDarkPageTests/testDarkPageButtonKeepsItsChoiceForTheSite",
@@ -378,6 +384,7 @@
       "XenonTests/SessionAppearanceTests/testStatusBandTracksTheBannerAndStickyHeaderWithDarkPagesOff",
       "XenonTests/SessionAppearanceTests/testDarkStatusBandMatchesTheStripAboveTheSiteHeader",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
+      "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOff",
       "XenonTests/SessionViewportTests/testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge",
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
     ],

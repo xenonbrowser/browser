@@ -14,6 +14,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private let channel = UUID()
     private lazy var ruleChanges = WKUserScript(source: PageScripts.app.call("StyleRuleChanges", "'\(channel.uuidString)'"),
                                                 injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    private static let edges = WKUserScript(source: PageScripts.app.call("PageEdges", PageTools.authorDark),
+                                            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient)
 
     private static let engine = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
@@ -34,6 +36,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     // cannot fill the budget before the next toggle discovers them.
     private static let frameLimit = 64
     private var frames: [(id: String, info: WKFrameInfo)] = []
+    private var unthemedFrames: [WKFrameInfo] = []
+    private var hasTheme = false
     // All frames share one document budget. Never queue excess work. Reserve bytes in
     // bounded chunks as they arrive so pending requests don't starve another frame.
     private static let sheetLimit = 4 * 1024 * 1024
@@ -72,21 +76,30 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func install(on controller: WKUserContentController, enabled: Bool) {
-        guard let library else { return }
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
+        controller.addUserScript(Self.edges)
+        guard enabled, let library else { return }
         controller.addUserScript(ruleChanges)
         controller.addUserScript(library)
-        if enabled {
-            controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: false, in: .defaultClient))
-        }
+        controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false, in: .defaultClient))
+    }
+
+    // Off documents run no frame scripts. Keep WebKit's navigation targets so the first
+    // live toggle can still reach a cross-origin frame, even before its load event.
+    func rememberFrame(_ frame: WKFrameInfo) {
+        guard !frame.isMainFrame, installed == false else { return }
+        if unthemedFrames.count == Self.frameLimit { unthemedFrames.removeFirst() }
+        unthemedFrames.append(frame)
     }
 
     func committed() {
         enabled = installed ?? false
+        hasTheme = enabled
         policyTransition = false
         frames.removeAll()
+        unthemedFrames.removeAll()
         document += 1
         cancelFetches()
         attempts = 0
@@ -117,11 +130,28 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     func apply(to view: WKWebView, enabled: Bool) {
         self.enabled = enabled
         if !enabled { stopStylesheets(in: view) }
-        evaluate("__xenonSetDark(\(enabled)); globalThis.__xenonReportBackground?.()", in: view)
+        if enabled, let library, !hasTheme || !unthemedFrames.isEmpty {
+            let bootstrap = """
+            if (typeof globalThis.__xenonSetDark !== 'function') {
+              \(library.source)
+            }
+            __xenonSetDark(true); globalThis.__xenonReportBackground?.()
+            """
+            func start(in frame: WKFrameInfo?) {
+                view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
+                view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
+            }
+            if !hasTheme { start(in: nil) }
+            for frame in unthemedFrames { start(in: frame) }
+            unthemedFrames.removeAll()
+        }
+        evaluate("globalThis.__xenonSetDark?.(\(enabled)); globalThis.__xenonReportBackground?.()", in: view,
+                 includeMain: hasTheme)
+        if enabled { hasTheme = true }
     }
 
-    private func evaluate(_ script: String, in view: WKWebView) {
-        view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil)
+    private func evaluate(_ script: String, in view: WKWebView, includeMain: Bool = true) {
+        if includeMain { view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil) }
         for (id, frame) in frames {
             view.evaluateJavaScript(script, in: frame, in: .defaultClient) { [weak self, weak frame] result in
                 guard case .failure(let error as WKError) = result, error.code == .javaScriptInvalidFrameTarget,
@@ -161,6 +191,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if message.frameInfo.isMainFrame, message.body as? String == "rebuilding" { return replyHandler(heldHeight?(), nil) }
         // A page-cache restore reports its pictures once it has the current theme again.
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
+        if message.frameInfo.isMainFrame, message.body as? String == "enable", enabled, let view = message.webView {
+            hasTheme = false
+            apply(to: view, enabled: true)
+            return replyHandler(nil, nil)
+        }
         let child = message.body as? [String: String]
         let owner = child?["id"]
         let origin = message.frameInfo.securityOrigin

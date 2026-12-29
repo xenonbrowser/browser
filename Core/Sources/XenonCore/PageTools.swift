@@ -3,9 +3,12 @@ import Foundation
 /// Scripts Xenon runs in a page for its Reader, for translation and to turn a page dark. They are here, apart
 /// from the tab that runs them, so that they can be run against a page in a test.
 public enum PageTools {
+    /// The site's colour scheme, even when the user has not asked for recolouring.
+    public static let authorDark = PageScripts.core.call("AuthorDark")
+
     /// Installed in WebKit's isolated client world. Leave the library dormant until the page needs it.
     public static func darkPage(engine: String, channel: UUID = UUID()) -> String {
-        PageScripts.core.call("DarkPage", "function() {\n\(engine)\n}", "'\(channel.uuidString)'")
+        PageScripts.core.call("DarkPage", "function() {\n\(engine)\n}", "'\(channel.uuidString)'", authorDark)
     }
 
     public static func readerSource(in directory: URL) throws -> String {

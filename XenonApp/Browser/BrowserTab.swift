@@ -2030,6 +2030,8 @@ extension BrowserTab: WKNavigationDelegate {
             dialogs.mainFrameDestination = url
             allowedNavigation = true
             traceNavigation("policy allowed", in: webView)
+        } else if let frame = navigationAction.targetFrame, webView === loadedWebView {
+            darkPages?.rememberFrame(frame)
         }
         if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
             // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
