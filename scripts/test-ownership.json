@@ -43,7 +43,10 @@
       "@stackSwipe"
     ],
     "stackSwipe": "XenonUITests/TabOverviewUITests/testStackBrowsesSidewaysAndClosesTheCenteredTabUpward",
-    "pageViewport": "XenonTests/SessionViewportTests/testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight",
+    "pageViewport": [
+      "XenonTests/SessionViewportTests/testDefaultZoomLeavesTheViewportAloneUntilZoomedAndRestoresItOnReset",
+      "XenonTests/SessionViewportTests/testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight"
+    ],
     "zoomSurfaces": [
       "@pageViewport",
       "XenonTests/ViewportHostedTests/testZoomPickerReflectsTheSitesZoom",
