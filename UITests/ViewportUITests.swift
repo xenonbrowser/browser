@@ -1,6 +1,28 @@
 import XCTest
 
 final class ViewportUITests: BrowserUITests {
+    func testFixedBarsFollowTheCameraWhenTurningTheDuoCover() throws {
+        configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
+                   "-xenon.toolbars.clearCamera": "YES", "-xenon.toolbars.clearCamera.open": "YES",
+                   "-xenon.pill.bottom": "NO"])
+        let page = try launchOntoReadingFixture(path: "tabbar")
+        let address = app.textFields["Address"].firstMatch
+        let header = page.buttons["Menu"]
+        let footer = page.buttons["Deals"]
+        XCTAssertTrue(header.appears() && footer.appears() && address.appears())
+        for direction in [UIDeviceOrientation.landscapeLeft, .landscapeRight, .landscapeLeft] {
+            try requireDuoCover(orientation: direction)
+            let window = windowFrame
+            let top = window.minY + (direction == .landscapeLeft ? 82 : 0)
+            let clear = settles {
+                abs(header.frame.minY - top) <= 1 && footer.frame.maxY <= address.frame.minY
+                    && abs(page.frame.width - window.width) <= 1
+            }
+            attachScreenshot(named: "Cover \(direction.rawValue)")
+            XCTAssertTrue(clear, "Expected top \(top), header \(header.frame), footer \(footer.frame), address \(address.frame), page \(page.frame)")
+        }
+    }
+
     func testLowWebFieldBottomHidden() throws {
         try checkLowField(hidden: true)
     }

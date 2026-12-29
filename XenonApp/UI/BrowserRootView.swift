@@ -430,9 +430,8 @@ struct BrowserRootView: View {
         GeometryReader { proxy in
             // A window takes its new bottom inset and sizes one after the other, in any order. A keyboard's inset is
             // left out: the controls move with it.
-            let bottom = proxy.safeAreaInsets.bottom
             let metrics = WindowMetrics(window: viewportSize, workspace: windowSize(in: proxy),
-                                        bottom: BrowserLayout.hasKeyboard(safeBottom: bottom) ? settledMetrics?.bottom ?? bottom : bottom)
+                                        bottom: windowScene?.browserWindow?.safeAreaInsets.bottom ?? proxy.safeAreaInsets.bottom)
             let splitTab = browser.tabManager.splitTab
             let layout = BrowserLayout(size: proxy.size, division: Self.division(in: proxy), split: splitTab != nil)
             // A single website can span the fold. Keep its interactive chrome in
@@ -444,10 +443,10 @@ struct BrowserRootView: View {
                 ZStack(alignment: .topLeading) {
                     if let tab = browser.tabManager.selectedTab {
                         pane(tab, page: primaryFrame, chrome: layout.primary, pinnedRight: sideBySide ? false : nil,
-                             supportsSplit: layout.supportsSplit, controls: controls, in: proxy)
+                             supportsSplit: layout.supportsSplit, controls: controls, metrics: metrics, in: proxy)
                         if let frame = layout.companion, let splitTab {
                             pane(splitTab, page: frame, chrome: frame, pinnedRight: sideBySide ? true : nil,
-                                 supportsSplit: layout.supportsSplit, controls: controls, in: proxy)
+                                 supportsSplit: layout.supportsSplit, controls: controls, metrics: metrics, in: proxy)
                                 .transition(.opacity)
                         }
                     }
@@ -652,9 +651,12 @@ struct BrowserRootView: View {
 
     /// A pane's page, or with `controls` the controls that stand over it.
     private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
-                      controls: Bool, in proxy: GeometryProxy) -> some View {
+                      controls: Bool, metrics: WindowMetrics, in proxy: GeometryProxy) -> some View {
         let (atTop, lane, room) = address(over: chrome, in: proxy)
         let bleed = pageBleed(page, in: proxy)
+        // A half turn can move the camera to the bottom without changing the window size.
+        // In that orientation a zero top is real, even while the keyboard covers the bottom.
+        let cameraBelow = occlusions.contains { $0.minY >= metrics.workspace.height - metrics.bottom }
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.hideKeyboard()
@@ -672,13 +674,15 @@ struct BrowserRootView: View {
             if !controls {
                 BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room,
                             addressOwnsTopRow: addressOwnsTopRow, bleed: bleed,
-                            atWindowTop: page.minY == 0, chromeSize: chrome.size,
+                            cameraBelow: cameraBelow, atWindowTop: page.minY == 0, chromeSize: chrome.size,
                             layout: windowLayout, showTabs: showOverview)
                     .accessibilityHidden(pageControls[tab.id]?.coversPage == true)
             } else if !browser.privacy.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop, style: style,
-                              safeBottom: bleed.bottom, windowControls: windowControls(over: chrome, in: proxy),
+                              safeBottom: bleed.bottom,
+                              hasKeyboard: BrowserLayout.hasKeyboard(safeBottom: bleed.bottom, windowBottom: metrics.bottom),
+                              windowControls: windowControls(over: chrome, in: proxy),
                               ownsTopRow: addressOwnsTopRow, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
@@ -705,6 +709,7 @@ private struct BrowserPage: View {
     /// Whether the address stands in the status bar's row, where a website starts below it.
     let addressOwnsTopRow: Bool
     let bleed: EdgeInsets
+    let cameraBelow: Bool
     let atWindowTop: Bool
     let chromeSize: CGSize
     let layout: ToolbarLayout
@@ -751,7 +756,7 @@ private struct BrowserPage: View {
                     .browserPageFrame(chromeSize, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
                                       showTabs: showTabs)
             } else {
-                BrowserWebView(tab: tab, top: websiteTop, topIsFinal: addressOwnsTopRow && tab.controlsAside,
+                BrowserWebView(tab: tab, top: websiteTop, topIsFinal: cameraBelow || (addressOwnsTopRow && tab.controlsAside),
                                atWindowTop: atWindowTop,
                                keepsBarsBelowTop: tab.siteSettings(tab.url).clearCamera
                                    ?? layouts.clearsCamera(layout).wrappedValue,

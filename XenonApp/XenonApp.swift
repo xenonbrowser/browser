@@ -305,6 +305,15 @@ private struct ScenarioRoot: View {
 }
 #endif
 
+extension UIWindowScene {
+    // Keyboard focus can belong to another window in a split layout.
+    // The browser and its sheets still live in this scene's normal window.
+    var browserWindow: UIWindow? {
+        if let keyWindow, keyWindow.windowLevel == .normal, !keyWindow.isHidden { return keyWindow }
+        return windows.first { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil }
+    }
+}
+
 final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
     private(set) weak var windowScene: UIWindowScene?
     /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
@@ -397,13 +406,7 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         browser = connected
     }
 
-    // Keyboard focus can belong to another window in a split layout.
-    // The browser and its sheets still live in this scene's normal window.
-    fileprivate var browserWindow: UIWindow? {
-        guard let windowScene else { return nil }
-        if let key = windowScene.keyWindow, key.windowLevel == .normal, !key.isHidden { return key }
-        return windowScene.windows.first { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil }
-    }
+    fileprivate var browserWindow: UIWindow? { windowScene?.browserWindow }
 
     /// A single rendered view keeps glass controls, presented sheets and the page in sync.
     /// Never wait for a redraw or block touches while the live window takes over.
