@@ -624,9 +624,11 @@ extension HostedView {
         typealias Enqueue = @convention(c) (UIApplication, Selector, CFTypeRef) -> Void
         let context = unsafeBitCast(method_getImplementation(contextMethod), to: Context.self)(window, contextSelector)
         let enqueue = unsafeBitCast(method_getImplementation(enqueueMethod), to: Enqueue.self)
-        guard context != 0, window.isKeyWindow, window.bounds.contains(window.convert(start, from: window.screen.coordinateSpace))
+        // The simulator drops a touch outside its screen, such as one low in a portrait window on an iPad left in landscape.
+        guard context != 0, window.isKeyWindow, window.screen.bounds.contains(start),
+              window.bounds.contains(window.convert(start, from: window.screen.coordinateSpace))
         else {
-            XCTFail("Gesture needs a point in the hosted key window. Got \(start) for \(window.frame)")
+            XCTFail("Gesture needs a point in the hosted key window and on the screen. Got \(start) for \(window.frame) on \(window.screen.bounds)")
             throw CancellationError()
         }
 

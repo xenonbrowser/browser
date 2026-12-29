@@ -126,15 +126,9 @@ final class ViewportHostedTests: HostedView {
         let (window, web) = try await showPage(buttons: ToolbarButton.standard, page: page, size: HostedSize.padPortrait)
         let home = try await controlFrames(in: window, aside: false)
         let targets = ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"]
-        var covered = false
-        for name in targets {
-            let target = try await frame(name, in: web)
-            if home.values.contains(where: { $0.intersects(target) }) {
-                covered = true
-                break
-            }
-        }
-        XCTAssertTrue(covered, "A target must start under the controls")
+        // The page can still be sliding to its place once the controls rest. Only its footer starts under them.
+        let address = try XCTUnwrap(home["Address, Private Browsing"])
+        _ = try await frame("Footer", in: web) { $0.intersects(address) }
         try choose("Move Aside", from: await menu("Xenon menu", in: window))
         let tabs = try XCTUnwrap(home["Tabs"])
         let aside = try await controlFrames(in: window, aside: true, home: tabs)
