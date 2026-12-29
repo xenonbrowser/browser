@@ -3,8 +3,6 @@
   const r = b ? b.getBoundingClientRect() : null;
   return JSON.stringify({
     ready: document.readyState,
-    href: location.href,
-    title: document.title,
     hasCl: document.querySelector('.cl-single, .cl-feed') !== null,
     bodyLen: b ? b.innerHTML.length : -1,
     sheets: document.styleSheets.length,

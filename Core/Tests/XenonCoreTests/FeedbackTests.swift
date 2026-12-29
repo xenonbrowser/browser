@@ -104,7 +104,7 @@ final class FeedbackTests: XCTestCase {
         let regular = XenonPageContext(url: regularURL, isPrivate: false)
         XCTAssertEqual(regular.defaultSharingMode, .fullURL)
         XCTAssertEqual(regular.sharedSiteValue(for: .domainOnly), "example.com")
-        XCTAssertEqual(regular.sharedSiteValue(for: .fullURL), regularURL.absoluteString)
+        XCTAssertEqual(regular.sharedSiteValue(for: .fullURL), "https://example.com/article")
         XCTAssertNil(regular.sharedSiteValue(for: .omit))
 
         let privateTab = XenonPageContext(url: regularURL, isPrivate: true)
@@ -363,12 +363,29 @@ final class FeedbackTests: XCTestCase {
     }
 
     func testSanitizeDevLogRedactsURLsAndPreservesTimingEvents() {
+        let lifecycle = """
+        [  0.001s] tab[abc] BrowserWebView.makeUIView webView.superview=false win=false
+        [  0.002s] tab[abc] PageHost.didMoveToWindow win=true
+        [  0.003s] tab[abc] PageHost.layoutSubviews frame={{0, 0}, {320, 480}} win=true
+        [  0.004s] tab[abc] BrowserWebView.dismantleUIView
+        """
         let raw = """
+        \(lifecycle)
         [  0.102s] tab[abc] didStartProvisional url=https://secret.example.com/private/path?token=123
         [  0.450s] tab[abc] didFinish url=http://intranet.local/admin theme=rgba(0,0,0,1.00)
+        [  0.500s] schemeHandler url=xenon-bundled://xenonbrowser.com/secret,part
+        [  0.610s] didStartProvisional url=file:///Users/secret/report
+        [  0.700s] didFinish url=data:text/plain,secret%20message
+        [  0.800s] postUncover dom={"href":"relative/secret","title":"A \\"quoted\\" secret","ready":"complete"}
+        [  0.900s] didFail domain=NSURLErrorDomain code=-1202 msg=The server “secret.example.org” could not be verified.
+        [  1.000s] Error connecting to secret.example.net.
+        [  1.100s] Error connecting to PageHost.layoutSubviews.secret.example.
         """
         let sanitized = XenonDiagnosticsSnapshot.sanitizeDevLog(raw)
-        XCTAssertFalse(sanitized.contains("secret.example.com"))
+        XCTAssertTrue(sanitized.hasPrefix(lifecycle), sanitized)
+        XCTAssertFalse(sanitized.contains("secret"), sanitized)
+        XCTAssertTrue(sanitized.contains(#""ready":"complete""#))
+        XCTAssertTrue(sanitized.contains("didFail domain=NSURLErrorDomain code=-1202"))
         XCTAssertFalse(sanitized.contains("token=123"))
         XCTAssertFalse(sanitized.contains("intranet.local"))
         XCTAssertTrue(sanitized.contains("url=<redacted-url>"))
@@ -885,8 +902,9 @@ final class FeedbackTests: XCTestCase {
 
     @MainActor
     func testReviewedPageFieldsMatchTheSubmittedReport() async throws {
-        let page = try XCTUnwrap(URL(string: "https://reader:hunter2@news.example.org/article?q=1#part"))
-        let shared = "https://news.example.org/article?q=1#part"
+        let page = try XCTUnwrap(URL(string: "https://reader:hunter2@news.example.org/article?q=a%26b&Code=1&state=2"
+            + "&token=3&id_token=4&access_token=5&oauth_token=6&error=7&%63ode=8&q=%2B&flag#part"))
+        let shared = "https://news.example.org/article?q=a%26b&q=%2B&flag"
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
         let snapshot = XenonDiagnosticsSnapshot(
             appVersion: "1", buildNumber: "42", osVersion: "iOS", deviceModel: "Fixture",

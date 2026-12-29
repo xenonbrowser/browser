@@ -1676,6 +1676,45 @@ extension BrowserSessionTests {
         for isPrivate in [false, true] { XCTAssertEqual(DiagnosticLog.redacted(nil, isPrivate: isPrivate), "nil") }
     }
 
+    func testPostUncoverDiagnosticsOnlyDescribeXenonPagesWithoutSignInDetails() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        defer { DiagnosticLog.clear() }
+        for (host, allowed) in [("xenonbrowser.com", true), ("docs.xenonbrowser.com", true),
+                                ("evil-xenonbrowser.com.example", false)] {
+            let url = try XCTUnwrap(URL(string: "https://\(host)/page?code=secret#hidden"))
+            guard await completedNavigation(of: tab, action: {
+                view.loadHTMLString("<title>Personal title</title><body>Page</body>", baseURL: url)
+            }) else { return }
+            XCTAssertEqual(tab.url, url)
+            DiagnosticLog.clear()
+            await tab.snapshots.recordPostUncoverSnapshot()
+            let line = DiagnosticLog.text.split(separator: "\n").first { $0.contains("postUncover") }
+            if allowed {
+                let snapshot = try XCTUnwrap(line)
+                XCTAssertTrue(snapshot.contains(#""ready":"complete""#))
+                XCTAssertFalse(snapshot.contains("Personal title"))
+                XCTAssertFalse(snapshot.contains("secret"))
+                XCTAssertFalse(snapshot.contains("hidden"))
+            } else {
+                XCTAssertNil(line)
+            }
+        }
+    }
+
+    func testFeedbackTraceNeverStartsInsideAnAddress() {
+        DiagnosticLog.clear()
+        defer { DiagnosticLog.clear() }
+        DiagnosticLog.record("didStartProvisional url=https://example.org/" + String(repeating: "a", count: 4_000) + "/secret")
+        DiagnosticLog.record("didFinish")
+        let trace = XenonDiagnosticsSnapshot.sanitizeDevLog(DiagnosticLog.feedbackTail)
+        XCTAssertTrue(trace.contains("didFinish"))
+        XCTAssertFalse(trace.contains("secret"))
+    }
+
     func testDiagnosticTraceKeepsItsNewest400Entries() {
         DiagnosticLog.clear()
         defer { DiagnosticLog.clear() }

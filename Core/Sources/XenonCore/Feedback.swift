@@ -138,7 +138,16 @@ public struct XenonPageContext: Codable, Equatable, Sendable {
         case .domainOnly:
             return host
         case .fullURL:
-            return url.map { PageError.sanitizeURL($0).absoluteString } ?? host
+            guard let url else { return host }
+            guard var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false) else { return nil }
+            parts.fragment = nil
+            if let fields = parts.percentEncodedQueryItems {
+                let kept = fields.filter {
+                    !PrivacySettings.isAuthorizationParameter($0.name.removingPercentEncoding ?? $0.name, includingState: true)
+                }
+                if kept.count != fields.count { parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept }
+            }
+            return parts.string
         case .omit:
             return nil
         }
@@ -502,13 +511,22 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         return lines.joined(separator: "\n").utf16Prefix(Self.characterLimit)
     }
 
-    /// Redacts any HTTP(S) URLs from `XENON_DEV` navigation traces so dev diagnostics never leak
-    /// browsing paths, query strings, or other tabs' hosts even when "Omit site" or Private mode is active.
+    /// Remove page data before attaching the Dev trace. Preserve timings and error codes.
     public static func sanitizeDevLog(_ raw: String) -> String {
-        raw.replacingOccurrences(
-            of: #"https?://[^\s\)\]\>,\"']+"#,
-            with: "<redacted-url>",
-            options: .regularExpression
+        // These trace labels look like hosts. Exempt only complete names, never a domain with the same prefix.
+        let event = #"BrowserWebView\.(?:makeUIView|dismantleUIView)|PageHost\.(?:didMoveToWindow|layoutSubviews)"#
+        let label = #"(?:(?:\#(event))(?=\s|$)|webView\.superview=)"#
+        return raw.replacingOccurrences(
+            of: #"(?i)("(?:href|title)"\s*:\s*)"(?:[^"\\]|\\.)*""#,
+            with: #"$1"<redacted>""#, options: .regularExpression
+        ).replacingOccurrences(
+            of: #"\bmsg=.*"#, with: "msg=<redacted>", options: .regularExpression
+        ).replacingOccurrences(
+            of: #"(?i)\b(?:data:.*|[a-z][a-z0-9+.-]*://[^\s"]+)"#,
+            with: "<redacted-url>", options: .regularExpression
+        ).replacingOccurrences(
+            of: #"\b(?!\#(label))(?:[\p{L}\p{N}-]+\.)+[\p{L}][\p{L}\p{N}-]*\b"#,
+            with: "<redacted-host>", options: .regularExpression
         )
     }
 }

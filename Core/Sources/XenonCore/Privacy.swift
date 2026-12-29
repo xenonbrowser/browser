@@ -125,10 +125,14 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
             parts.percentEncodedQuery = fragment
             fields += parts.queryItems ?? []
         }
-        return fields.contains {
-            let name = $0.name.lowercased()
-            return $0.value != nil && (["code", "access_token", "id_token"].contains(name)
-                || includingState && ["state", "token", "oauth_token", "error"].contains(name))
+        return fields.contains { $0.value != nil && isAuthorizationParameter($0.name, includingState: includingState) }
+    }
+
+    static func isAuthorizationParameter(_ name: String, includingState: Bool) -> Bool {
+        switch name.lowercased() {
+        case "code", "access_token", "id_token": true
+        case "state", "token", "oauth_token", "error": includingState
+        default: false
         }
     }
 }
