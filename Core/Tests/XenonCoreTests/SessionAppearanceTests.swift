@@ -194,6 +194,34 @@ final class SessionAppearanceTests: BrowserSessionTestCase {
         try await checkBand(at: 26, blue: 143)
     }
 
+    func testStatusBandTakesTheColourInsideATransparentShadowHost() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="#fa320a">
+            <style>body{margin:0;background:white}site-header{display:block}</style>
+            <site-header><template shadowrootmode="open">
+              <div style="height:55px;background:#fa320a">Movies</div>
+            </template></site-header>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        guard try await underHostCeiling("The page did not report its settled edges", {
+            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+        }) != nil else { return }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b].map { Int(($0 * 255).rounded()) }, [250, 50, 10])
+    }
+
     func testDarkStatusBandMatchesTheStripAboveTheSiteHeader() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

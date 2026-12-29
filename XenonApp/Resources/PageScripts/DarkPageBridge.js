@@ -112,7 +112,16 @@
       // During a pull-down WebKit reports a negative scroll position. Follow the
       // document edge instead of sampling the empty space above the page.
       const edgeY = Math.max(0, -scrollY);
-      const hits = document.elementsFromPoint(innerWidth / 2, edgeY + 1);
+      const x = innerWidth / 2, y = edgeY + 1;
+      const hits = document.elementsFromPoint(x, y);
+      // A web component can paint the header inside a transparent host. WebKit's shadow
+      // hit list includes the outer page too, so insert only the root's own layers.
+      const topLayers = hits.flatMap(host => {
+        const root = host.shadowRoot;
+        if (!root) return host;
+        const layers = root.elementsFromPoint(x, y).filter(hit => hit.getRootNode() === root);
+        return [...layers, host];
+      });
       // A layer at zero opacity, such as a header's backing before it fades in, still takes the hit.
       const wide = hits => hits.filter(element =>
         element !== document.body && element !== document.documentElement &&
@@ -131,7 +140,7 @@
       // A site's visible header takes precedence in both modes. Without
       // one, leave light pages to WebKit and the site's theme colour.
       const page = [document.body, document.documentElement];
-      const color = visibleColor(wide(hits)) ?? (__xenonSetDark.requested ? visibleColor(page) : null);
+      const color = visibleColor(wide(topLayers)) ?? (__xenonSetDark.requested ? visibleColor(page) : null);
       // The page ends above the controls, and what shows below it continues its bottom edge.
       // ponytail: a long page is sampled from 200 px before its end, more than the controls take, so
       // its footer is known before anything shows below it.
