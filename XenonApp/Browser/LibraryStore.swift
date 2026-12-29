@@ -428,10 +428,12 @@ final class LibraryStore {
                 guard store.profile.history.first(where: { $0.id == old.id }) == remaining,
                       !store.profile.history.contains(where: { $0.id != old.id && $0.historyKey == old.historyKey })
                 else { return }
-                store.profile.history.removeAll { $0.id == old.id }
-                store.profile.history.append(old)
-                store.profile.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
-                store.browser.persist(store.profile.history, key: Keys.history)
+                // Rebuild the bounded index only after the restored visit is in recency order.
+                var restored = store.profile.history.filter { $0.id != old.id }
+                restored.append(old)
+                restored.sort { $0.lastVisitedAt > $1.lastVisitedAt }
+                store.profile.history = restored
+                store.browser.persist(store.profile.historyIndex, key: Keys.history)
                 store.browser.haptics.play(.libraryChange)
             }
         }
