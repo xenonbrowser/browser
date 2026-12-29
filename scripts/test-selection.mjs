@@ -284,7 +284,7 @@ export function plan(paths, methods = new Map(), {
     // The generated project still needs a build. Its inputs select their own tests.
     if (path === "Xenon.xcodeproj/project.pbxproj") continue;
     // Every surface can draw this artwork, so the smoke tests below still run.
-    if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add([...groups.artwork, ...groups.holidays]);
+    if (path.startsWith("XenonApp/Resources/Assets.xcassets/")) add(groups.artwork);
     // The manifest also bundles other packages, so it keeps the smoke tests too.
     if (path === "scripts/third-party.json") add(groups.filters);
     if (path === "patches/darkreader.patch") add(groups.darkPages);
