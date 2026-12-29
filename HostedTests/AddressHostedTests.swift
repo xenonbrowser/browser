@@ -5,6 +5,22 @@ import XCTest
 import XenonCore
 
 final class AddressHostedTests: HostedView {
+    func testNarrowAddressMakesRoomForTheHostBeforeTheProfile() async throws {
+        let host = try await toolbarBrowser { defaults in
+            defaults.set("Top", forKey: AddressPosition.foldedKey)
+            defaults.set(1.0, forKey: "xenon.pill.fraction")
+        }
+        host.profiles.showsIcon = true
+        try await host.load(LocalPageFixture { _ in ("text/html", Data("<title>Local</title>".utf8)) })
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        tab.controlsAside = true
+        let window = try host.mount(.browser, variant: .init(size: CGSize(width: 320, height: 720)))
+        try await settledElement("Xenon menu", in: window)
+        XCTAssertNil(accessible("Address bar profile", in: window))
+        let address = try XCTUnwrap(accessible("Address", in: window) { $0 is UITextView })
+        XCTAssertGreaterThan(address.accessibilityFrame.width, 72)
+    }
+
     private func replaceSuffix(_ field: UITextView) async throws {
         XCTAssertTrue(field.isFirstResponder)
         field.insertText("x")

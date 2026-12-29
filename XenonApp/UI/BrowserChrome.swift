@@ -448,7 +448,7 @@ struct BrowserChrome: View {
             // fills nothing.
             if !tucked || (typingOnPage && holdsAddress) {
                 let anchor = atTop ? UnitPoint.top : .bottom
-                addressPill
+                addressPill(controls)
                     .frame(width: address.width, height: isEditing ? nil : address.height)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { editorHeight = $0 }
@@ -626,9 +626,10 @@ struct BrowserChrome: View {
         }
     }
 
-    private var addressPill: some View {
+    private func addressPill(_ controls: BrowserLayout.Controls) -> some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
-                     handoffInset: $handoffInset, safeBottom: safeBottom, profileSettings: { openSettings(.profiles) },
+                     handoffInset: $handoffInset, safeBottom: safeBottom, restingWidth: controls.address.width,
+                     profileSettings: { openSettings(.profiles) },
                      pageTools: { connectionTools }) {
             pageMenu(iconStyle: .tint).background {
                 if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }

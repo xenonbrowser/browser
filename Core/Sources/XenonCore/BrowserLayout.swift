@@ -125,6 +125,7 @@ public struct BrowserLayout {
     }
 
     public static let addressHeight: CGFloat = 46
+    private static let minimumAddressWidth: CGFloat = 220
     /// The button pill holds `buttons` buttons, and a grab handle while it has one, one 44pt slot each.
     public static func pillSize(buttons: Int = 3, handle: Bool = true) -> CGSize {
         CGSize(width: 46, height: CGFloat(buttons + (handle ? 1 : 0)) * 44 + 2)
@@ -195,15 +196,19 @@ public struct BrowserLayout {
     public static func addressFrame(pane: CGSize, lane: CGRect?, atTop: Bool, editing: Bool = false,
                                     safeBottom: CGFloat = 0, windowControls: CGFloat = 0) -> CGRect {
         if atTop, !editing, let lane {
-            let width = min(360, lane.width - 32)
+            let width = max(0, min(360, lane.width - 32))
             let x = min(max((pane.width - width) / 2, lane.minX + 16), lane.maxX - 16 - width)
             return CGRect(x: x, y: lane.midY - addressHeight / 2, width: width, height: addressHeight)
         }
-        let start = atTop && windowControls > 0 ? windowControls + 8 : 0
-        let width = min(editing ? pane.width - 32 : min(360, pane.width * 0.72), pane.width - 16 - start)
+        let clearance = atTop && windowControls > 0 ? windowControls + 8 : 0
+        let belowButtons = clearance > 0 && pane.width - 16 - clearance < minimumAddressWidth
+        let start = belowButtons ? 0 : clearance
+        let preferred = editing ? pane.width - 32 : min(360, max(minimumAddressWidth, pane.width * 0.72))
+        let width = max(0, min(preferred, pane.width - 16 - start))
         // Only the home indicator allows a dip. Stay above a camera or keyboard.
         let dip = editing || !(24...40).contains(safeBottom) ? 0 : min(10, safeBottom - 24)
-        return CGRect(x: max(start, (pane.width - width) / 2), y: atTop ? 8 : pane.height - addressHeight - 2 + dip,
+        let top = belowButtons ? addressHeight + 16 : 8
+        return CGRect(x: max(start, (pane.width - width) / 2), y: atTop ? top : pane.height - addressHeight - 2 + dip,
                       width: width, height: addressHeight)
     }
 
@@ -354,7 +359,16 @@ public struct BrowserLayout {
                                  buttons: slots(pillRoom(run, handle: handle), false), handle: handle)
             if alone.intersects(pill) {
                 let margin = storedRight ? pane.width - pill.minX : pill.maxX
-                alone = alone.insetBy(dx: (alone.width - (pane.width - 2 * (margin + 8))) / 2, dy: 0)
+                let width = max(0, pane.width - 2 * (margin + 8))
+                if width >= minimumAddressWidth {
+                    alone = alone.insetBy(dx: max(0, (alone.width - width) / 2), dy: 0)
+                } else {
+                    // Keep a readable row beyond the old rail if there is room. The new rail
+                    // always reserves the address row, even in a very short window.
+                    let y = atTop ? pill.maxY + 8 : pill.minY - 8 - addressHeight
+                    let row = alone.offsetBy(dx: 0, dy: y - alone.minY)
+                    if (row.midY < pane.height / 2) == atTop { alone = row }
+                }
             }
         }
         let rows = [alone, bar?.address ?? resting] + (bar.map { [$0.bar] } ?? [])

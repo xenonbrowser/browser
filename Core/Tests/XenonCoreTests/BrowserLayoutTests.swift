@@ -138,6 +138,22 @@ struct BrowserLayoutTests {
                                                   pane: CGSize(width: 834, height: 1158)) == 0)
     }
 
+    @Test(arguments: [CGFloat(240), 320])
+    func narrowAddressesKeepTheirOwnRowWhenMovedAside(width: CGFloat) {
+        let pane = CGSize(width: width, height: 720)
+        for top in [true, false] {
+            let moved = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: top, windowControls: 62,
+                                               atBottom: false, beside: false, onRight: true, fraction: top ? 1 : 0,
+                                               handle: true, aside: true) { room, _ in min(room, 4) }
+            #expect(moved.address.width >= 220)
+            #expect(moved.address.minX >= 0 && moved.address.maxX <= width)
+            #expect(!moved.address.intersects(moved.buttons))
+            #expect(!moved.address.intersects(CGRect(x: 21, y: 11, width: 41, height: 22)))
+        }
+        let blocked = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: true, windowControls: width)
+        #expect(blocked.size.width >= 0 && !blocked.isNull)
+    }
+
     @Test func addressPillSitsInTheLaneOrFloatsInsideThePane() {
         let cover = CGSize(width: 466, height: 562)
         let lane = CGRect(x: 0, y: -68, width: 276, height: 68)

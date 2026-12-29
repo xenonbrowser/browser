@@ -15,6 +15,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @Binding var refill: String?
     @Binding var handoffInset: CGFloat?
     let safeBottom: CGFloat
+    let restingWidth: CGFloat
     let profileSettings: () -> Void
     @ViewBuilder let pageTools: () -> Tools
     @ViewBuilder let leading: () -> Leading
@@ -35,7 +36,7 @@ struct AddressField<Leading: View, Tools: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
-                    if let addressProfile {
+                    if let addressProfile, restingWidth >= 240 {
                         ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
                     }
                 } else {
