@@ -583,7 +583,7 @@
     "clock-threshold-hold": {
       "paths": ["UITests"],
       "patterns": ["\\.press\\(forDuration:\\s*0\\.[4-9]"],
-      "message": "test-audit clock: hold well past the app's own threshold. The app times a hold from when it handles the touch, so a busy app sees a shorter one and takes it for a tap. Hold the toolbar handle for toolbarHold."
+      "message": "test-audit clock: hold well past the app's own threshold. Use toolbarHold for the handle. Test the exact threshold with timestamped contacts in the hosted suite."
     },
     "ready-animated-frame": {
       "paths": ["UITests"],
