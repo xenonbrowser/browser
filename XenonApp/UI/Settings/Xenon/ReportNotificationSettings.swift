@@ -64,7 +64,7 @@ struct SystemAlertToggle: View {
                 openURL(url)
             }
         }, reports
-            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in Settings → Notifications → Report Notifications."
+            ? "See when an issue is created, work starts, a fix is in an update or a report is closed. Your message and website stay private. Choose updates in \(SettingsPage.reportNotifications.directions)."
             : "Lets iOS notify you about downloads outside Xenon. This needs notification permission and is separate from in-app banners.")
         // iOS owns the choice once it's off there. The row below opens it.
         .disabled(status == nil || requesting || (reports && (status == .denied || restricted)))

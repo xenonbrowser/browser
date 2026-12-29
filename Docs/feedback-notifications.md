@@ -42,7 +42,7 @@ Send two sample reports before opening My Reports to see them share one alert.
 Open My Reports to refresh. Open the “Sample fix” report, then go back and tap Archived to find it.
 View fix opens the bundled changelog at that change. Opening Release Notes from
 Settings marks all matching changes on the installed page. Public links never include those markers.
-In Settings → Feedback, choose milestones independently of download alerts. Alerts name the milestone
+In Settings → Notifications → Report Notifications, choose milestones independently of download alerts. Alerts name the milestone
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 
 Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only

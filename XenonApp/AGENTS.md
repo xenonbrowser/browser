@@ -57,8 +57,9 @@ prints the proposed declaration and binding without editing files. Check the mat
    closing against the released animation. Check first-tap focus and both completed and cancelled back swipes
    with search open and closed.
 5. Record the task and path in the PR. Explain why an existing page cannot fit a new root row.
-   Update affected help and walkthrough paths, `scripts/test-ownership.json` and the owner proof for menu,
-   search and any conditions. Follow [the focused workflow](../Docs/testing.md#native-test-workflow).
+   Use `SettingsPage.directions` for in-app Settings paths. Update affected help and walkthrough paths,
+   `scripts/test-ownership.json` and the owner proof for menu, search and any conditions.
+   Follow [the focused workflow](../Docs/testing.md#native-test-workflow).
    The catalog command rejects missing or duplicate pages, parent cycles and duplicate control labels.
 
 ### Settings explanations
@@ -161,12 +162,12 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
 | Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
 | Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, Kagi’s own bangs |
-| Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
-| Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
-| Website Settings | Per-site page menu controls, the pop-up banner setting, Page Tools and blocked pop-ups in Connection and Privacy & Security protections |
+| Tab groups and Search Tabs | Settings → Tabs → Tab Groups, group pages, finding tabs by title or address in the Tabs menu |
+| Tab layout | Settings → Tabs → Tab Layout, Stack and Tiles |
+| Website Settings | Per-site page menu controls, the pop-up banner setting, Page Tools and blocked pop-ups in Connection and Settings → Site Protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
-| Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page, Move Aside and Translate choices, Browser Theme, App Icon, Import & Export and Finish |
+| Make it yours | Toolbars & Menus, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader, Listen to Page, Move Aside and Translate choices, Browser Theme, App Icon, Import & Export Bookmarks and Finish |
 | Notifications highlight | Banner Duration and Undo Close edit the same preferences as Settings → Notifications. Check that the default stays at five seconds and that the per-site pop-up override still wins. |
 | Profiles highlight | Practice switching between Personal and Work with the same checked rows as Settings → Profiles. Use only the sample identities. Leave real windows, tabs and profile choices untouched. Check the Switch Profile popover from the side toolbar and the optional address-bar icon, including its Settings shortcut. |
 | Bangs highlight | Two sample searches, one with the bang first and one with it last. `!w` and `!imdb` must open Wikipedia and IMDb in the bundled list. |

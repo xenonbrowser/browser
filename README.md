@@ -82,7 +82,7 @@ Open two pages side by side on an iPad or an unfolded iPhone Duo. On the Duo, th
 
 Xenon has no analytics or ads of its own, and it doesn't need an account. Pages load directly from the site, and searches go directly to the search engine you choose.
 
-Regular tabs send what you type to your search engine for suggestions. You can turn that off in Settings → Search. Private tabs don't request suggestions. The [privacy policy](https://xenonbrowser.com/privacy) lists everything that leaves your device.
+Regular tabs send what you type to your search engine for suggestions. You can turn that off in Settings → Search & Address Bar. Private tabs don't request suggestions. The [privacy policy](https://xenonbrowser.com/privacy) lists everything that leaves your device.
 
 ## Build
 

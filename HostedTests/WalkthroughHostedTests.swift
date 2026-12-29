@@ -305,6 +305,9 @@ final class WalkthroughHostedTests: HostedView {
         }
         for title in ["Bangs", "Tab groups and Search Tabs", "Tab layout", "Website Settings",
                       "Lock private tabs", "Open Links in Apps"] {
+            if title == "Tab groups and Search Tabs" {
+                try await awaitElement("Settings → Tabs → Tab Groups", in: window)
+            }
             if title == "Tab layout" { try await awaitElement("Tab Layout", in: window) }
             try await turn(title, in: window)
         }

@@ -55,7 +55,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public var symbol: String { entry.symbol }
     public var controls: [Item] { entry.items }
     public var children: [Self] { Self.ordered.filter { $0.parent == self }.map(\.page) }
-    public var location: String { entry.parent.map { $0.location + " › " + title } ?? title }
+
+    private var path: [String] { (entry.parent?.path ?? []) + [title] }
+    public var location: String { path.joined(separator: " › ") }
+    public var directions: String { (["Settings"] + path).joined(separator: " → ") }
 
     public enum Control {
         #if XENON_FEATURE_SYNC
