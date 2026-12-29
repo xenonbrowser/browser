@@ -27,7 +27,7 @@
     "testPastedImagesAttachToTheReportUpToTheLimit": 26,
     "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress": 20,
     "testPrivatePageReportOffersTheAddressAndCanOmitIt": 20,
-    "testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar": 16,
+    "testProfileGearOpensProfileSettingsAndRemovalUsesTheForm": 16,
     "testReturningToLoadedProfileShowsTheDocumentEvenAfterReload": 21,
     "testSavedOverflowOpensItsToolbarAction": 16,
     "testSideToolbarSwitchesProfileInPlace": 12,

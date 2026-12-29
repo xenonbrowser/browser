@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Start page headings, favorite colors and error details are easier to tap."},
+    {"category": "Fixed", "summary": "Support Xenon follows your theme and gives links more room to tap."},
+    {"category": "Fixed", "summary": "The profile lock screen background now extends behind the profile menu."},
+    {"category": "Fixed", "summary": "VoiceOver offers one Play button for Ion Drift and reads your score."},
+    {"category": "Fixed", "summary": "Clear History and Follow Report keep your theme as they open."},
+    {"category": "Changed", "summary": "Find Remove Profile at the bottom of Edit Profile."}
+  ]
+}

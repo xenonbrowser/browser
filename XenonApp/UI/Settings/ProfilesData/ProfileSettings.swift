@@ -241,16 +241,16 @@ private struct ProfileEditor: View {
                     settingToggle(SettingsPage.Control.lockProfile, isOn: $draft.locked,
                                   "Require device authentication after switching profiles or leaving Xenon. Other windows using this profile lock immediately.")
                 }
-            }
-            .settingsPage(original == nil ? "New Profile" : "Edit Profile")
-            .toolbar {
                 if let original, original.id != nil, original.id != browser.profile.id {
-                    ToolbarItem(placement: .bottomBar) {
-                        BrowserControl(confirming: "Remove " + original.name) { removing = true }
-                            .foregroundStyle(.red)
+                    Section {
+                        Button("Remove Profile", systemImage: "trash", role: .destructive) { removing = true }
+                            .labelStyle(.titleAndIcon)
                             .disabled(saving != nil)
                     }
                 }
+            }
+            .settingsPage(original == nil ? "New Profile" : "Edit Profile")
+            .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(dismissing: "Cancel") { dismiss() }
                 }

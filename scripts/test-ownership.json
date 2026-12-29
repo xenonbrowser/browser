@@ -337,7 +337,7 @@
     ],
     "quickProfiles": [
       "@profileSwitch",
-      "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar",
+      "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheForm",
       "XenonTests/ProfileHostedTests/testEditProfileSymbolAndShowItInTheAddressBar"
     ],
     "returningProfile": "XenonUITests/EdgeToolbarUITests/testReturningToLoadedProfileShowsTheDocumentEvenAfterReload",
