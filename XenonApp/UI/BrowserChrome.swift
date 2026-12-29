@@ -425,14 +425,20 @@ struct BrowserChrome: View {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, isPrivate: tab.isPrivate,
                                             action: browser.haptics.action { showToolbars() })
                 // The nub follows the finger, though not off its own edge.
-                .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
+                .offset(x: inward * max(inward * drag.width, 0), y: controls.bar ? 0 : drag.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                     .updating($drag) { value, state, _ in state = value.translation }
                     .onEnded { value in
                         let move = value.translation
                         let drop = CGPoint(x: nub.midX + move.width, y: nub.midY + move.height)
                         let across = (drop.x + chrome.minX > page.midX) != controls.onRight
-                        if across || abs(move.height) >= abs(move.width) {
+                        let vertical = abs(move.height) >= abs(move.width)
+                        if controls.bar && vertical { return }
+                        if controls.bar && across {
+                            guard pinnedRight == nil else { return }
+                            withAnimation(motion) { switchEdge() }
+                            browser.haptics.play(.tap)
+                        } else if across || vertical {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
                             showToolbars()
@@ -440,8 +446,8 @@ struct BrowserChrome: View {
                         }
                     })
                 .accessibilityValue(tab.displayHost ?? "")
-                .accessibilityActions { moveActions }
-                .help("Show toolbars. Drag to move the buttons.")
+                .accessibilityActions { moveActions(bar: controls.bar) }
+                .help(controls.bar ? "Show toolbars. Drag across to switch edges." : "Show toolbars. Drag to move the buttons.")
                 .position(x: nub.midX, y: nub.midY + band)
                 .transition(.offset(x: -inward * BrowserLayout.recallTarget(for: nub.size).width).combined(with: .opacity))
             }
@@ -661,7 +667,7 @@ struct BrowserChrome: View {
                 if buttons.hasMenu { moreButtons(buttons) }
             }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
-                .accessibilityActions { if !hasHandle { moveActions } }
+                .accessibilityActions { if !hasHandle { moveActions() } }
         }
         // The pill follows the finger, so the drag is measured against the screen.
         .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -695,10 +701,12 @@ struct BrowserChrome: View {
     }
 
     /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
-    @ViewBuilder private var moveActions: some View {
+    @ViewBuilder private func moveActions(bar: Bool = false) -> some View {
         Button("Move to the other edge", action: switchEdge)
-        Button("Move up") { fraction = max(fraction - 0.1, 0) }
-        Button("Move down") { fraction = min(fraction + 0.1, 1) }
+        if !bar {
+            Button("Move up") { fraction = max(fraction - 0.1, 0) }
+            Button("Move down") { fraction = min(fraction + 0.1, 1) }
+        }
         Button(asideTitle) { tab.controlsAside.toggle() }
     }
 
