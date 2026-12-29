@@ -318,6 +318,7 @@ struct FeedbackComposerView: View {
                 }
             }
         }
+        .sheetSurface(theme)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.hidden)
     }

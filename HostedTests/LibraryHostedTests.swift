@@ -352,6 +352,9 @@ final class LibraryHostedTests: HostedView {
         let window = try host.mount(.library(.history))
         try await control("Latest,", in: window, prefix: true)
         try await press("Clear history", in: window)
+        let cancel = try await settledElement("Cancel", in: window)
+        let bar = try await navigationBar("Clear history", in: window)
+        XCTAssertLessThan(cancel.accessibilityFrame.midX, bar.convert(bar.bounds, to: nil).midX)
         try await press("Clear Selected Dates", in: window)
         try await answer("Confirm Clear", in: window)
         try await awaitCondition("Only earlier visits remain") {
