@@ -163,7 +163,7 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                         position.paging = false
                         pager.settle(on: position.page)
                     }
-                    .onChange(of: position.page) { old, new in passed.formUnion(around(old, new)) }
+                    .onChange(of: position.page, initial: true) { old, new in passed.formUnion(around(old, new)) }
                     .onChange(of: viewport.size) { _, _ in
                         if !rebuilds { pager.settle(on: position.page) }
                     }
