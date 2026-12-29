@@ -1007,6 +1007,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/ToolbarSettings": [
+      "XenonTests/SettingsHostedTests/testAddingToolbarButtonKeepsNearbyChoicesInView",
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeTabSizedInSettings",
       "@savedSettings",
       "@contextualChoices",

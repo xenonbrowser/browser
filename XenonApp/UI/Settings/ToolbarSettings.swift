@@ -334,6 +334,7 @@ extension StartSection: ShownItem {
 /// The shown items of such a setting, to put in order and take away, over the rest, to add.
 struct ShownItemsEditor<Item: ShownItem, More: View>: View {
     @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     let shown: [Item]
     /// The title over the items left to add.
     let rest: String
@@ -400,9 +401,7 @@ struct ShownItemsEditor<Item: ShownItem, More: View>: View {
             more().listRowBackground(theme.panel)
         }
         .environment(\.editMode, .constant(.active))
-        // A row added to an always-editing list comes without its remove and reorder controls, so the
-        // list is made again whenever the number of shown items changes.
-        .id(shown.count)
+        .animation(motion, value: shown.count)
     }
 
     private func row(_ item: Item) -> some View {
