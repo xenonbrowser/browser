@@ -1236,14 +1236,17 @@ test("compact owners select the rail and keyboard cases without promoting other 
     "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnUnfold",
     "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnSplitView",
   ];
-  const cover = [
+  const flatSettings = "XenonUITests/SettingsUITests/testFirstFlatDuoLaunchNamesBothToolbarLayouts";
+  const cover = (...settings) => [
     "XenonUITests/EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked",
     "XenonUITests/EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection",
     ...layout,
+    ...settings,
     ...resize,
     "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover",
   ];
-  assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover);
+  assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover());
+  assert.deepEqual(plan(["XenonApp/UI/Settings/Personalization/ToolbarSettings.swift"]).duo, [flatSettings]);
   assert.deepEqual(plan(["XenonApp/UI/BrowserControls.swift"]).duo, layout);
   assert.deepEqual(plan(["XenonApp/UI/Feedback/ScreenshotMarkup.swift"]).duo,
     ["XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays"]);
@@ -1255,8 +1258,8 @@ test("compact owners select the rail and keyboard cases without promoting other 
     assert.equal(handset.length, 4, owner);
     const expected = {
       "UI/TabOverview": ["XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"],
-      "UI/BrowserChrome": cover,
-      "UI/BrowserRootView": cover,
+      "UI/BrowserChrome": cover(),
+      "UI/BrowserRootView": cover(flatSettings),
       "Browser/BrowserWebView": resize,
     };
     assert.deepEqual(duo, expected[owner] ?? [], owner);
