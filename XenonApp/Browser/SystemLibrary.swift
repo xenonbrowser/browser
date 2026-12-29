@@ -1,4 +1,5 @@
 import CoreSpotlight
+import CryptoKit
 import Foundation
 import WidgetKit
 import XenonCore
@@ -6,6 +7,7 @@ import XenonCore
 /// Spotlight's saved-pages domain. Tests substitute an index that can fail.
 protocol SavedPagesIndex {
     func deleteSearchableItems(withDomainIdentifiers domainIdentifiers: [String]) async throws
+    func deleteSearchableItems(withIdentifiers identifiers: [String]) async throws
     func indexSearchableItems(_ items: [CSSearchableItem]) async throws
 }
 
@@ -53,6 +55,8 @@ actor SystemLibrary {
     private var revision = 0
     /// When the unlock ended the stale window, while its cleanup is still unfinished. Changes after it are the user's.
     private var staleUntil: Date?
+    /// A withdrawal may have cleared Spotlight even if storage refused to remove its record.
+    private var rebuildAfterUnlock = false
     /// Whether the latest request withdrew the copies. Until the first one after launch, the saved cutoff decides.
     private var hidden: Bool?
 
@@ -99,6 +103,7 @@ actor SystemLibrary {
     /// Clear the cutoff once every stale change is gone. Until then it keeps filtering them.
     private func finishUnlock() {
         guard let start = withdrawnSince else { return }
+        if staleUntil == nil { rebuildAfterUnlock = true }
         let end = staleUntil ?? .now
         staleUntil = end
         guard let directory = try? incoming(),
@@ -224,29 +229,79 @@ actor SystemLibrary {
                 // Protected data can be unavailable until the next unlock.
                 saved = false
             }
-            if let index = searchIndex() {
-                let domain = "SavedPages"
-                var items: [CSSearchableItem] = []
-                for (kind, pages) in [("bookmark", library.bookmarks), ("reading", library.reading)] {
-                    for page in pages where BrowserEntry.web(page.url) {
-                        let attributes = CSSearchableItemAttributeSet(contentType: .url)
-                        attributes.title = page.title
-                        attributes.contentDescription = page.url.host
-                        let item = CSSearchableItem(uniqueIdentifier: "\(kind)/\(page.id)", domainIdentifier: domain,
-                                                    attributeSet: attributes)
-                        item.expirationDate = .distantFuture
-                        items.append(item)
-                    }
-                }
-                do {
-                    try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-                    if !items.isEmpty { try await index.indexSearchableItems(items) }
-                } catch {
-                    // The next library change, activation or launch reconciles the entire domain.
-                    saved = false
-                }
+            do {
+                try await updateSpotlight(library, withdrawing: hidden == true)
+            } catch {
+                // The next library change, activation or launch reconciles the entire domain.
+                saved = false
             }
             if pending == nil { confirmed = saved && (hidden != true || markerSaved) }
+        }
+    }
+
+    /// Spotlight's default index has no client state. Keep only the fields needed to compare projections.
+    private struct SpotlightRecord: Codable {
+        let version: String
+        var fingerprints: [String: Data] = [:]
+    }
+
+    private var record: URL { marker.deletingLastPathComponent().appending(path: "SavedPages.json") }
+
+    private func discardRecord() throws {
+        do { try FileManager.default.removeItem(at: record) }
+        catch CocoaError.fileNoSuchFile {}
+    }
+
+    private func updateSpotlight(_ library: Library, withdrawing: Bool) async throws {
+        let domain = "SavedPages"
+        if withdrawing {
+            // A storage refusal must never prevent an attempt to hide the pages.
+            let removal = Result { try discardRecord() }
+            try await searchIndex()?.deleteSearchableItems(withDomainIdentifiers: [domain])
+            try removal.get()
+            return
+        }
+
+        var next = SpotlightRecord(version: await BrowserStore.version)
+        let previous = try? JSONDecoder().decode(SpotlightRecord.self, from: Data(contentsOf: record))
+        let known = !rebuildAfterUnlock && previous?.version == next.version ? previous?.fingerprints : nil
+        var items: [CSSearchableItem] = []
+        for (kind, pages) in [("bookmark", library.bookmarks), ("reading", library.reading)] {
+            for page in pages where BrowserEntry.web(page.url) {
+                let id = "\(kind)/\(page.id)"
+                let host = page.url.host
+                let digest = Data(SHA256.hash(data: Data((page.title + "\0" + (host ?? "")).utf8)))
+                next.fingerprints[id] = digest
+                guard known?[id] != digest else { continue }
+
+                let attributes = CSSearchableItemAttributeSet(contentType: .url)
+                attributes.title = page.title
+                attributes.contentDescription = host
+                let item = CSSearchableItem(uniqueIdentifier: id, domainIdentifier: domain, attributeSet: attributes)
+                item.expirationDate = .distantFuture
+                items.append(item)
+            }
+        }
+
+        let removed = known?.keys.filter { next.fingerprints[$0] == nil } ?? []
+        guard known == nil || !items.isEmpty || !removed.isEmpty, let index = searchIndex() else { return }
+
+        // Invalidate before the first mutation so even an interrupted update forces a full retry.
+        try discardRecord()
+        rebuildAfterUnlock = false
+        if known == nil { try await index.deleteSearchableItems(withDomainIdentifiers: [domain]) }
+        if !items.isEmpty { try await index.indexSearchableItems(items) }
+        if !removed.isEmpty { try await index.deleteSearchableItems(withIdentifiers: removed) }
+
+        var file = record
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do { try file.setResourceValues(values) }
+        catch {
+            try discardRecord()
+            throw error
         }
     }
 }

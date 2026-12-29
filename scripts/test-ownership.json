@@ -137,6 +137,10 @@
       "@phoneOnly"
     ],
     "systemCopies": [
+      "XenonTests/SessionSystemCopiesTests/testRelaunchAndFavoriteEditsLeaveSpotlightAlone",
+      "XenonTests/SessionSystemCopiesTests/testSpotlightUpdatesOnlyTheChangedPage",
+      "XenonTests/SessionSystemCopiesTests/testFailedSpotlightEditsRebuildOnTheNextLaunch",
+      "XenonTests/SessionSystemCopiesTests/testSpotlightRebuildsOnceWhenItsDeviceRecordIsMissingDamagedOrOutdated",
       "XenonTests/SessionSystemCopiesTests/testLockRetriesEachFailedWithdrawalOnActivationAndExportsNothingNew",
       "XenonTests/SessionSystemCopiesTests/testWithdrawalSurvivesRelaunchAndDiscardsReadingChangesFromTheStaleWidget",
       "XenonTests/SessionSystemCopiesTests/testALatePublishCannotRestoreWithdrawnCopies",
