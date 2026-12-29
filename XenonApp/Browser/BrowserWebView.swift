@@ -278,7 +278,9 @@ struct BrowserWebView: UIViewRepresentable {
 
         private func holdBottom() {
             guard revealsInside, typedBottom == nil, page?.isTyping == true else { return }
-            typedBottom = shownBottom
+            // Chrome can publish zero before WebKit reports focus. The expanded
+            // inset keeps the pre-keyboard height unless the toolbars were hidden.
+            typedBottom = controlsShown ? bottom.expanded : shownBottom
             layoutPageIfReady()
         }
 
