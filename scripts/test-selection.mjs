@@ -387,7 +387,7 @@ function ownerMethods(id, partition = false) {
 
 // A queue entry always builds once. Reuse the second build for both phones and spare iPad
 // work. Compare the balanced plan with one more build only for a long critical path.
-export function queueShards(selected, slots) {
+export function queueShards(selected, { slots = [], capacity = slots.length }) {
   const { pad, handset, duo } = selected;
   const split = pad.length > 0 && handset.length > 0;
   const primary = pad.filter(id => !matches(id, ui));
@@ -423,7 +423,7 @@ export function queueShards(selected, slots) {
   let plan = balance(false);
   // A cached GetMac build takes ~2 minutes, so add a free overflow runner once the critical
   // path exceeds 8 minutes and the extra runner shaves at least 2 minutes off it.
-  if (plan.seconds > 480 && slots.length > Object.keys(plan.shards).length) {
+  if (plan.seconds > 480 && capacity > Object.keys(plan.shards).length) {
     const wider = balance(true);
     if (plan.seconds - wider.seconds >= 120 && wider.shards.overflow.pad.length) plan = wider;
   }

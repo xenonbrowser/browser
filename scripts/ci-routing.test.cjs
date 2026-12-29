@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { join } = require("node:path");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync, rmSync, symlinkSync, writeFileSync } = require("node:fs");
 const { matchesGlob } = require("node:path").posix;
 const { select } = require("@maudecode/ci/lib/suites.js");
 const config = require("../.github/ci-suites.json");
@@ -107,6 +107,73 @@ test("every shared CI action is pinned to the same commit", () => {
   pins.push(ci.match(/repository: MaudeCode\/\.github\n +ref: (\w+)/u)?.[1]);
   pins.push(require("../package.json").devDependencies["@maudecode/ci"].split("#")[1]);
   assert.deepEqual([...new Set(pins)], [pins[0]]);
+});
+
+test("Supersede cancels only discarded main queue runs after confirming the live stack", async t => {
+  const { standInShell } = await import("./test-helpers.mjs");
+  const { dir, run } = standInShell(t, []);
+  symlinkSync(process.execPath, join(dir, "node"));
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  const github = { event_name: "merge_group", run_attempt: 1, event: { merge_group: { base_ref: "refs/heads/main" } } };
+  const jobs = workflow.split(/^  (?=supersede[\w-]*:$)/mu).slice(1).map(job => job.split(/^  \w/mu)[0]);
+  const steps = jobs.filter(job => new Function("github", "return " + job.match(/^    if: (.*)$/mu)[1])(github))
+    .flatMap(job => [...job.matchAll(/^        run: (.*)$/gmu)].map(match => match[1]));
+  const sha = n => String(n).padStart(40, "0");
+  const group = (id, pr, base) => ({ id, event: "merge_group", workflow_id: 42, status: "in_progress",
+    head_sha: sha(id), head_branch: "gh-readonly-queue/main/pr-" + pr + "-" + sha(base), run_attempt: 1 });
+  const first = group(1, 612, 0), second = group(2, 609, 1);
+  const live = [group(8, 612, 7), group(9, 609, 8), group(10, 614, 9)];
+  const runs = [first, second, { ...first, id: 3, event: "pull_request" }, { ...first, id: 4, workflow_id: 99 },
+    { ...first, id: 5, event: "push" }, { ...first, id: 6, event: "workflow_dispatch" },
+    { ...first, id: 7, head_branch: "gh-readonly-queue/other/pr-1-" + sha(0) }, ...live, group(11, 617, 10)];
+  const connection = nodes => ({ nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false } });
+  const snapshot = groups => ({ data: { repository: {
+    refs: connection(groups.map(r => ({ name: r.head_branch.split("/").pop(), target: { oid: r.head_sha } }))),
+    mergeQueue: { entries: connection([...groups.map((r, i) => ({ position: i + 1, state: "AWAITING_CHECKS",
+      pullRequest: { number: Number(r.head_branch.split("-").at(-2)) }, headCommit: { oid: r.head_sha } })),
+      { position: groups.length + 1, state: "QUEUED", pullRequest: { number: 620 }, headCommit: null }]) }
+  } } });
+  const current = snapshot(live);
+  const cancelled = join(dir, "cancelled");
+  writeFileSync(cancelled, "");
+  const cleanup = async (next = current, initial = current) => {
+    writeFileSync(join(dir, "gh"), `#!/bin/sh
+case "$*" in
+  "api graphql "*)
+    if [ -e "$FIXTURE/read" ]; then echo '${JSON.stringify(next)}'; else
+      : > "$FIXTURE/read"; echo '${JSON.stringify(initial)}'
+    fi ;;
+  "api repos/fixture/browser/actions/runs?status=in_progress&per_page=100")
+    echo '${JSON.stringify({ total_count: runs.length, workflow_runs: runs })}' ;;
+  "api repos/fixture/browser/actions/runs?status="*) echo '{"total_count":0,"workflow_runs":[]}' ;;
+  ${runs.map(r => `"api repos/fixture/browser/actions/runs/${r.id}") echo '${JSON.stringify(r)}' ;;`).join("\n  ")}
+  "api -X POST repos/fixture/browser/actions/runs/"*"/cancel") echo "$4" >> "$FIXTURE/cancelled" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    rmSync(join(dir, "read"), { force: true });
+    for (const script of steps) await run(script, { env: { FIXTURE: dir, GITHUB_RUN_ID: "10",
+      GITHUB_REPOSITORY: "fixture/browser", GITHUB_SHA: sha(10), GH_TOKEN: "fixture" } });
+    return readFileSync(cancelled, "utf8").trim().split("\n").filter(Boolean);
+  };
+  const targets = ["repos/fixture/browser/actions/runs/1/cancel", "repos/fixture/browser/actions/runs/2/cancel"];
+  assert.deepEqual(await cleanup(), targets);
+  const log = readFileSync(join(dir, "log"), "utf8");
+  for (const r of [first, second]) {
+    assert.ok(log.includes("run " + r.id + " (" + r.head_sha + ")"));
+    r.status = "completed";
+  }
+  assert.deepEqual(await cleanup(), targets);
+  for (const r of [first, second]) r.status = "in_progress";
+  const truncated = snapshot(live), missing = snapshot(live), inconsistent = snapshot(live);
+  truncated.data.repository.refs.pageInfo.hasNextPage = true;
+  missing.data.repository.mergeQueue.entries.nodes.pop();
+  inconsistent.data.repository.refs.nodes[0].target.oid = sha(77);
+  assert.deepEqual(await cleanup(snapshot([first, second, live[2]])), targets);
+  for (const invalid of [truncated, missing, inconsistent, null, { errors: [{}], ...current }]) {
+    assert.deepEqual(await cleanup(invalid, invalid), targets);
+    assert.deepEqual(await cleanup(invalid), targets);
+  }
 });
 
 // Replay the #462 → #466 failure boundary. A successful successor under HEADGREEN
