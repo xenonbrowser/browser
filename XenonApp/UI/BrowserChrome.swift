@@ -355,9 +355,6 @@ struct BrowserChrome: View {
         let band = max(0, -rest.minY)
         let tucked = tab.controls != .shown && !isEditing
         let hidden = tucked || typingOnPage
-        // A scroll can bring these controls back on the next frame. Keep their views in the
-        // window so WebKit needn't wait for a new field and buttons during the drag.
-        let autoHidden = tucked && tab.controls == .tucked && !typingOnPage
         // A start page behind the field is left as it is, to be used or to show what is typed.
         let showStartPage = onStartPage || startPageWhenTapped
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
@@ -441,7 +438,7 @@ struct BrowserChrome: View {
             // An address on screen stays in the window, unseen, while a page's field has the keyboard. UIKit forgets
             // which field an AutoFill suggestion belongs to when another text field leaves the window, and then
             // fills nothing.
-            if !tucked || autoHidden || (typingOnPage && holdsAddress) {
+            if !tucked || (typingOnPage && holdsAddress) {
                 let anchor = atTop ? UnitPoint.top : .bottom
                 addressPill
                     .frame(width: address.width, height: isEditing ? nil : address.height)
@@ -450,11 +447,13 @@ struct BrowserChrome: View {
                     // Travel as one unit so buttons fading in or out stay inside the pill.
                     .geometryGroup()
                     .position(x: address.midX, y: address.midY + band + (atTop ? growth : -growth) / 2)
-                    .scaleEffect(hidden ? 0.4 : 1, anchor: anchor)
-                    .toolbarHidden(hidden)
+                    .scaleEffect(typingOnPage ? 0.4 : 1, anchor: anchor)
+                    .opacity(typingOnPage ? 0 : 1)
+                    .allowsHitTesting(!typingOnPage)
+                    .accessibilityHidden(typingOnPage)
                     .transition(.scale(scale: 0.4, anchor: anchor).combined(with: .opacity))
             }
-            if (!hidden || autoHidden) && !isEditing && controls.bar && buttonSlots > 0 {
+            if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
                 buttonBar(buttons.shown, in: pill, band: band)
                 if let trailing = controls.trailing {
                     buttonBar(ToolbarButton.classic(addressAtTop: atTop).trailing.shown, in: trailing, band: band)
@@ -509,7 +508,7 @@ struct BrowserChrome: View {
         }
         .accessibilityHidden(customizing)
         .overlay {
-            if (!hidden || autoHidden) && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
+            if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
                 ToolbarEditor(order: toolbarButtons.binding, pane: size, placement: controls,
                               layout: buttons, editing: customizing,
                               drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
@@ -520,7 +519,7 @@ struct BrowserChrome: View {
                         .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
                 }
                 .offset(y: band / 2)
-                .toolbarHidden(autoHidden, x: controls.onRight ? 90 : -90)
+                .transition(.offset(x: controls.onRight ? 90 : -90).combined(with: .opacity))
             }
         }
         .offset(y: -band)
@@ -706,7 +705,7 @@ struct BrowserChrome: View {
         .floatingBrowserControl()
         .geometryGroup()
         .position(x: frame.midX, y: frame.midY + band)
-        .toolbarHidden(tab.controls == .tucked, y: outward * 90)
+        .transition(.offset(y: outward * 90).combined(with: .opacity))
     }
 
     private func customize() {
@@ -1109,15 +1108,5 @@ struct SharePageButton: View {
             }
         }
         .disabled(tab.url == nil)
-    }
-}
-
-private extension View {
-    func toolbarHidden(_ hidden: Bool, x: CGFloat = 0, y: CGFloat = 0) -> some View {
-        offset(x: hidden ? x : 0, y: hidden ? y : 0)
-            .opacity(hidden ? 0 : 1)
-            .allowsHitTesting(!hidden)
-            .accessibilityHidden(hidden)
-            .transition(.offset(x: x, y: y).combined(with: .opacity))
     }
 }
