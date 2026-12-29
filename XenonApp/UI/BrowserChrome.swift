@@ -197,6 +197,7 @@ struct PageControls: PreferenceKey, Equatable {
     }
 
     let rail: CGRect?
+    let addressEdge: VerticalEdge
     let insets: EdgeInsets
     let editingAddress: Bool
     /// Suggestions, or the start page that stands in while the address is typed in, hide the whole page.
@@ -210,7 +211,8 @@ struct PageControls: PreferenceKey, Equatable {
         self.editingAddress = editingAddress
         self.coversPage = coversPage
         self.offersFeedbackIntro = offersFeedbackIntro
-        let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
+        addressEdge = controls.addressAtTop ? .top : .bottom
+        let top = controls.addressAtTop && controls.address.minY >= 0 ? controls.address.maxY : 0
         rail = hasButtons && !controls.bar ? controls.buttons : nil
         let side = rail.map { controls.onRight ? size.width - $0.minX : $0.maxX } ?? 0
         let leading = controls.onRight == (direction == .rightToLeft)
@@ -383,7 +385,8 @@ struct BrowserChrome: View {
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         // Keep the outside edge anchored to the top of the pane or the keyboard as lines wrap.
         let growth = isEditing ? max(0, editorHeight - address.height) : 0
-        let controlsHeight = BrowserLayout.addressHeight + 12 + growth + held
+        let reach = atTop ? address.maxY : editingSize.height - address.minY
+        let controlsHeight = BrowserLayout.addressRoom(reach: reach) + growth + held
         ZStack {
             if isEditing {
                 // The editing surface covers the page, even when the field occupies just one leaf.

@@ -188,6 +188,12 @@ public struct BrowserLayout {
         return (pill, tray)
     }
 
+    /// Space a native page leaves for the address, including the gap after its glass.
+    /// A pill entirely in the status band takes no room inside the pane.
+    public static func addressRoom(reach: CGFloat) -> CGFloat {
+        reach > 0 ? max(addressHeight + 12, reach + 4) : 0
+    }
+
     /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
     /// While its text is edited, the pill takes the pane's width, inside the pane: the band is too narrow
     /// to type in. At rest at the bottom it dips into a home-indicator safe area (`safeBottom`), stopping
@@ -367,7 +373,9 @@ public struct BrowserLayout {
                     // always reserves the address row, even in a very short window.
                     let y = atTop ? pill.maxY + 8 : pill.minY - 8 - addressHeight
                     let row = alone.offsetBy(dx: 0, dy: y - alone.minY)
-                    if (row.midY < pane.height / 2) == atTop { alone = row }
+                    if row.minY >= 0, row.maxY <= pane.height, !row.intersects(resting) {
+                        alone = row
+                    }
                 }
             }
         }

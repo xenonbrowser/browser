@@ -138,13 +138,18 @@ struct BrowserLayoutTests {
                                                   pane: CGSize(width: 834, height: 1158)) == 0)
     }
 
-    @Test(arguments: [CGFloat(240), 320])
-    func narrowAddressesKeepTheirOwnRowWhenMovedAside(width: CGFloat) {
+    @Test(arguments: [CGFloat(240), 320], [4, 8])
+    func narrowAddressesKeepTheirOwnRowWhenMovedAside(width: CGFloat, slots: Int) {
         let pane = CGSize(width: width, height: 720)
         for top in [true, false] {
-            let moved = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: top, windowControls: 62,
-                                               atBottom: false, beside: false, onRight: true, fraction: top ? 1 : 0,
-                                               handle: true, aside: true) { room, _ in min(room, 4) }
+            func controls(aside: Bool) -> BrowserLayout.Controls {
+                BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: top, windowControls: 62,
+                                       atBottom: false, beside: false, onRight: true, fraction: top ? 1 : 0,
+                                       handle: true, aside: aside) { room, _ in min(room, slots) }
+            }
+            let home = controls(aside: false), moved = controls(aside: true)
+            #expect(!moved.address.intersects(home.buttons))
+            #expect(!moved.address.intersects(home.address))
             #expect(moved.address.width >= 220)
             #expect(moved.address.minX >= 0 && moved.address.maxX <= width)
             #expect(!moved.address.intersects(moved.buttons))

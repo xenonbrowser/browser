@@ -647,12 +647,16 @@ struct BrowserRootView: View {
 
     /// Where the address stands over a pane: its edge, the free status band above the pane, and the room Xenon's
     /// own pages leave for an address that rests outside that band.
-    private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat) {
+    private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat, buttons: CGFloat) {
         let (atTop, lane) = style.address(storedTop: layouts.addressAtTop(windowLayout), window: windowLayout,
                                           pane: chrome.size, lane: addressLane(above: chrome, in: proxy))
+        let buttons = windowControls(over: chrome, in: proxy)
+        let frame = BrowserLayout.addressFrame(pane: chrome.size, lane: lane, atTop: atTop,
+                                               windowControls: style == .xenon ? buttons : 0)
         // An address above a bottom button bar stands one row higher.
         let stacked = style == .xenon && buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
-        return (atTop, lane, atTop && lane != nil ? 0 : BrowserLayout.addressHeight + 12 + stacked)
+        let reach = atTop ? (lane == nil ? frame.maxY : 0) : chrome.height - frame.minY
+        return (atTop, lane, BrowserLayout.addressRoom(reach: reach) + stacked, buttons)
     }
 
     /// A pane's page, or with `controls` the controls that stand over it.
@@ -661,7 +665,7 @@ struct BrowserRootView: View {
         let page = companion ?? layout.primary
         let chrome = companion ?? layout.chrome
         let pinnedRight = (layout.companion?.minX ?? 0) > 0 ? companion != nil : nil
-        let (atTop, lane, room) = address(over: chrome, in: proxy)
+        let (atTop, lane, room, buttons) = address(over: chrome, in: proxy)
         let content = companion ?? layout.content(addressAtTop: atTop)
         let left = content.minX - page.minX, right = page.maxX - content.maxX
         let margins = EdgeInsets(top: content.minY - page.minY, leading: direction == .leftToRight ? left : right,
@@ -696,7 +700,7 @@ struct BrowserRootView: View {
                               storedRight: $buttonsOnRight, lane: lane, addressAtTop: atTop, style: style,
                               bleed: bleed,
                               hasKeyboard: BrowserLayout.hasKeyboard(safeBottom: bleed.bottom, windowBottom: metrics.bottom),
-                              windowControls: windowControls(over: chrome, in: proxy),
+                              windowControls: buttons,
                               ownsTopRow: addressOwnsTopRow, supportsSplit: layout.supportsSplit, pinnedRight: pinnedRight,
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
