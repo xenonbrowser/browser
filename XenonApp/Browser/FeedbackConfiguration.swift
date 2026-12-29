@@ -260,7 +260,7 @@ extension XenonDiagnosticsSnapshot {
             siteShieldsEnabled: siteShields,
             siteOverridesSummary: siteOverrides,
             activePageModes: activeModes,
-            lastPageError: tab?.lastError,
+            lastPageError: tab?.pageError,
             devDiagnosticLogTail: DiagnosticLog.isEnabled ? DiagnosticLog.feedbackTail : nil
         )
     }
