@@ -40,6 +40,15 @@ final class AddressHostedTests: HostedView {
         }
     }
 
+    func testStartPageCentersItsPromptWithoutWebsiteControls() async throws {
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        let address = try await settledElement("Address", in: window) { $0 is UITextView }.accessibilityFrame
+        let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
+        XCTAssertNil(accessible("No website connection", in: window))
+        XCTAssertEqual(address.midX, bounds.midX, accuracy: 1)
+    }
+
     private func replaceSuffix(_ field: UITextView) async throws {
         XCTAssertTrue(field.isFirstResponder)
         field.insertText("x")

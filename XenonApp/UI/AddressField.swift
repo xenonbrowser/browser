@@ -29,6 +29,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
     var body: some View {
+        let showsProfile = addressProfile != nil && restingWidth >= 240
         HStack(spacing: 8) {
             HStack(spacing: 0) {
                 if !isEditing {
@@ -36,7 +37,7 @@ struct AddressField<Leading: View, Tools: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
-                    if let addressProfile, restingWidth >= 240 {
+                    if showsProfile, let addressProfile {
                         ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
                     }
                 } else {
@@ -47,21 +48,23 @@ struct AddressField<Leading: View, Tools: View>: View {
                         .accessibilityHidden(true)
                 }
                 editor.padding(.vertical, isEditing ? 6 : 0)
-                if !isEditing {
+                if !isEditing && !onStartPage {
                     if let url = tab.continuationURL {
                         connectionControl.draggable(url)
                     } else { connectionControl }
                 }
-                // The trailing slot keeps its width, so the domain stays centred in the pill.
+                // Balance the menu on the empty page even when there is nothing to reload.
                 Group {
-                    if isEditing && !text.isEmpty {
+                    if !isEditing && onStartPage {
+                        Color.clear
+                    } else if isEditing && !text.isEmpty {
                         BrowserControl(dismissing: "Clear address", symbol: "xmark.circle.fill") { text = "" }
-                    } else if !isEditing && tab.url != nil {
+                    } else if !isEditing && !onStartPage {
                         let reload = tab.reloadControl
                         BrowserControl(title: reload.title, symbol: reload.symbol, feedback: .silent, action: reload.action)
                     }
                 }
-                .frame(width: 44)
+                .frame(width: !isEditing && onStartPage && showsProfile ? 88 : 44)
             }
             .padding(.horizontal, 2)
             .frame(minHeight: BrowserLayout.addressHeight)
@@ -215,7 +218,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     private var connectionControl: some View {
         let connection = tab.connection
         return BrowserControl(title: connection.title, symbol: connection.symbol) { tab.showsConnection = true }
-            .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+            .foregroundStyle(Color.primary)
             .popover(isPresented: $tab.showsConnection) {
                 ConnectionPanel(tab: tab, pageTools: pageTools)
                     .frame(idealWidth: 380, idealHeight: 680)
