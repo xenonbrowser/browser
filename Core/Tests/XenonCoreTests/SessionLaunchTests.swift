@@ -646,8 +646,9 @@ extension BrowserSessionTests {
         kept.keep(LocalPageFixture.pixel, for: "favorite.example")
         kept.keep(LocalPageFixture.pixel, for: "visited.example")
         let photo = LocalPageFixture.pixel
+        let photoID = UUID()
         try fixture.write([QuickLink(title: "Favorite", address: "https://favorite.example"),
-                           QuickLink(title: "Photo", address: "https://photo.example", icon: .picture(photo))],
+                           QuickLink(id: photoID, title: "Photo", address: "https://photo.example", icon: .picture(photo))],
                           key: "browser.shortcuts.v1")
         try fixture.write(["https://visited.example/", "https://unkept.example/"].map {
             HistoryEntry(title: $0, url: try XCTUnwrap(URL(string: $0)))
@@ -661,7 +662,7 @@ extension BrowserSessionTests {
         var shown: (favorite: UIImage?, visited: UIImage?, unkept: UIImage?, photo: UIImage?)?
         let observer = onNextChange(of: browser.tabManager.startPageReady) {
             shown = (icons.kept(for: "favorite.example"), icons.kept(for: "visited.example"),
-                     icons.kept(for: "unkept.example"), icons.picture(for: photo))
+                     icons.kept(for: "unkept.example"), icons.picture(id: photoID.uuidString, source: photo))
             ready.fulfill()
         }
         defer { observer.cancel() }

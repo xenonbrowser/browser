@@ -25,6 +25,32 @@ struct SiteIconsTests {
         #expect(store.data(for: "example.com:8080") == nil)
     }
 
+    @Test func evictsLeastRecentlyReadIconsByCountAndBytes() throws {
+        let store = SiteIconStore(directory: storage.directory)
+        let files = FileManager.default
+        try files.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        // Seed a full cache left by a previous launch, with distinct access dates.
+        for index in 0..<500 {
+            let file = store.directory.appending(path: "icon-site-\(index)")
+            try icon.write(to: file)
+            try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(index))], ofItemAtPath: file.path)
+        }
+        #expect(store.data(for: "site-0") == icon)
+        store.keep(icon, for: "new")
+        #expect(store.data(for: "site-1") == nil)
+        #expect(store.data(for: "site-0") == icon)
+        #expect(store.data(for: "site-2") == icon)
+
+        let large = store.directory.appending(path: "icon-site-3")
+        let handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: 25 * 1024 * 1024)
+        try handle.close()
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 3)], ofItemAtPath: large.path)
+        store.keep(icon, for: "new")
+        #expect(!files.fileExists(atPath: large.path))
+        #expect(store.data(for: "new") == icon)
+    }
+
     @Test func aFailedWriteKeepsNothingAndTheNextOneSucceeds() throws {
         let store = SiteIconStore(directory: storage.directory)
         // A file where the directory belongs refuses the write on every host, whoever runs the tests.
@@ -102,7 +128,9 @@ final class SiteIconLifecycleTests: XCTestCase {
     private func warming(_ icons: SiteIcons, then act: @escaping @MainActor (Task<Void, Never>) -> Void) async {
         let warming = Task { await icons.warm(Self.sites) }
         let held = DispatchSemaphore(value: 0)
-        let announced = icons.objectWillChange.first().sink { _ in
+        let changes = icons.changes(for: Self.sites[0])
+        defer { withExtendedLifetime(changes) {} }
+        let announced = changes.objectWillChange.first().sink { _ in
             SiteIcons.files.async {
                 if !Self.signalled(held) { XCTFail("The second read of the icons was never released") }
             }
@@ -117,7 +145,11 @@ final class SiteIconLifecycleTests: XCTestCase {
 
     func testWarmingRestoresKeptIconsWithoutAskingASite() async {
         let icons = icons(keeping: ["kept.example"])
+        var broadcast = false
+        let observer = icons.objectWillChange.sink { broadcast = true }
+        defer { observer.cancel() }
         await icons.warm(["kept.example", "unkept.example"])
+        XCTAssertFalse(broadcast, "Warming one host must not redraw unrelated tiles")
         XCTAssertNotNil(icons.kept(for: "kept.example"))
         XCTAssertNil(icons.kept(for: "unkept.example"))
     }
@@ -355,7 +387,9 @@ final class SiteIconLifecycleTests: XCTestCase {
         let found = await icons.keep(from: nil, for: "icons.test", since: icons.generation)
         XCTAssertNil(found)
         var announced = false
-        let observer = icons.objectWillChange.sink { announced = true }
+        let changes = icons.changes(for: "icons.test")
+        let observer = changes.objectWillChange.sink { announced = true }
+        defer { withExtendedLifetime(changes) {} }
         defer { observer.cancel() }
         let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
         let downloaded = await icons.keep(from: url, for: "icons.test", since: icons.generation)
