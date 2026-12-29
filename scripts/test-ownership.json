@@ -137,6 +137,8 @@
       "@phoneOnly"
     ],
     "systemCopies": [
+      "XenonTests/SessionSystemCopiesTests/testWithdrawalWithAReadOnlyDirectoryCannotLeaveATrustedRecord",
+      "XenonTests/SessionSystemCopiesTests/testSpotlightCanRecoverALostIndexWithoutRestoringWithdrawnPages",
       "XenonTests/SessionSystemCopiesTests/testRelaunchAndFavoriteEditsLeaveSpotlightAlone",
       "XenonTests/SessionSystemCopiesTests/testSpotlightUpdatesOnlyTheChangedPage",
       "XenonTests/SessionSystemCopiesTests/testFailedSpotlightEditsRebuildOnTheNextLaunch",

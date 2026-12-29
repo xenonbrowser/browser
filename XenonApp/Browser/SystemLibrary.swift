@@ -6,12 +6,15 @@ import XenonCore
 
 /// Spotlight's saved-pages domain. Tests substitute an index that can fail.
 protocol SavedPagesIndex {
+    func observeRecovery(_ delegate: any CSSearchableIndexDelegate & Sendable)
     func deleteSearchableItems(withDomainIdentifiers domainIdentifiers: [String]) async throws
     func deleteSearchableItems(withIdentifiers identifiers: [String]) async throws
     func indexSearchableItems(_ items: [CSSearchableItem]) async throws
 }
 
-extension CSSearchableIndex: SavedPagesIndex {}
+extension CSSearchableIndex: SavedPagesIndex {
+    func observeRecovery(_ delegate: any CSSearchableIndexDelegate & Sendable) { indexDelegate = delegate }
+}
 
 /// Serialize the app group's one-shot handoffs and the projection of the saved library.
 actor SystemLibrary {
@@ -55,8 +58,6 @@ actor SystemLibrary {
     private var revision = 0
     /// When the unlock ended the stale window, while its cleanup is still unfinished. Changes after it are the user's.
     private var staleUntil: Date?
-    /// A withdrawal may have cleared Spotlight even if storage refused to remove its record.
-    private var rebuildAfterUnlock = false
     /// Whether the latest request withdrew the copies. Until the first one after launch, the saved cutoff decides.
     private var hidden: Bool?
 
@@ -103,7 +104,7 @@ actor SystemLibrary {
     /// Clear the cutoff once every stale change is gone. Until then it keeps filtering them.
     private func finishUnlock() {
         guard let start = withdrawnSince else { return }
-        if staleUntil == nil { rebuildAfterUnlock = true }
+        if staleUntil == nil { rebuildSpotlight = true }
         let end = staleUntil ?? .now
         staleUntil = end
         guard let directory = try? incoming(),
@@ -169,7 +170,8 @@ actor SystemLibrary {
         if (try? Self.save(snapshot, in: directory, write: writeWidget)) == true { reload() }
     }
 
-    private var pending: Library?
+    private var latest = Library()
+    private var pending = false
     private var draining: Task<Void, Never>?
 
     #if DEBUG && targetEnvironment(simulator)
@@ -196,12 +198,17 @@ actor SystemLibrary {
             finishUnlock()
         }
         confirmed = false
-        pending = library ?? Library()
+        latest = library ?? Library()
+        await flush()
+        return copies
+    }
+
+    private func flush() async {
+        pending = true
         if draining == nil {
             draining = Task { await drain() }
         }
         await draining?.value
-        return copies
     }
 
     /// Keep the original cutoff, so a retry after storage recovers never moves it past a stale change.
@@ -217,8 +224,9 @@ actor SystemLibrary {
 
     private func drain() async {
         defer { draining = nil }
-        while let library = pending {
-            pending = nil
+        while pending {
+            pending = false
+            let library = latest
             var saved = true
             do {
                 if try Self.publishWidget(in: incoming(), bookmarks: library.bookmarks, reading: library.reading,
@@ -231,12 +239,56 @@ actor SystemLibrary {
             }
             do {
                 try await updateSpotlight(library, withdrawing: hidden == true)
+                spotlightCurrent = true
             } catch {
                 // The next library change, activation or launch reconciles the entire domain.
+                spotlightCurrent = false
+                rebuildSpotlight = true
                 saved = false
             }
-            if pending == nil { confirmed = saved && (hidden != true || markerSaved) }
+            if !pending { confirmed = saved && (hidden != true || markerSaved) }
         }
+    }
+
+    // Core Spotlight holds a weak delegate. Funnel both callbacks through the same revision-ordered drain.
+    private final class IndexRecovery: NSObject, CSSearchableIndexDelegate, Sendable {
+        let recover: @Sendable ([String]?) async -> Bool
+
+        init(recover: @escaping @Sendable ([String]?) async -> Bool) { self.recover = recover }
+
+        func searchableIndex(_ index: CSSearchableIndex,
+                             reindexAllSearchableItemsWithAcknowledgementHandler acknowledge: @escaping () -> Void) {
+            request(nil, acknowledge)
+        }
+
+        func searchableIndex(_ index: CSSearchableIndex, reindexSearchableItemsWithIdentifiers identifiers: [String],
+                             acknowledgementHandler acknowledge: @escaping () -> Void) {
+            request(identifiers, acknowledge)
+        }
+
+        private func request(_ identifiers: [String]?, _ acknowledge: @escaping () -> Void) {
+            // Core Spotlight transfers this one-shot Objective-C block to the delegate.
+            nonisolated(unsafe) let completion = acknowledge
+            Task {
+                if await recover(identifiers) { completion() }
+            }
+        }
+    }
+
+    private var recovery: IndexRecovery?
+    private var rebuildSpotlight = false
+    private var requestedIDs: Set<String> = []
+    private var spotlightCurrent = false
+
+    private func reindex(_ identifiers: [String]?) async -> Bool {
+        if let identifiers {
+            requestedIDs.formUnion(identifiers.filter { $0.hasPrefix("bookmark/") || $0.hasPrefix("reading/") })
+        } else {
+            rebuildSpotlight = true
+        }
+        confirmed = false
+        await flush()
+        return spotlightCurrent
     }
 
     /// Spotlight's default index has no client state. Keep only the fields needed to compare projections.
@@ -250,21 +302,35 @@ actor SystemLibrary {
     private func discardRecord() throws {
         do { try FileManager.default.removeItem(at: record) }
         catch CocoaError.fileNoSuchFile {}
+        catch {
+            // A read-only directory can still contain a writable file. Invalidate it in place
+            // across relaunch, but leave withdrawal unconfirmed until removal succeeds.
+            try? Data().write(to: record)
+            throw error
+        }
     }
 
     private func updateSpotlight(_ library: Library, withdrawing: Bool) async throws {
         let domain = "SavedPages"
+        let requested = requestedIDs
+        requestedIDs.removeAll()
+        let rebuild = rebuildSpotlight
+        rebuildSpotlight = false
         if withdrawing {
             // A storage refusal must never prevent an attempt to hide the pages.
             let removal = Result { try discardRecord() }
-            try await searchIndex()?.deleteSearchableItems(withDomainIdentifiers: [domain])
+            if let index = searchIndex() {
+                try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+            } else if recovery != nil {
+                throw CocoaError(.featureUnsupported)
+            }
             try removal.get()
             return
         }
 
         var next = SpotlightRecord(version: await BrowserStore.version)
         let previous = try? JSONDecoder().decode(SpotlightRecord.self, from: Data(contentsOf: record))
-        let known = !rebuildAfterUnlock && previous?.version == next.version ? previous?.fingerprints : nil
+        let known = !rebuild && previous?.version == next.version ? previous?.fingerprints : nil
         var items: [CSSearchableItem] = []
         for (kind, pages) in [("bookmark", library.bookmarks), ("reading", library.reading)] {
             for page in pages where BrowserEntry.web(page.url) {
@@ -272,7 +338,7 @@ actor SystemLibrary {
                 let host = page.url.host
                 let digest = Data(SHA256.hash(data: Data((page.title + "\0" + (host ?? "")).utf8)))
                 next.fingerprints[id] = digest
-                guard known?[id] != digest else { continue }
+                guard known?[id] != digest || requested.contains(id) else { continue }
 
                 let attributes = CSSearchableItemAttributeSet(contentType: .url)
                 attributes.title = page.title
@@ -283,15 +349,27 @@ actor SystemLibrary {
             }
         }
 
-        let removed = known?.keys.filter { next.fingerprints[$0] == nil } ?? []
-        guard known == nil || !items.isEmpty || !removed.isEmpty, let index = searchIndex() else { return }
+        var removed = Set(known?.keys.filter { next.fingerprints[$0] == nil } ?? [])
+        if known != nil { removed.formUnion(requested.filter { next.fingerprints[$0] == nil }) }
+        let changed = known == nil || !items.isEmpty || !removed.isEmpty
+        guard changed || recovery == nil else { return }
+        guard let index = searchIndex() else {
+            // Devices without indexing never had a copy. An unavailable existing index needs a retry.
+            if recovery != nil || previous != nil { throw CocoaError(.featureUnsupported) }
+            return
+        }
+        if recovery == nil {
+            let delegate = IndexRecovery { [weak self] in await self?.reindex($0) ?? false }
+            recovery = delegate
+            index.observeRecovery(delegate)
+        }
+        guard changed else { return }
 
         // Invalidate before the first mutation so even an interrupted update forces a full retry.
         try discardRecord()
-        rebuildAfterUnlock = false
         if known == nil { try await index.deleteSearchableItems(withDomainIdentifiers: [domain]) }
         if !items.isEmpty { try await index.indexSearchableItems(items) }
-        if !removed.isEmpty { try await index.deleteSearchableItems(withIdentifiers: removed) }
+        if !removed.isEmpty { try await index.deleteSearchableItems(withIdentifiers: Array(removed)) }
 
         var file = record
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

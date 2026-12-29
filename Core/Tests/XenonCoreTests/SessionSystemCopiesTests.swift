@@ -465,6 +465,55 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         }
     }
 
+    func testSpotlightCanRecoverALostIndexWithoutRestoringWithdrawnPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        let library = SystemLibrary.Library(bookmarks: [page])
+        await copies.library().publish(library, revision: 1)
+        copies.recovery.withLock { $0 = nil }
+        let relaunched = copies.library()
+        await relaunched.publish(library, revision: 1)
+        _ = copies.takeCalls()
+
+        // A fresh launch must listen even when its record matches and there was nothing to write.
+        await fulfillment(of: [try copies.requestReindex()], timeout: 5)
+        let id = "bookmark/\(page.id)"
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"]), .index([id])])
+
+        let removed = "reading/\(page.id)"
+        await fulfillment(of: [try copies.requestReindex([id, removed])], timeout: 5)
+        XCTAssertEqual(copies.takeCalls(), [.index([id]), .remove([removed])])
+
+        await relaunched.publish(nil, revision: 2)
+        _ = copies.takeCalls()
+        await fulfillment(of: [try copies.requestReindex([id])], timeout: 5)
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"])])
+        XCTAssertEqual(copies.indexedTitles, [])
+    }
+
+    func testWithdrawalWithAReadOnlyDirectoryCannotLeaveATrustedRecord() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        defer { copies.fail(nil) }
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        let library = SystemLibrary.Library(bookmarks: [page])
+        let system = copies.library()
+        await system.publish(library, revision: 1)
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"])
+        copies.fail(.marker)
+        let locked = await system.publish(nil, revision: 2)
+        XCTAssertEqual(locked, .withdrawing)
+        XCTAssertEqual(copies.indexedTitles, [])
+        let unlocked = await system.publish(library, revision: 3)
+        XCTAssertEqual(unlocked, .exporting)
+        copies.fail(nil)
+        await copies.library().publish(library, revision: 1)
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"], "An unlock must not trust fingerprints left by a failed withdrawal")
+    }
+
     func testALatePublishCannotRestoreWithdrawnCopies() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -565,6 +614,10 @@ private final class SystemCopies: Sendable {
     private struct Index: SavedPagesIndex {
         let copies: SystemCopies
 
+        func observeRecovery(_ delegate: any CSSearchableIndexDelegate & Sendable) {
+            copies.recovery.withLock { $0 = delegate }
+        }
+
         func deleteSearchableItems(withDomainIdentifiers domainIdentifiers: [String]) async throws {
             try copies.state.withLock {
                 $0.calls.append(.clear(domainIdentifiers))
@@ -595,8 +648,22 @@ private final class SystemCopies: Sendable {
     let incoming: URL
     private let markers: URL
     var record: URL { markers.appending(path: "SavedPages.json") }
+    let recovery = OSAllocatedUnfairLock(initialState: (any CSSearchableIndexDelegate & Sendable)?.none)
     private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String](),
                                                            reloads: 0, calls: [Call]()))
+
+    func requestReindex(_ identifiers: [String]? = nil) throws -> XCTestExpectation {
+        let delegate = try XCTUnwrap(recovery.withLock { $0 })
+        let source = CSSearchableIndex(name: UUID().uuidString)
+        let done = XCTestExpectation(description: "Spotlight reindex acknowledged")
+        let acknowledge: @Sendable () -> Void = { done.fulfill() }
+        if let identifiers {
+            delegate.searchableIndex(source, reindexSearchableItemsWithIdentifiers: identifiers, acknowledgementHandler: acknowledge)
+        } else {
+            delegate.searchableIndex(source, reindexAllSearchableItemsWithAcknowledgementHandler: acknowledge)
+        }
+        return done
+    }
 
     func takeCalls() -> [Call] {
         state.withLock { state in
