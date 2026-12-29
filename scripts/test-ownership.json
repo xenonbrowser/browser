@@ -374,6 +374,9 @@
       "XenonTests/SessionDarkPageTests/testTogglesBoundFrameWorkAndStopTargetingInvalidFrames",
       "XenonTests/SessionDarkPageTests/testPrivateDarkPageReevaluatesLateStylesAndAppearance",
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
+      "XenonTests/SessionAppearanceTests/testStatusBandTakesTheColourInsideATransparentShadowHost",
+      "XenonTests/SessionAppearanceTests/testStatusBandTracksTheBannerAndStickyHeaderWithDarkPagesOff",
+      "XenonTests/SessionAppearanceTests/testDarkStatusBandMatchesTheStripAboveTheSiteHeader",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
       "XenonTests/SessionViewportTests/testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge",
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"
