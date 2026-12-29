@@ -375,6 +375,7 @@
     ],
     "historyActions": [
       "XenonTests/LibraryHostedTests/testClearLatestDayKeepsEarlierHistory",
+      "XenonTests/LibraryHostedTests/testHistoryFilterTracksVisitsAndUndo",
       "XenonTests/BrowserSessionTests/testLockedHistoryHidesVisitsAndToolbarActions"
     ],
     "darkPages": [
@@ -417,7 +418,10 @@
       "XenonTests/BrowserPrivacyTests/testTurningOffBuiltInRulesDetachesThemFromEveryOpenTabUntilTheyReturn",
       "XenonTests/BrowserPrivacyTests/testRulesFromAnOlderConverterProtectTheFirstPageUntilTheirReplacementsAreReady"
     ],
-    "library": "XenonTests/LibraryHostedTests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
+    "library": [
+      "XenonTests/LibraryHostedTests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
+      "XenonTests/LibraryHostedTests/testLibraryRemainsInteractiveWhileFiltering"
+    ],
     "readingUndo": [
       "XenonTests/LibraryHostedTests/testRemovalUndoRestoresReadableOfflineArticle",
       "XenonTests/LibraryHostedTests/testDismissedRemovalDiscardsCopyAndInvalidatesCapturedUndo",

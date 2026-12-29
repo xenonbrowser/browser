@@ -514,7 +514,79 @@ final class LibraryStore {
     }
 }
 
+/// The two large Library collections share one search. Keep the order of the saved pages
+/// and expand visits into their individual days before giving anything to the list.
+struct LibraryRows: Sendable {
+    typealias Match = @Sendable (String, String, String) -> Bool
+    var folders: [Bookmark.Path] = []
+    var pages: [Bookmark] = []
+    var days: [(date: Date, visits: [HistoryEntry])] = []
+
+    fileprivate init?(bookmarks: [Bookmark], folders: [Bookmark.Path], history: [HistoryEntry],
+                      folder: Bookmark.Path, query: String, match: Match, cancellation: Progress) {
+        if query.isEmpty {
+            for path in folders {
+                guard !cancellation.isCancelled else { return nil }
+                if path.dropLast().elementsEqual(folder) { self.folders.append(path) }
+            }
+        }
+        for page in bookmarks {
+            guard !cancellation.isCancelled else { return nil }
+            if query.isEmpty {
+                if page.path == folder { pages.append(page) }
+            } else if page.path.starts(with: folder), match(query, page.title, page.url.absoluteString) {
+                pages.append(page)
+            }
+        }
+        guard !history.isEmpty else { return }
+        var matches = [HistoryEntry]()
+        for visit in history {
+            guard !cancellation.isCancelled else { return nil }
+            if query.isEmpty || match(query, visit.title, visit.url.absoluteString) { matches.append(visit) }
+        }
+        let groups = HistoryDateRange.grouped(matches)
+        for date in groups.keys.sorted(by: >) {
+            guard !cancellation.isCancelled else { return nil }
+            days.append((date, groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }))
+        }
+    }
+}
+
 extension BrowserStore.Profile {
+    /// Prepare the first frame once per collection change, shared by all windows.
+    /// Take the snapshot after a burst of edits (such as removing and reinserting a visit).
+    func prepareRoot(_ kind: BrowserSheet) {
+        rootRows[kind] = nil
+        preparingRows[kind]?.cancel()
+        preparingRows[kind] = Task { [weak self] in
+            guard !Task.isCancelled, let self, !disposed else { return }
+            let rows = await libraryRows(kind, folder: [], query: "", match: LibraryList.matches)
+            guard !Task.isCancelled, !disposed else { return }
+            rootRows[kind] = rows
+            preparingRows[kind] = nil
+        }
+    }
+
+    func libraryRows(_ kind: BrowserSheet, folder: Bookmark.Path, query: String,
+                     match: @escaping LibraryRows.Match) async -> LibraryRows? {
+        let pages = kind == .bookmarks ? bookmarks : []
+        let paths = kind == .bookmarks ? folders : []
+        let visits = kind == .history ? historyIndex : nil
+        // Dispatch keeps a stalled comparison off the cooperative pool. Dispatch blocks
+        // do not inherit the caller's cancellation, so forward it to the scan.
+        let cancellation = Progress()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { reply in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    reply.resume(returning: LibraryRows(bookmarks: pages, folders: paths, history: visits?.entries ?? [],
+                                                        folder: folder, query: query, match: match, cancellation: cancellation))
+                }
+            }
+        } onCancel: {
+            cancellation.cancel()
+        }
+    }
+
     private typealias Keys = BrowserStore.Keys
 
     /// Keep the ordered tiles and their lookup together, including during off-main restoration.
@@ -620,6 +692,10 @@ extension BrowserStore.Profile {
             purgeClosedTabs()
             invalidateSuggestions()
         }
+        // The loaded library includes its first rows. Edits while these workers run
+        // cancel the corresponding snapshot and are still part of the pending writes.
+        for work in preparingRows.values { await work.value }
+        guard !disposed else { return }
         hydrateLibrary = nil
         purgeUnrecordedIcons()
         refreshSystemLibrary()
