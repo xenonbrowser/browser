@@ -82,13 +82,13 @@ final class TabManager {
             if let tab = selectedTab, !tab.isPrivate { lastRegularTabID = tab.id }
             if let oldValue, oldValue != selectedTabID {
                 let left = tabs.first { $0.id == oldValue }
-                left?.discardUnusedWebView()
+                if oldValue != splitTabID { left?.discardUnusedWebView() }
                 left?.dialogs.cancelHiddenPanel()
             }
             if selectedTabID != oldValue, !browser.isBackgrounded, let tab = selectedTab, !browser.privacy.isLocked(tab) {
                 tab.resumeAfterForeground()
             }
-            updateBlend()
+            updatePanes(selectedTab, changed: selectedTabID != oldValue)
         }
     }
 
@@ -98,7 +98,7 @@ final class TabManager {
             if splitTabID != oldValue, !browser.isBackgrounded, let tab = splitTab, !browser.privacy.isLocked(tab) {
                 tab.resumeAfterForeground()
             }
-            updateBlend()
+            updatePanes(splitTab, changed: splitTabID != oldValue)
         }
     }
 
@@ -112,7 +112,13 @@ final class TabManager {
 
     /// A cold profile replaces its temporary start tab when the saved session arrives. Only consecutive regular
     /// tabs, each filling the window, can share the same fade between themes.
-    private func updateBlend() {
+    private func updatePanes(_ tab: BrowserTab?, changed: Bool) {
+        // select(_:) swaps panes in two writes. Between them both IDs name the
+        // outgoing selection and neither names the companion about to come forward.
+        if changed, splitTabID == nil || splitTabID != selectedTabID {
+            tab?.lastSelectedAt = .now
+            profile.trimBackgroundTabs()
+        }
         let previous = showsRegularTab
         showsRegularTab = splitTabID == nil && selectedTab?.isPrivate == false
         if !previous || !showsRegularTab { browser.endBlend?() }

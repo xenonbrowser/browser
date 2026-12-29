@@ -34,6 +34,52 @@ final class BrowserStore {
             return store
         }
 
+        @ObservationIgnored private var memoryWarnings: AnyCancellable?
+        @ObservationIgnored private var trimGeneration = 0
+
+        /// The profile owns every window, including workspaces parked by a profile switch
+        /// and scenes retained for reconnection. Only a mounted pane needs its view.
+        func trimBackgroundTabs(memoryWarning: Bool = false) {
+            trimGeneration += 1
+            if memoryWarning { TabSnapshotController.removeAllPreviews() }
+            var candidates: [BrowserTab] = []
+            for window in windows.allObjects {
+                let manager = window.tabManager
+                let mounted = !window.retired && !BrowserScene.disconnected.values.contains { $0 === window }
+                for tab in manager.tabs where tab.loadedWebView != nil {
+                    if memoryWarning { tab.snapshots.clearPagePreview() }
+                    if mounted && (tab.id == manager.selectedTabID || tab.id == manager.splitTabID) { continue }
+                    if memoryWarning || tab.canEvictPage { candidates.append(tab) }
+                }
+            }
+            if memoryWarning {
+                for tab in candidates { tab.evictPage() }
+                return
+            }
+            let limit = 8
+            guard candidates.count > limit else { return }
+
+            // Detached audio elements never send events through the document. Ask
+            // WebKit only on overflow. Each reply can free a view independently,
+            // so one stalled process neither blocks the controls nor pins the rest.
+            let idle = NSHashTable<BrowserTab>.weakObjects()
+            for tab in candidates {
+                guard let view = tab.loadedWebView else { continue }
+                requestPlaybackState(view) { [weak self, weak tab, weak view, trimGeneration] state in
+                    guard let self, self.trimGeneration == trimGeneration, state != .playing,
+                          let tab, let view, tab.loadedWebView === view, tab.canEvictPage else { return }
+                    idle.add(tab)
+                    let eligible = idle.allObjects.filter {
+                        $0.canEvictPage && (!$0.isDisplayedInWindow() || $0.isSceneBackgrounded())
+                    }
+                    guard eligible.count > limit, let oldest = eligible.min(by: { $0.lastSelectedAt < $1.lastSelectedAt })
+                    else { return }
+                    idle.remove(oldest)
+                    oldest.evictPage()
+                }
+            }
+        }
+
         /// Parked windows still own their tabs. Discarded windows no longer count.
         func hasPrivateTabs(excluding closed: BrowserTab? = nil) -> Bool {
             windows.allObjects.contains { window in
@@ -307,6 +353,11 @@ final class BrowserStore {
         @ObservationIgnored private var currentRuleJSON: String?
         @ObservationIgnored private(set) var currentRuleList: WKContentRuleList?
         @ObservationIgnored private(set) var privateRuleList: WKContentRuleList?
+        typealias PlaybackRequest = @MainActor (WKWebView, @escaping @MainActor (WKMediaPlaybackState) -> Void) -> Void
+        static let webKitPlaybackState: PlaybackRequest = { view, reply in
+            view.requestMediaPlaybackState { reply($0) }
+        }
+        private let requestPlaybackState: PlaybackRequest
         let scanApps: @MainActor () async -> Set<String>
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let redirect: @MainActor (URL) async -> URL?
@@ -364,6 +415,7 @@ final class BrowserStore {
             downloads: DownloadStore = DownloadStore(),
             readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
             totalsDirectory: URL = URL.applicationSupportDirectory.appending(path: "Totals"),
+            requestPlaybackState: @escaping PlaybackRequest = Profile.webKitPlaybackState,
             scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             redirect: @escaping @MainActor (URL) async -> URL? = LinkApp.redirect,
@@ -382,6 +434,7 @@ final class BrowserStore {
             self.siteIcons = siteIcons
             self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+            self.requestPlaybackState = requestPlaybackState
             self.scanApps = scanApps
             self.handLink = handLink
             self.redirect = redirect
@@ -439,6 +492,8 @@ final class BrowserStore {
                 guard !adult || list != nil else { return false }
                 return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
             }
+            memoryWarnings = NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+                .sink { [weak self] _ in self?.trimBackgroundTabs(memoryWarning: true) }
             updateAdultSites()
             downloads.finished = { [weak self] source in
                 guard let self, !PrivacyController.isUnrecorded(source?.host, manual: unrecordedSites,
@@ -547,6 +602,7 @@ final class BrowserStore {
             window.tabManager.persistSession()
             window.parked = true
             window.suspendWorkspace()
+            trimBackgroundTabs()
             return window
         }
 
@@ -1495,6 +1551,7 @@ final class BrowserStore {
 
     func bind(_ tab: BrowserTab) {
         tab.host = self
+        tab.onEvictionEligibilityChange = { [weak profile] in profile?.trimBackgroundTabs() }
         tab.updates = profile.updates
         tab.downloads = profile.downloads(for: tab)
         tab.siteIcons = profile.siteIcons
