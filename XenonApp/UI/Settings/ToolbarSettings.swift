@@ -71,6 +71,7 @@ struct ToolbarSettings: View {
 
     private var layout: ToolbarLayout { picked ?? window.layout }
     private var compact: Bool { layout == .compact }
+    private var style: BrowserStyle { layouts.style(on: window.display(sampling: layout)) }
 
     private var position: Binding<String> {
         Binding { atBottom ? "Bottom" : onRight ? "Right" : "Left" } set: { choice in
@@ -85,7 +86,7 @@ struct ToolbarSettings: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
-                               layout: layout, style: layouts.style(on: window.display(sampling: layout)),
+                               layout: layout, style: style,
                                storedTop: layouts.addressAtTop(layout),
                                hidden: canHide ? recall.style : nil, size: recall.size,
                                height: min(220, proxy.size.height * 0.32))
@@ -121,7 +122,7 @@ struct ToolbarSettings: View {
                 }
                 .pickerStyle(.segmented)
                 choice(SettingsPage.Control.address, layouts.address(layout), AddressPosition.choices)
-                if !compact, UIDevice.current.userInterfaceIdiom == .pad {
+                if layouts.canHideStatusBar(in: layout, style: style) {
                     settingToggle("Hide Status Bar", isOn: $hidesStatusBar,
                                   "Moves a top address up into the status bar’s row. The time, Wi-Fi and battery stay hidden while the address is at the top.")
                         .disabled(!layouts.addressAtTop(layout))

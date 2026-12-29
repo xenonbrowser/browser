@@ -44,6 +44,12 @@ struct LayoutPreferences: DynamicProperty {
     func clearsCamera(_ layout: ToolbarLayout) -> Binding<Bool> { layout == .compact ? $clearsCameraFolded : $clearsCameraOpen }
     func zoom(_ layout: ToolbarLayout) -> Binding<Double> { layout == .compact ? $foldedZoom : $openZoom }
 
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+
+    func canHideStatusBar(in layout: ToolbarLayout, style: BrowserStyle) -> Bool {
+        supportsMultipleWindows && layout == .wide && style == .xenon
+    }
+
     /// Kept for a display and not for a window's size: pass `BrowserWindow.display`, not its `layout`.
     func style(on display: ToolbarLayout) -> BrowserStyle {
         BrowserStyle(stored: display == .compact ? foldedStyle : openStyle)

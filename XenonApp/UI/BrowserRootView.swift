@@ -215,7 +215,7 @@ struct BrowserRootView: View {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                     viewportSize = size
                     windowLayout = ToolbarLayout(window: size)
-                    display = ToolbarLayout(screen: windowScene?.screen.bounds.size, window: size, last: display)
+                    display = ToolbarLayout(screen: windowScene?.screen.coordinateSpace.bounds.size, window: size, last: display)
                 }
                 .ignoresSafeArea()
         }
@@ -604,9 +604,15 @@ struct BrowserRootView: View {
     }
 
     private func overviewHeaderPadding(in proxy: GeometryProxy) -> CGFloat {
-        guard let windowScene, windowScene.traitCollection.userInterfaceIdiom == .phone else { return 0 }
+        guard let windowScene else { return 0 }
+        let size: CGSize
+        if #available(iOS 26, *) {
+            size = windowScene.effectiveGeometry.coordinateSpace.bounds.size
+        } else {
+            size = windowSize(in: proxy)
+        }
         let top = proxy.safeAreaInsets.top
-        return BrowserLayout.overviewTop(in: windowSize(in: proxy), screen: windowScene.screen.bounds.size, safeTop: top) - top
+        return BrowserLayout.overviewTop(in: size, screen: windowScene.screen.coordinateSpace.bounds.size, safeTop: top) - top
     }
 
     /// The window around the safe area, which a keyboard leaves as it is.
@@ -626,16 +632,14 @@ struct BrowserRootView: View {
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
-    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-
     /// iPadOS keeps every touch in its status row for the menu bar, so an address can only rest there without one.
     private var addressOwnsTopRow: Bool {
-        isPad && hidesStatusBar && style == .xenon && windowLayout == .wide && layouts.addressAtTop(.wide)
+        hidesStatusBar && layouts.canHideStatusBar(in: windowLayout, style: style) && layouts.addressAtTop(windowLayout)
     }
 
     /// How far an iPad window's own buttons reach along the row of an address at the top of a pane.
     private func windowControls(over chrome: CGRect, in proxy: GeometryProxy) -> CGFloat {
-        guard isPad, chrome.minY == 0 else { return 0 }
+        guard chrome.minY == 0 else { return 0 }
         let insets = proxy.safeAreaInsets
         return BrowserLayout.windowControlsReach(
             occlusions.map { $0.offsetBy(dx: -insets.leading - chrome.minX, dy: -insets.top) }, pane: chrome.size)

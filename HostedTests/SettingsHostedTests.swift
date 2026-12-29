@@ -74,6 +74,16 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testClassicToolbarDoesNotOfferAnIneffectiveStatusBarSwitch() async throws {
+        let host = try await toolbarBrowser { defaults in
+            defaults.set(BrowserStyle.classic.rawValue, forKey: BrowserStyle.openKey)
+        }
+        let window = try host.mount(ToolbarSettings(), variant: .fastPadPortrait)
+        try await settledElement("Toolbar preview", in: window)
+        try await control("Hide Toolbars,", in: window, prefix: true)
+        XCTAssertNil(accessible("Hide Status Bar", in: window))
+    }
+
     /// SwiftUI can redraw while it is being told of the change, and is not told a second time.
     func testSettingsIsAlreadyOpenWhenItsPresenterHearsOfTheChange() {
         let settings = SettingsView.Presentation()
