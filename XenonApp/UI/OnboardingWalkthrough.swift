@@ -53,7 +53,8 @@ struct OnboardingWalkthrough: View {
         case .tabs: "Tap the tab count to see your tabs and swipe one away to close it. Private tabs keep visits out of History."
         case .menu: "Tap the menu to read, find, translate or share a page. You can also save it for later or change this site’s settings."
         case .search: "Choose where your searches go."
-        case .privacy: "Xenon blocks ads and trackers. If a site breaks, open the page menu and turn off blocking for that site."
+        case .privacy:
+            "Xenon blocks ads and trackers. If a site breaks, turn off blocking for that site in the page menu. \(CookiePopupToggle.explanation)"
         case .darkPages:
             "Turn bright websites dark. Match Appearance follows Xenon’s light or dark appearance. Sites already using a dark theme keep their colors."
         case .finish: "You can replay this tour in Settings under About."
