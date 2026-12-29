@@ -953,11 +953,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         performReload(countsAsVisit: true)
     }
 
+    /// A commit makes the document visible, but only didFinish records its visit.
+    private var hasPendingVisit: Bool {
+        currentNavigation != nil && !finished && reconstruction == nil
+    }
+
     /// Let WebKit replay its own entry. Xenon never copies the form data.
     private func performReload(countsAsVisit: Bool) {
         guard let webView = loadedWebView else { return }
-        // Settings can replace a committed page before didFinish records its first visit.
-        let countsAsVisit = countsAsVisit || (committed && !finished && currentNavigation != nil && reconstruction == nil)
+        let countsAsVisit = countsAsVisit || (committed && hasPendingVisit)
         if failedNavigation != nil {
             retryFailedNavigation(countsAsVisit: countsAsVisit)
             return
@@ -1697,8 +1701,8 @@ extension BrowserTab: WKNavigationDelegate {
         let destination = url ?? webView.url.map(Self.publicURL)
         guard let destination else { return }
         let hadPage = hasRenderedDocument || navigationSuspendedInBackground
-        // A first load has yet to record its visit. Restoring a saved page never adds one.
-        let countsAsVisit = !hasRenderedDocument && reconstruction == nil
+        // A provisional link over an older document does not own that document's visit.
+        let countsAsVisit = hasPendingVisit && (committed || !hasRenderedDocument)
         let wasForm = loadedFromForm || submittingForm
         let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
@@ -1708,12 +1712,12 @@ extension BrowserTab: WKNavigationDelegate {
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
             attemptedBundledRecovery = true
             if isSceneBackgrounded() || !isDisplayedInWindow() {
-                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: false,
+                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
                                           deferredUntilForeground: true)
                 return
             }
             if let navigation = webView.reload() {
-                track(navigation, restoring: true)
+                track(navigation, restoring: !countsAsVisit)
                 return
             }
         }
