@@ -1112,6 +1112,7 @@ public enum StartSection: String, StoredOrder, Identifiable, Sendable {
     public static let standard = "favorites,recent,recentlyClosed"
     /// Whether the start page's ground carries its glow.
     public static let glowKey = "xenon.start.glow"
+    public static let smallHeaderKey = "xenon.start.smallHeader"
 
     public var id: Self { self }
 }

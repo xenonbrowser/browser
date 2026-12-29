@@ -517,6 +517,20 @@ final class SettingsHostedTests: HostedView {
         try await control("Protection details apply to all websites", in: window, prefix: true)
     }
 
+    func testSmallHeaderAloneEnablesStartPageReset() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.startPage), variant: .fastPadPortrait)
+        let reset = "Reset Start Page"
+        let initial = try await settledElement(reset, in: window)
+        XCTAssertTrue(initial.accessibilityTraits.contains(.notEnabled))
+        _ = try XCTUnwrap(accessible("Small Header", in: window))
+        try await flip("Small Header", from: false, in: window)
+        XCTAssertTrue(host.defaults.bool(forKey: "xenon.start.smallHeader"))
+        try await press(reset, in: window)
+        try await toggle("Small Header", isOn: false, in: window)
+        XCTAssertFalse(host.defaults.bool(forKey: "xenon.start.smallHeader"))
+    }
+
     func testBackgroundChoicesOpenWhileReorderingStartSections() async throws {
         let window = try await settings(.startPage)
         try await awaitElement("Start Page", in: window)
