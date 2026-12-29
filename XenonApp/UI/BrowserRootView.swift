@@ -539,6 +539,13 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            // The page, its artwork and the controls share the fold transaction. A new
+            // window size still takes precedence over animation during a display change.
+            .transaction(value: layout.regions != nil) { transaction in
+                guard !transaction.disablesAnimations else { return }
+                transaction.animation = motion
+                transaction.disablesAnimations = motion == nil
+            }
             // Airborne flakes remain in the page artwork. The frost and resting snow need to
             // meet the glass on this side of the controls and continue to the edge of the window.
             .winterWeather(panes: snowRegions(layout.primary, companion: layout.companion, in: proxy),
@@ -691,10 +698,18 @@ struct BrowserRootView: View {
         let chrome = companion ?? layout.chrome
         let pinnedRight = (layout.companion?.minX ?? 0) > 0 ? companion != nil : nil
         let (atTop, lane, room, buttons) = address(over: chrome, in: proxy)
-        let content = companion ?? layout.content(addressAtTop: atTop)
-        let left = content.minX - page.minX, right = page.maxX - content.maxX
-        let margins = EdgeInsets(top: content.minY - page.minY, leading: direction == .leftToRight ? left : right,
-                                 bottom: page.maxY - content.maxY, trailing: direction == .leftToRight ? right : left)
+        func insets(for content: CGRect) -> EdgeInsets {
+            let left = content.minX - page.minX, right = page.maxX - content.maxX
+            return EdgeInsets(top: content.minY - page.minY, leading: direction == .leftToRight ? left : right,
+                              bottom: page.maxY - content.maxY, trailing: direction == .leftToRight ? right : left)
+        }
+        let margins = insets(for: companion ?? layout.content(addressAtTop: atTop))
+        let startRegions = layout.regions.map { regions in
+            // Lists follow the controls in a book and stay below the hinge even with a top address.
+            let lists = layout.content(addressAtTop: false)
+            return (favorites: insets(for: lists == regions.first ? regions.second : regions.first),
+                    lists: insets(for: lists))
+        }
         let bleed = pageBleed(page, in: proxy)
         // A half turn can move the camera to the bottom without changing the window size.
         // In that orientation a zero top is real, even while the keyboard covers the bottom.
@@ -737,6 +752,7 @@ struct BrowserRootView: View {
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
         .browserPalette(palette(for: tab))
+        .environment(\.startPageRegions, startRegions)
         .environment(\.snowPane, tab.id)
         .focusedValue(\.browserTab, tab)
         .gesture(TabPan(enabled: layout.companion != nil, onTouch: { browser.tabManager.activatePane(tab) }))

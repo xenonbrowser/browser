@@ -131,10 +131,14 @@ final class StartPageHostedTests: HostedView {
         XCTAssertLessThanOrEqual(address.accessibilityFrame.maxY, mark.accessibilityFrame.minY)
     }
 
-    private func scroll(_ tab: BrowserTab, in window: UIWindow, from before: CGRect) async throws -> CGRect {
+    private func scrollFavorites(in window: UIWindow) async throws {
         let add = try await awaitElement("Add favorite", in: window)
         let scroll = try reader(for: add, in: window)
         scroll.setContentOffset(CGPoint(x: 0, y: 90 - scroll.adjustedContentInset.top), animated: false)
+    }
+
+    private func scroll(_ tab: BrowserTab, in window: UIWindow, from before: CGRect) async throws -> CGRect {
+        try await scrollFavorites(in: window)
         try await awaitCondition("The live start page scrolled") { tab.startPageOffset > 50 }
         let moved = try await settledElement("Add favorite", in: window) { $0.accessibilityFrame.midY < before.midY - 50 }
         XCTAssertNil(accessible("browser.previewGrid", in: window))
@@ -185,6 +189,31 @@ final class StartPageHostedTests: HostedView {
         try await awaitNoElement("browser.previewGrid", in: window)
         XCTAssertTrue(tabs.selectedTab === original)
         let restored = try await settledElement("Add favorite", in: window).accessibilityFrame
+        XCTAssertEqual(restored.midY, moved.midY, accuracy: 1)
+    }
+
+    func testBookRestoresFavoritesIndependentlyWhenTheTabReturns() async throws {
+        let host = try await favorites(count: 40)
+        host.defaults.set("favorites,bookmarks", forKey: StartSection.key)
+        host.browser.library.toggleBookmark("Atlas", try XCTUnwrap(URL(string: "https://atlas.test")))
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        func mountPage() throws -> UIWindow {
+            let left = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 495.5)
+            let right = EdgeInsets(top: 0, leading: 495.5, bottom: 0, trailing: 0)
+            let page = NewTabView(tab: tab, controlsEdge: .bottom, controlsHeight: 58, paneWidth: 455.5, margins: right)
+                .environment(\.startPageRegions, (favorites: left, lists: right))
+            return try host.mount(page, variant: .init(size: HostedSize.duoInnerLandscape))
+        }
+        let window = try mountPage()
+        let before = try await settledElement("Add favorite", in: window).accessibilityFrame
+        XCTAssertLessThan(before.maxX, window.bounds.midX)
+        try await scrollFavorites(in: window)
+        let moved = try await settledElement("Add favorite", in: window) { $0.accessibilityFrame.midY < before.midY - 50 }
+            .accessibilityFrame
+        XCTAssertEqual(tab.startPageOffset, 0, accuracy: 1)
+        // BrowserPage recreates the page by tab ID when a different tab comes to the front.
+        window.rootViewController = nil
+        let restored = try await settledElement("Add favorite", in: mountPage()).accessibilityFrame
         XCTAssertEqual(restored.midY, moved.midY, accuracy: 1)
     }
 

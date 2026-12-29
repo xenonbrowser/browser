@@ -3,6 +3,7 @@ import XenonCore
 
 extension EnvironmentValues {
     @Entry var groupedStartCards = false
+    @Entry var startPageRegions: (favorites: EdgeInsets, lists: EdgeInsets)?
 }
 
 /// Keep the tap animation local to the start page. Settings uses the same mark as a static swatch.
@@ -96,7 +97,7 @@ struct NewTabView: View {
     @Environment(\.supportStore) private var store
     @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
-    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.startPageRegions) private var regions
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
@@ -113,6 +114,10 @@ struct NewTabView: View {
     /// The height of a preview's card, at the size of the display.
     private let previewHeight: CGFloat
     @State private var position: ScrollPosition
+    @State private var favoritesPosition: ScrollPosition
+    @Namespace private var scrollContent
+    @State private var listsTop: CGFloat = 0
+    @State private var listOffset: CGFloat?
     /// The page's column, its side margins, the height its mark and controls stand in, and the gap between them and
     /// the sections below.
     private static let column: CGFloat = 700
@@ -133,8 +138,11 @@ struct NewTabView: View {
         self.paneWidth = paneWidth
         self.previewInsets = previewInsets
         self.previewHeight = previewHeight
-        _position = State(initialValue: previewInsets == nil && tab.url == nil && tab.startPageOffset > 0
-                          ? ScrollPosition(y: tab.startPageOffset) : ScrollPosition(edge: .top))
+        func restored(_ offset: CGFloat) -> ScrollPosition {
+            previewInsets == nil && tab.url == nil && offset > 0 ? ScrollPosition(y: offset) : ScrollPosition(edge: .top)
+        }
+        _position = State(initialValue: restored(tab.startPageOffset))
+        _favoritesPosition = State(initialValue: restored(tab.startPageFavoritesOffset))
     }
 
     /// When only the front tab has chrome, its neighbours share that placement in the overview.
@@ -165,7 +173,9 @@ struct NewTabView: View {
         return (edge, max(reserved, BrowserLayout.addressRoom(reach: reach)))
     }
 
-    private var contentTop: CGFloat { (margins.top > 0 ? 0 : topInset) + (address.edge == .top ? address.height : 0) }
+    private func contentTop(in area: EdgeInsets) -> CGFloat {
+        area.top > 0 ? 0 : topInset + (address.edge == .top ? address.height : 0)
+    }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground, support: store) }
     @ViewBuilder private var airborneSnow: some View {
@@ -191,60 +201,37 @@ struct NewTabView: View {
         }
         let sparse = visible.allSatisfy { $0 == .favorites } && browser.profile.shortcuts.count < 4
         let isPreview = previewInsets != nil
+        let hasFavorites = visible.contains(.favorites) && !browser.profile.shortcuts.isEmpty
+        let separate = hasFavorites && visible.contains { $0 != .favorites } ? regions : nil
+        let lists = regions?.lists ?? margins
+        let space = scrollContent
+        let firstList = visible.first { $0 != .favorites }
+        let area = separate?.favorites ?? lists
+        let contentTop = contentTop(in: area)
         let mark = StartPageMark(size: smallHeader ? 32 : StartPageMark.side)
         // Center the small hit area in its row. Leave room for Gold's rings on short insets.
         let padding: CGFloat = smallHeader ? (headerHeight - mark.hitSize) / 2 : 14
         let clearance: CGFloat = smallHeader ? 4 : 34
         let markTop = glow && backgroundTheme.collection == .gold ? max(padding, clearance - contentTop) : padding
-        // When the column starts below the fold, the sky extends above its scroll view.
-        let fullSky = margins.top > 0
-        let skyTop = contentTop + margins.top + (margins.top > 0 ? topInset : 0)
+        let skyTop = contentTop + area.top + (area.top > 0 ? topInset : 0)
+        let skyHeight = headerHeight + (smallHeader ? 48 : 80) + skyTop
         let sky = backgroundTheme.horizon(markSize: mark.size, centerY: skyTop + markTop + mark.hitSize / 2)
-            .frame(height: headerHeight + (smallHeader ? 48 : 80) + skyTop)
-        let headerTop = smallHeader && address.edge == .top ? address.height : 0
-        let headerInset = (pillFrame?.minY ?? .infinity) < headerTop + 54 ? gutter.trailing : 0
-        // Use the free edge when the rail would push Customize into the centered mark.
-        let useLeading = smallHeader && headerInset > 0 &&
-            paneWidth / 2 < Self.margin + headerInset + 44 + mark.hitSize / 2
-
-        // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
+            .frame(height: skyHeight)
         let ready = browser.tabManager.startPageReady
-        viewport {
-            VStack(alignment: .leading, spacing: Self.spacing) {
-                ZStack(alignment: useLeading ? .topLeading : .topTrailing) {
-                    mark
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, markTop)
-                    customize
-                        .foregroundStyle(glow ? .white : theme.tint)
-                        .background(glow ? backgroundTheme.secondary.opacity(0.55) : theme.panel, in: Circle())
-                        .overlay(Circle().stroke(.white.opacity(0.42)))
-                        .padding(.trailing, useLeading ? 0 : headerInset)
-                }
-                .frame(height: headerHeight, alignment: .top)
-                .padding(.horizontal, Self.margin)
-                .frame(maxWidth: Self.column)
-                .frame(maxWidth: .infinity)
-                // Use the header's own bounds. Its decorative sky extends behind the first row.
-                .background {
-                    if glow, ready, !isPreview, tab.url == nil {
-                        SleighRide(isPrivate: tab.isPrivate)
+        let header = { pageHeader(mark, markTop: markTop, separate: separate != nil) }
+        ZStack {
+            if let separate {
+                viewport(in: separate.favorites, favorites: true) {
+                    header()
+                    column(gutter: EdgeInsets()) {
+                        section(.favorites, visits: [], closed: [])
                     }
                 }
-                .background(alignment: .top) {
-                    if glow, !fullSky {
-                        // Extend equally on both sides of the mark so Gold's rings move with it.
-                        sky.overlay { airborneSnow }
-                            .padding(.horizontal, -sideInset - margins.leading - margins.trailing)
-                            .offset(y: -contentTop)
-                    }
-                }
-                // The sky and its controls travel as one. The scroll view measures from the
-                // resting content origin, so only a pull past that origin needs compensation.
-                .visualEffect { content, proxy in
-                    content.offset(y: isPreview ? 0 : -max(0, proxy.frame(in: .scrollView).minY))
-                }
-                VStack(alignment: .leading, spacing: 10) {
+            }
+            // Keep this scroll view mounted when the header and favorites change sides.
+            viewport(in: lists) {
+                if separate == nil { header() }
+                column(gutter: gutter) {
                     if tab.isPrivate {
                         Label("Private Browsing", systemImage: "hand.raised.fill")
                             .font(.headline)
@@ -267,27 +254,34 @@ struct NewTabView: View {
                                   open: browser.openDefaultApps)
                             .padding(.top, 14)
                     }
-                    ForEach(visible) { section($0, visits: activity.visits, closed: activity.closed) }
+                    ForEach(visible) { item in
+                        if item != .favorites || separate == nil {
+                            section(item, visits: activity.visits, closed: activity.closed)
+                                .onGeometryChange(for: CGFloat?.self) { proxy in
+                                    item == firstList ? proxy.frame(in: .named(space)).minY : nil
+                                } action: { top in
+                                    if let top, previewInsets == nil { listsTop = top }
+                                }
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(gutter)
-                .padding(.horizontal, Self.margin)
-                .frame(maxWidth: Self.column)
-                .frame(maxWidth: .infinity)
             }
-            .foregroundStyle(theme.ink)
-            .buttonStyle(.plain)
-            .padding(.bottom, 16)
-            .animation(motion, value: smallHeader)
         }
-        .padding(.top, margins.top)
-        .padding(.bottom, margins.bottom)
-        .background {
+        // The sky follows the mark as it scrolls, but neither leaf clips the artwork.
+        .backgroundPreferenceValue(PageBounds.self) { header in
             StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in
-                if fullSky { sky }
+                if let header {
+                    GeometryReader { window in
+                        let frame = window[header]
+                        sky.frame(width: 2 * max(frame.midX, window.size.width - frame.midX))
+                            .position(x: frame.midX, y: skyHeight / 2 + min(0, frame.minY - skyTop))
+                    }
+                }
                 airborneSnow
             }
         }
+        .animation(motion, value: smallHeader)
+        .transformPreference(PageBounds.self) { $0 = nil }
         .transformEnvironment(\.snowpack) { snow in
             if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }
         }
@@ -300,9 +294,61 @@ struct NewTabView: View {
         .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
     }
 
+    private func pageHeader(_ mark: StartPageMark, markTop: CGFloat, separate: Bool) -> some View {
+        let isPreview = previewInsets != nil
+        let ready = browser.tabManager.startPageReady
+        let headerTop = smallHeader && address.edge == .top ? address.height : 0
+        let headerInset = !separate && (pillFrame?.minY ?? .infinity) < headerTop + 54 ? gutter.trailing : 0
+        // Use the free edge when the rail would push Customize into the centered mark.
+        let useLeading = smallHeader && headerInset > 0 &&
+            paneWidth / 2 < Self.margin + headerInset + 44 + mark.hitSize / 2
+        return ZStack(alignment: useLeading ? .topLeading : .topTrailing) {
+            mark
+                .frame(maxWidth: .infinity)
+                .padding(.top, markTop)
+            customize
+                .foregroundStyle(glow ? .white : theme.tint)
+                .background(glow ? backgroundTheme.secondary.opacity(0.55) : theme.panel, in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.42)))
+                .padding(.trailing, useLeading ? 0 : headerInset)
+        }
+        .frame(height: headerHeight, alignment: .top)
+        .padding(.horizontal, Self.margin)
+        .frame(maxWidth: Self.column)
+        .frame(maxWidth: .infinity)
+        // Use the header's own bounds. Its decorative sky extends behind the first row.
+        .background {
+            if glow, ready, !isPreview, tab.url == nil {
+                SleighRide(isPrivate: tab.isPrivate)
+            }
+        }
+        // The sky and its controls travel as one. The scroll view measures from the
+        // resting content origin, so only a pull past that origin needs compensation.
+        .visualEffect { content, proxy in
+            content.offset(y: isPreview ? 0 : -max(0, proxy.frame(in: .scrollView).minY))
+        }
+        .anchorPreference(key: PageBounds.self, value: .bounds) { $0 }
+        .geometryGroup()
+    }
+
+    private func column(gutter: EdgeInsets, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Self.spacing, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(gutter)
+            .padding(.horizontal, Self.margin)
+            .frame(maxWidth: Self.column)
+            .frame(maxWidth: .infinity)
+    }
+
     @ViewBuilder
-    private func viewport<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let content = browser.tabManager.startPageReady ? content() : nil
+    private func viewport(in area: EdgeInsets, favorites: Bool = false,
+                          @ViewBuilder content: () -> some View) -> some View {
+        let contentTop = contentTop(in: area)
+        let sections = browser.tabManager.startPageReady ? content() : nil
+        let content = VStack(alignment: .leading, spacing: Self.spacing) { sections }
+            .foregroundStyle(theme.ink)
+            .buttonStyle(.plain)
+            .padding(.bottom, 16)
         if let insets = previewInsets {
             // A scroll view recomputes its safe area as the flying card crosses the status bar.
             // Lay out the same column once in page coordinates and let the card move it as a unit.
@@ -317,16 +363,30 @@ struct NewTabView: View {
         } else {
             // Extend the sky past the landscape camera margins, keeping controls in the safe area.
             ScrollView {
-                content
-                    .padding(.leading, sideInset + margins.leading)
-                    .padding(.trailing, sideInset + margins.trailing)
+                content.padding(.horizontal, sideInset)
+                    .coordinateSpace(name: scrollContent)
+                    .geometryGroup()
             }
             .padding(.horizontal, -sideInset)
-            .scrollPosition($position)
+            .scrollPosition(favorites ? $favoritesPosition : $position)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
             } action: { _, offset in
-                if tab.url == nil { tab.startPageOffset = offset }
+                guard tab.url == nil else { return }
+                if favorites { tab.startPageFavoritesOffset = offset }
+                else { tab.startPageOffset = offset }
+            }
+            // The new list origin and the scrollable extent can arrive in either order.
+            .onChange(of: listsTop) { if !favorites { restoreLists() } }
+            .onScrollGeometryChange(for: CGSize.self) { $0.contentSize } action: { _, _ in
+                if !favorites { restoreLists() }
+            }
+            // Save the user's place relative to the lists. During a fold the header and
+            // favorites reflow, and the scroll view can report a temporary zero offset.
+            .onScrollPhaseChange { previous, phase, context in
+                guard !favorites, phase == .idle, previous == .interacting || previous == .decelerating else { return }
+                let offset = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                listOffset = offset > listsTop ? offset - listsTop : nil
             }
             // Ignoring the top container edge for artwork also discards the address inset.
             // Reserve it inside the scroll view, just as the non-scrolling preview does.
@@ -340,9 +400,17 @@ struct NewTabView: View {
                 UIApplication.shared.hideKeyboard()
             }
             .safeAreaInset(edge: address.edge, spacing: 0) {
-                Color.clear.frame(height: glow && address.edge == .top ? 0 : address.height)
+                let reservesControls = address.edge == .top ? !glow && area.top == 0 : area.bottom == 0
+                Color.clear.frame(height: reservesControls ? address.height : 0)
             }
+            .padding(area)
         }
+    }
+
+    private func restoreLists() {
+        guard let listOffset else { return }
+        let target = listsTop + listOffset
+        if position.point?.y != target { position.scrollTo(y: target) }
     }
 
     private var customize: some View {
@@ -353,8 +421,15 @@ struct NewTabView: View {
         BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
     }
 
-    @ViewBuilder
     private func section(_ section: StartSection, visits: [HistoryEntry], closed: [TabManager.ClosedTab]) -> some View {
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            sectionContent(section, visits: visits, closed: closed)
+        }
+        .geometryGroup()
+    }
+
+    @ViewBuilder
+    private func sectionContent(_ section: StartSection, visits: [HistoryEntry], closed: [TabManager.ClosedTab]) -> some View {
         switch section {
         case .favorites:
             let addInHeading = browser.profile.shortcuts.count >= 4
@@ -373,7 +448,7 @@ struct NewTabView: View {
             // tiles start below the header at the least, and are at least an icon and its gap tall.
             let shown = previewInsets == nil ? .max : BrowserLayout.previewFavorites(
                 width: min(paneWidth, Self.column) - 2 * Self.margin,
-                below: previewHeight - contentTop + tab.startPageOffset - headerHeight - Self.spacing,
+                below: previewHeight - contentTop(in: margins) + tab.startPageOffset - headerHeight - Self.spacing,
                 tile: tile, row: FavoriteIcon.side + rowSpacing)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {
@@ -420,9 +495,8 @@ struct NewTabView: View {
     private func cards<Page: Identifiable, Card: View>(_ section: StartSection, _ pages: [Page],
                                                        all: BrowserSheet? = nil,
                                                        @ViewBuilder card: @escaping (Page) -> Card) -> some View {
-        // A folded Duo and a phone hold two cards side by side; anything wider holds three.
-        let columns = BrowserLayout.cardColumns(width == .compact ? 2 : 3,
-                                                accessibilityText: typeSize.isAccessibilitySize)
+        let available = min(paneWidth, Self.column) - 2 * Self.margin - gutter.leading - gutter.trailing
+        let columns = BrowserLayout.cardColumns(3, availableWidth: available, accessibilityText: typeSize.isAccessibilitySize)
         StartHeading(section.title, styled: true, all: all.map { list in { show(list, tab) } })
         let items = pages.prefix(columns * BrowserLayout.startCardRows)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns), spacing: 0) {
@@ -438,6 +512,7 @@ struct NewTabView: View {
                     }
             }
         }
+        .animation(nil, value: columns)
         .environment(\.groupedStartCards, true)
         .background { SnowCap(radius: 22) }
         .background {
