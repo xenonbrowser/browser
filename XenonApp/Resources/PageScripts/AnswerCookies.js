@@ -132,6 +132,15 @@ loadEngine => {
     oneTrust.selector = ':root:has(.category-item):not(:has(.otPcPanel, .otPcCenter, .otPcPopup, .otPcTab)) #onetrust-banner-sdk';
     delete oneTrust.childFilter;
   }
+  // Without a settings button the pinned rule falls back to Accept. Use OneTrust's explicit
+  // rejection instead, never a save of the unseen preference center's current choices.
+  const banner = rules.onetrust_banner?.methods.find(method => method.name === 'UTILITY');
+  const options = banner?.action?.actions?.find(action => action.falseAction?.target?.selector === '#onetrust-accept-btn-handler');
+  if (options) {
+    options.falseAction = {type: 'click', noTimeout: true, target: {
+      selector: '#onetrust-banner-sdk button#onetrust-reject-all-handler:enabled:not([aria-disabled=true])', displayFilter: true
+    }};
+  }
   // The pinned TrustArc bar rule only opens the settings, expecting them in a frame of their own.
   // The current panel is a shadow root in the page. Save there only once every choice reads No.
   const trustArc = rules.trustarcbar?.methods;

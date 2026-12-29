@@ -87,6 +87,46 @@ extension BrowserSessionTests {
         XCTAssertEqual(banner.submissions("/saved"), ["POST [true,false,false,false,false]"])
     }
 
+    func testOneTrustRejectsOptionalCookiesWithoutASettingsButton() async throws {
+        try await checkOneTrustBanner(canReject: true, reports: #"[[true,false,false,false,false],"closed"]"#)
+    }
+
+    func testOneTrustLeavesAnUnconfirmedChoiceOpenWithoutAVisibleRejection() async throws {
+        try await checkOneTrustBanner(canReject: false, reports: #"["open"]"#)
+    }
+
+    // Tylenol's OneTrust banner has no settings button. The preference center is already in the DOM.
+    private func checkOneTrustBanner(canReject: Bool, reports: String) async throws {
+        try await checkAnswer(to: """
+            <div id="onetrust-consent-sdk">
+              <div id="onetrust-banner-sdk">
+                <button id="onetrust-reject-all-handler" \(canReject ? "" : "hidden")>Reject</button>
+                <button id="onetrust-accept-btn-handler">Accept</button>
+              </div>
+              <div id="onetrust-pc-sdk" class="otPcCenter" hidden>
+                <input type="checkbox" checked disabled>
+                <button class="save-preference-btn-handler">Confirm My Choices</button>
+              </div>
+            </div>
+            <script>
+            const banner = document.querySelector('#onetrust-banner-sdk'), saves = [];
+            const panel = document.querySelector('#onetrust-pc-sdk');
+            for (const id of ['C2', 'C4', 'C3', 'C5']) {
+              panel.insertAdjacentHTML('beforeend', `<input type="checkbox" class="category-switch-handler" id="ot-group-id-${id}">`);
+            }
+            if (banner.firstElementChild.hidden) panel.lastElementChild.indeterminate = true;
+            for (const button of document.querySelectorAll('button')) button.onclick = () => {
+              for (const input of panel.querySelectorAll('.category-switch-handler')) {
+                if (button.id) input.checked = button.id === 'onetrust-accept-btn-handler';
+              }
+              saves.push(Array.from(panel.querySelectorAll('input'), input => input.checked));
+              banner.remove();
+            };
+            const report = () => JSON.stringify([...saves, banner.isConnected ? 'open' : 'closed']);
+            </script>
+            """, reports: reports)
+    }
+
     func testOneTrustAnswersOnceWhenTheBannerAppearsAfterInitialRetries() async throws {
         let actions = try await delayedOneTrust(reveal: true)
         XCTAssertEqual(actions, ["open", "save required only"])
