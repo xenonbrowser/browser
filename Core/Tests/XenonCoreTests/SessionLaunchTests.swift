@@ -1060,7 +1060,8 @@ extension BrowserSessionTests {
     }
 
     /// Starts a page's load and hands it to `exercise` in flight, with its first request held until `release`.
-    private func withLoadInFlight(_ exercise: (_ browser: BrowserStore, _ tab: BrowserTab, _ view: WKWebView,
+    private func withLoadInFlight(holdScript: DispatchGroup? = nil,
+                                  _ exercise: (_ browser: BrowserStore, _ tab: BrowserTab, _ view: WKWebView,
                                                _ navigation: WKNavigation, _ local: LocalPageFixture,
                                                _ release: @escaping @MainActor () -> Void) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
@@ -1069,12 +1070,17 @@ extension BrowserSessionTests {
         let isFirst = OSAllocatedUnfairLock(initialState: true)
         let held = DispatchSemaphore(value: 0)
         defer { held.signal() }
-        let local = try LocalPageFixture { _ in
+        let local = try LocalPageFixture { path in
+            if path == "/script", let holdScript {
+                if holdScript.wait(timeout: .now() + 15) != .success { XCTFail("Script was never released") }
+                return ("text/javascript", Data())
+            }
             if isFirst.withLock({ first in defer { first = false }; return first }) {
                 requested.fulfill()
                 if held.wait(timeout: .now() + 15) != .success { XCTFail("The page was never released") }
             }
-            return ("text/html", Data("<title>Recovered</title>".utf8))
+            let script = holdScript == nil ? "" : "<script src='/script'></script>"
+            return ("text/html", Data("<title>Recovered</title>\(script)".utf8))
         }
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
@@ -1082,11 +1088,28 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         // Time the held request from the load, not from WebKit launching the page's process.
         guard await pageProcessAnswers(view) else { return }
-        let navigation = try XCTUnwrap(view.load(URLRequest(url: try local.url("/page"))))
-        tab.webView(view, didStartProvisionalNavigation: navigation)
+        tab.load(try local.url("/page"))
+        let navigation = try XCTUnwrap(tab.currentNavigation)
         await fulfillment(of: [requested], timeout: 15)
         try await exercise(browser, tab, view, navigation, local) { held.signal() }
         await browser.tabManager.noteLeaving().value
+    }
+
+    func testBackgroundProcessLossBeforeFirstCommitResumesOnReturn() async throws {
+        try await withLoadInFlight { browser, tab, view, _, local, release in
+            XCTAssertFalse(tab.hasRenderedDocument)
+            browser.noteBackgrounding()
+            try endProcess(of: view)
+            XCTAssertNil(tab.pageError, "Losing the first document in the background should defer its load")
+            guard tab.pageError == nil else { return }
+            XCTAssertFalse(view.isLoading)
+            XCTAssertEqual(local.count("/page"), 1)
+            release()
+            guard await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+            XCTAssertEqual(view.url, try local.url("/page"))
+            XCTAssertEqual(local.count("/page"), 2)
+            XCTAssertEqual(browser.profile.history.first(where: { $0.url == view.url })?.visitCount, 1)
+        }
     }
 
     func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
@@ -1211,6 +1234,65 @@ extension BrowserSessionTests {
         hidden.webViewWebContentProcessDidTerminate(hiddenView)
         XCTAssertNotNil(hidden.lastError)
         XCTAssertTrue(hidden.canRetryFailedNavigation)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testLaterBackgroundTripRecoversAnUnfinishedReload() async throws {
+        try await checkInterruptedRecovery(firstVisitFinished: true)
+    }
+
+    func testInterruptedRecoveryKeepsTheFirstVisitUntilItFinishes() async throws {
+        try await checkInterruptedRecovery(firstVisitFinished: false)
+    }
+
+    private func checkInterruptedRecovery(firstVisitFinished: Bool) async throws {
+        let script = DispatchGroup()
+        try await withLoadInFlight(holdScript: script) { browser, tab, view, _, local, release in
+            if firstVisitFinished {
+                guard await completedNavigation(of: tab, action: release) else { return }
+            }
+            browser.noteBackgrounding()
+            try endProcess(of: view)
+            if !firstVisitFinished { release() }
+            do {
+                script.enter()
+                defer { script.leave() }
+                browser.returnToForeground()
+                try await rendered("The recovery committed") { local.count("/page") == 2 && tab.hasRenderedDocument }
+                XCTAssertFalse(tab.finished)
+
+                browser.noteBackgrounding()
+                try endProcess(of: view)
+                XCTAssertNil(tab.pageError, "A later trip to the background should allow another recovery")
+                guard tab.pageError == nil else { return }
+                XCTAssertFalse(view.isLoading)
+                XCTAssertEqual(local.count("/page"), 2)
+            }
+            guard await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+            XCTAssertEqual(local.count("/page"), 3)
+            XCTAssertEqual(browser.profile.history.first(where: { $0.url == view.url })?.visitCount, 1)
+        }
+    }
+
+    func testBackgroundRecoveryRecordsTheBundledChangelogVisitOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let updates = UpdateNotices(defaults: fixture.defaults, reports: nil, preview: true)
+        let browser = fixture.launch(updates: updates)
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        await FeedbackConfiguration.changelogIndex(preview: true).load.value
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        guard await pageProcessAnswers(view) else { return }
+        let notes = ReleaseNotes.page(BrowserStore.version)
+        tab.load(notes, prefersBundled: true)
+        XCTAssertEqual(view.url?.scheme, ReleaseNotes.bundledScheme)
+        browser.noteBackgrounding()
+        try endProcess(of: view)
+        guard await completedNavigation(of: tab, action: { browser.returnToForeground() }) else { return }
+        XCTAssertEqual(view.url?.scheme, ReleaseNotes.bundledScheme)
+        XCTAssertEqual(browser.profile.history.first(where: { $0.url == notes })?.visitCount, 1)
         await browser.tabManager.noteLeaving().value
     }
 
