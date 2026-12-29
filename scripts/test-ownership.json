@@ -1129,6 +1129,7 @@
       "XenonTests/BrowserSessionTests/testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights"
     ],
     "UI/PracticeBrowser": [
+      "XenonTests/WalkthroughHostedTests/testReduceMotionLeavesThePracticeMenuUncovered",
       "@walkthroughPractice",
       "XenonTests/WalkthroughHostedTests/testWalkthroughPowerFeaturesPageOnFromYoureSet",
       "@toolbarPractice"

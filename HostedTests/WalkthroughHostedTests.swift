@@ -5,6 +5,30 @@ import XCTest
 import XenonCore
 
 final class WalkthroughHostedTests: HostedView {
+    func testReduceMotionLeavesThePracticeMenuUncovered() async throws {
+        let host = try await HostedBrowser(in: self)
+        let view = VStack(spacing: 20) {
+            ForEach([false, true], id: \.self) { active in
+                PracticeBrowser(lesson: .menu, active: active, bar: false, onRight: true,
+                                hasHandle: true, recall: HiddenToolbarPreferences())
+            }
+        }
+        .environment(\._accessibilityReduceMotion, true)
+        .padding()
+        .background(Color.white)
+        let window = try host.mount(view)
+        var buttons = [NSObject]()
+        try await awaitCondition("Both practice menus laid out") {
+            buttons = self.elements(in: window) { $0.accessibilityLabel == "Practice page menu" }
+            return buttons.count == 2 && buttons.allSatisfy { !$0.accessibilityFrame.isEmpty }
+        }
+        // The active lesson should look just like the inactive one, even before the first touch.
+        let points = buttons.map { window.convert($0.accessibilityActivationPoint, from: window.screen.coordinateSpace) }
+        let colors = try await windowPixels(window, at: points)
+        XCTAssertLessThan(abs(colors[0].red - colors[1].red) + abs(colors[0].green - colors[1].green)
+            + abs(colors[0].blue - colors[1].blue), 20, "A hint covers the practice menu: \(colors)")
+    }
+
     private let portrait = HostedVariant.fastPadPortrait
 
     /// Use the actual upgrade cover so Finish and Close must both return control to the workspace.
