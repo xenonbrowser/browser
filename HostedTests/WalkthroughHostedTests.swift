@@ -166,7 +166,10 @@ final class WalkthroughHostedTests: HostedView {
         unavailable.featureID = "unavailable"
         XCTAssertNil(WhatsNewSheet(highlights: [unavailable]))
         let (_, window) = try await replay("What’s New", query: "highlights")
-        try await awaitElement("Search a site directly", in: window)
+        try await awaitElement("A new layout for Settings", in: window)
+        for group in SettingsPage.groups {
+            try await awaitElement(group.title, in: window)
+        }
         try await dismiss(window, finishing: false)
         try await awaitElement("Replay Walkthrough", in: window)
     }

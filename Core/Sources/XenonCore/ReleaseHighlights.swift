@@ -39,7 +39,10 @@ extension ReleaseNotes {
                   preview: .feedback),
         Highlight(id: "bangs", after: "1.9.1", title: "Search a site directly",
                   detail: "Add a bang, a shortcut like \(BangShortcut.inText("w")), before or after your search. Xenon knows thousands of them.",
-                  preview: .bangs)
+                  preview: .bangs),
+        Highlight(id: "settings-groups", after: "1.10.0", title: "A new layout for Settings",
+                  detail: "Related controls now sit together in five sections. Your preferences haven’t changed.",
+                  preview: .settingsGroups)
     ]
 
     private static func isPreview(_ running: String) -> Bool {
@@ -68,7 +71,7 @@ extension ReleaseNotes {
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
             case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
-            case fullPageScreenshot, notifications, profiles, feedback, bangs
+            case fullPageScreenshot, notifications, profiles, feedback, bangs, settingsGroups
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
