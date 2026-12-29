@@ -22,11 +22,20 @@ struct XenonTheme {
     private(set) var collection: Collection
     let tint: Color
     let ink: Color
-    var detailInk: Color { ink.opacity(0.72) }
+    var reduceTransparency = false
+    var increasedContrast = false
+    var detailInk: Color { increasedContrast ? ink : ink.opacity(0.72) }
     let success = XenonTheme.adaptive(XenonTheme.rgb(0x0d5e28), XenonTheme.rgb(0x39e966))
+    func border(_ opacity: Double) -> Color { ink.opacity(increasedContrast ? 0.64 : opacity) }
     let paper: Color
     let mist: Color
-    let panel: Color
+    private let panels: (normal: Color, opaque: Color)
+    var panel: Color { reduceTransparency ? panels.opaque : panels.normal }
+
+    func panel(opacity: Double) -> Color {
+        reduceTransparency ? panels.opaque : panels.normal.opacity(opacity)
+    }
+
     let accents: (primary: Color, secondary: Color, tertiary: Color)
     private var systemArtwork = false
     var primary: Color { systemArtwork ? .blue : accents.primary }
@@ -47,7 +56,7 @@ struct XenonTheme {
                         UIColor(red: 0.043, green: 0.071, blue: 0.18, alpha: 1)),
         mist: adaptive(UIColor(red: 0.85, green: 0.9, blue: 1, alpha: 1),
                        UIColor(red: 0.1, green: 0.16, blue: 0.32, alpha: 1)),
-        panel: adaptive(.white.withAlphaComponent(0.76), UIColor(red: 0.13, green: 0.18, blue: 0.32, alpha: 0.87)),
+        panels: panels(UIColor(red: 0.13, green: 0.18, blue: 0.32, alpha: 1), opacity: (0.76, 0.87)),
         accents: colors(Collection.standard.accents), systemArtwork: true, markHue: 0
     )
 
@@ -59,9 +68,13 @@ struct XenonTheme {
                         UIColor(red: 0.02, green: 0.114, blue: 0.157, alpha: 1)),
         mist: adaptive(UIColor(red: 0.75, green: 0.92, blue: 0.94, alpha: 1),
                        UIColor(red: 0.025, green: 0.23, blue: 0.28, alpha: 1)),
-        panel: adaptive(.white.withAlphaComponent(0.77), UIColor(red: 0.065, green: 0.25, blue: 0.30, alpha: 0.87)),
+        panels: panels(UIColor(red: 0.065, green: 0.25, blue: 0.30, alpha: 1), opacity: (0.77, 0.87)),
         accents: colors(Collection.aurora.accents), markHue: -46
     )
+
+    private static func panels(_ dark: UIColor, opacity: (CGFloat, CGFloat)) -> (Color, Color) {
+        (adaptive(.white.withAlphaComponent(opacity.0), dark.withAlphaComponent(opacity.1)), adaptive(.white, dark))
+    }
 
     private static func colors(_ accents: (Int, Int, Int)) -> (Color, Color, Color) {
         (Color(uiColor: rgb(accents.0)), Color(uiColor: rgb(accents.1)), Color(uiColor: rgb(accents.2)))
@@ -80,8 +93,7 @@ struct XenonTheme {
         func pair(_ values: (Int, Int)) -> Color { adaptive(rgb(values.0), rgb(values.1)) }
         let accents = accents ?? collection.accents
         return XenonTheme(collection: collection, tint: pair(tint), ink: pair(ink), paper: pair(paper),
-                          mist: pair(mist), panel: adaptive(.white.withAlphaComponent(panelOpacity.0),
-                                                          rgb(panel).withAlphaComponent(panelOpacity.1)),
+                          mist: pair(mist), panels: panels(rgb(panel), opacity: panelOpacity),
                           accents: colors(accents), markHue: hue)
     }
 

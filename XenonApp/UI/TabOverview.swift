@@ -459,7 +459,7 @@ struct TabOverview: View {
         }
         .padding(6)
         .background {
-            Capsule().fill(theme.panel.opacity(0.65))
+            Capsule().fill(theme.panel(opacity: 0.65))
                 .floatingBrowserControl()
                 .overlay(Capsule().stroke(.white.opacity(0.26), lineWidth: 0.75))
                 .shadow(color: theme.secondary.opacity(0.15), radius: 14, y: 6)

@@ -200,12 +200,31 @@ extension EnvironmentValues {
 
     @Entry var addressProfile: BrowserProfiles.Identity? = nil
     @Entry var profileIcons: SiteIcons? = nil
-    @Entry var browserTheme: XenonTheme = .standard
+    @Entry private var regularPalette: XenonTheme = .standard
+    @Entry private var privatePalette: XenonTheme = .privateDefault
+
+    // Resolve at the reader so sheets and nested palette overrides inherit live display preferences.
+    private func displayed(_ palette: XenonTheme) -> XenonTheme {
+        var theme = palette
+        theme.reduceTransparency = accessibilityReduceTransparency
+        theme.increasedContrast = colorSchemeContrast == .increased
+        return theme
+    }
+
+    var browserTheme: XenonTheme {
+        get { displayed(regularPalette) }
+        set { regularPalette = newValue }
+    }
+
+    var privateBrowserTheme: XenonTheme {
+        get { displayed(privatePalette) }
+        set { privatePalette = newValue }
+    }
+
     /// Settings may be presented in the private palette while editing the regular appearance.
     @Entry var christmasWeek = false
     @Entry var profileThemePreview: Binding<XenonTheme.Collection?> = .constant(nil)
     @Entry var regularCollection: XenonTheme.Collection = .standard
-    @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     // Recreating the animation on an unrelated environment update invalidates
     // every control that reads it. The curve is fixed for the life of the process.

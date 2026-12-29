@@ -290,6 +290,27 @@ final class SupportStoreTests: XCTestCase {
         }
     }
 
+    func testDisplayPreferencesFollowBothPalettes() {
+        var values = EnvironmentValues()
+        values.browserTheme = .gold
+        values.privateBrowserTheme = .privateDefault
+        for palette in [\EnvironmentValues.browserTheme, \.privateBrowserTheme] {
+            for reduced in [false, true] {
+                for increased in [false, true] {
+                    values._accessibilityReduceTransparency = reduced
+                    values._colorSchemeContrast = increased ? .increased : .standard
+                    let theme = values[keyPath: palette]
+                    let surface = theme.panel.resolve(in: values)
+                    let detail = theme.detailInk.resolve(in: values)
+                    let line = theme.border(0.12).resolve(in: values)
+                    XCTAssertEqual(surface.opacity == 1, reduced)
+                    XCTAssertEqual(detail.opacity == 1, increased)
+                    XCTAssertEqual(line.opacity >= 0.5, increased)
+                }
+            }
+        }
+    }
+
     func testIonDriftObstaclesStandOutInEveryTheme() throws {
         var game = IonDriftGame()
         game.start(width: 320)

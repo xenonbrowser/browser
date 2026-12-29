@@ -73,7 +73,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             .padding(.horizontal, 2)
             .frame(minHeight: BrowserLayout.addressHeight)
             .background {
-                if onStartPage { outline.fill(theme.panel.opacity(0.72)) }
+                if onStartPage { outline.fill(theme.panel(opacity: 0.72)) }
             }
             .floatingBrowserControl(in: outline)
             .geometryGroup()
@@ -298,7 +298,7 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        let prompt = Text("Search or enter website"), ink = theme.ink.opacity(0.72)
+        let prompt = Text("Search or enter website"), ink = theme.detailInk
         // At rest plain text stands in for the field's own, which UIKit moves out of the safe area: in the status
         // band that left the pill empty. A host too long for the band keeps its end, which names the site.
         // While editing it only sizes the field to the current width, as the native editor can keep the narrow

@@ -29,6 +29,26 @@ final class HostedViewSmokeTests: HostedView {
         XCTAssertIdentical(window.windowScene?.keyWindow, original)
     }
 
+    func testReducedTransparencyHidesThePageBehindGlassAndPanels() async throws {
+        let theme = XenonTheme.privateDefault
+        let surfaces = VStack(spacing: 0) {
+            Color.clear.floatingBrowserControl(in: Rectangle(), collectsSnow: false)
+            Color.clear.xenonPanel(radius: 0, material: .regular)
+            theme.paper
+        }
+        .background(HStack(spacing: 0) { Color.red; Color.blue })
+        .ignoresSafeArea()
+        .browserPalette(theme)
+        .environment(\._accessibilityReduceTransparency, true)
+        let window = try hostWindow(surfaces, variant: .init(style: .dark))
+        let points = [1, 3, 5].flatMap { row in
+            [0.25, 0.75].map { CGPoint(x: window.bounds.width * $0, y: window.bounds.height * CGFloat(row) / 6) }
+        }
+        let colors = try await windowPixels(window, at: points)
+        XCTAssertTrue(colors[0] == colors[4], "Glass should show private paper, got \(colors)")
+        XCTAssertTrue(colors[0] == colors[1] && colors[2] == colors[3], "Page colors leaked through \(colors)")
+    }
+
     func testPixelsSampleTheCommittedWindowInPointsFromTheTop() async throws {
         let window = try hostWindow(VStack(spacing: 0) { Color.red; Color.blue }.ignoresSafeArea())
         let bounds = window.bounds

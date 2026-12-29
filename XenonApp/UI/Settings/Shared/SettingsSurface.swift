@@ -42,7 +42,7 @@ private struct SettingsFormStyle: FormStyle {
         List {
             configuration.content
                 .listRowBackground(theme.panel)
-                .listRowSeparatorTint(theme.ink.opacity(0.14))
+                .listRowSeparatorTint(theme.border(0.14))
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(22)

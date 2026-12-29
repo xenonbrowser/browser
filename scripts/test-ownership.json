@@ -20,6 +20,12 @@
     "groups hostPill": "The page and the controls share the room a host pill at the top takes from a site's header."
   },
   "groups": {
+    "themeContrast": [
+      "XenonTests/SupportStoreTests/testProfileDetailContrast",
+      "XenonTests/SupportStoreTests/testFeedbackSuccessContrast",
+      "XenonTests/SupportStoreTests/testWhiteGlyphBackgrounds",
+      "XenonTests/SupportStoreTests/testDisplayPreferencesFollowBothPalettes"
+    ],
     "pageNotices": [
       "@undoArticle",
       "@listenRetry",
@@ -1082,6 +1088,7 @@
     ],
     "UI/Settings/Shared/SettingsSurface": [
       "XenonTests/SettingsHostedTests/testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch",
+      "XenonTests/SupportStoreTests/testWhiteGlyphBackgrounds",
       "@lockedFeedback",
       "@settings",
       "@aboveHelp",
@@ -1231,6 +1238,7 @@
       "@walkthroughPractice"
     ],
     "UI/LibraryView": [
+      "XenonTests/SupportStoreTests/testFeedbackSuccessContrast",
       "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "@historyActions",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
@@ -1296,6 +1304,7 @@
       "XenonTests/BrowserSessionTests/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"
     ],
     "UI/ThemePalette": [
+      "@themeContrast",
       "@artwork",
       "@widgetTheme",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription"
@@ -1305,6 +1314,7 @@
       "XenonTests/SiteIconLifecycleTests"
     ],
     "UI/BrowserControls": [
+      "XenonTests/HostedViewSmokeTests/testReducedTransparencyHidesThePageBehindGlassAndPanels",
       "@pillDrag",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
       "XenonTests/StartPageHostedTests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",
@@ -1336,6 +1346,7 @@
       "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow"
     ],
     "UI/XenonTheme": [
+      "@themeContrast",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
       "XenonUITests/TabOverviewUITests/testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs",
@@ -1413,7 +1424,7 @@
   "core": {
     "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
     "SupportPolicy": ["XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon"],
-    "ThemePolicy": ["@widgetTheme"],
+    "ThemePolicy": ["@widgetTheme", "@themeContrast"],
     "WalkthroughModel": [],
     "Acknowledgements": [],
     "AppIcons": [],

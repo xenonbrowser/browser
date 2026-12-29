@@ -871,11 +871,11 @@ struct LibraryRow: View {
                                 .kerning(suggestion ? -0.3 : 0)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             if let detail {
-                                Text(detail).font(.subheadline).foregroundStyle(tintForDetail)
+                                Text(detail).font(.subheadline).foregroundStyle(theme.detailInk)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                             }
                             if let status {
-                                Text(status).font(.footnote.weight(.medium)).foregroundStyle(tintForDetail)
+                                Text(status).font(.footnote.weight(.medium)).foregroundStyle(theme.detailInk)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -919,8 +919,6 @@ struct LibraryRow: View {
         .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
         .listRowSeparator(tint == nil ? .hidden : .automatic)
     }
-
-    private var tintForDetail: Color { theme.ink.opacity(0.72) }
 
     /// Opening a library never contacts a site. Favorites also keep their custom marks.
     @ViewBuilder private func artwork(_ tint: Color) -> some View {

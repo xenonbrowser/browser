@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Profile details, feedback updates and white icons are easier to read across themes."},
+    {"category": "Fixed", "summary": "Toolbars, notices and address suggestions now respect Reduce Transparency and Increase Contrast."}
+  ]
+}

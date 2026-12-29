@@ -76,11 +76,11 @@ struct ReportStatusPanel: View {
                 if let date {
                     let time = date.formatted(date: .abbreviated, time: .shortened)
                     Text(received ? time : "First seen · \(time)")
-                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                        .font(.subheadline).foregroundStyle(theme.detailInk)
                 }
                 if let release = status?.release {
                     Text("\(release.channel == .testflight ? "TestFlight" : "App Store") \(release.version) (\(release.build))")
-                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.72))
+                        .font(.subheadline).foregroundStyle(theme.detailInk)
                 }
             }
         }
