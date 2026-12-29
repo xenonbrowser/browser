@@ -3,6 +3,18 @@ import XCTest
 final class SettingsUITests: BrowserUITests {
     override var setsOrientationAtLaunch: Bool { true }
 
+    func testFirstFlatDuoLaunchNamesBothToolbarLayouts() throws {
+        configure(["-xenon.device.folds": "NO"])
+        launchSettings("toolbars")
+        try setDuoPosture(.open)
+        let picker = app.segmentedControls.firstMatch
+        XCTAssertTrue(picker.appears())
+        picker.waitForRest()
+        attachScreenshot(named: "Flat Duo toolbars")
+        XCTAssertTrue(picker.buttons["Unfolded"].isSelected, picker.debugDescription)
+        XCTAssertTrue(picker.buttons["Folded"].exists)
+    }
+
     private func captureHighlight(_ name: String) {
         attachScreenshot(named: name)
     }

@@ -709,7 +709,7 @@ public enum ToolbarLayout: String, CaseIterable, Identifiable, Sendable {
     /// A window of the layout's kind, to preview it on a display that shows the other.
     public func sample(folds: Bool) -> CGSize {
         switch (self, folds) {
-        case (.compact, true): CGSize(width: 466, height: 562)
+        case (.compact, true): CGSize(width: 466, height: 678)
         case (.wide, true): CGSize(width: 951, height: 600)
         case (.compact, false): CGSize(width: 393, height: 760)
         case (.wide, false): CGSize(width: 1180, height: 800)

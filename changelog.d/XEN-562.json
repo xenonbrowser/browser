@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Toolbar and Page Zoom settings recognize both iPhone Duo screens from the first unfold."},
+  {"category": "Fixed", "summary": "Narrow windows on an open iPhone Duo now say Compact instead of Folded."}
+]}

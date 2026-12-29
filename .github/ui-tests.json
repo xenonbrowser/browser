@@ -39,6 +39,7 @@
     "SettingsUITests/testSettingsSurface": {"boundary": "e2e-smoke", "reason": "Open Settings through the browser menu and return to the page through the presented sheet."},
     "SettingsUITests/testSkippedWalkthroughStaysClosedAfterRelaunch": {"boundary": "cold-relaunch", "reason": "First-run state must survive termination and suppress the walkthrough on cold launch."},
     "SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme": {"boundary": "e2e-smoke", "reason": "Follow the locked-theme purchase route and interactively swipe back through the inset sheet."},
+    "SettingsUITests/testFirstFlatDuoLaunchNamesBothToolbarLayouts": {"boundary": "duo-hinge", "reason": "Only a real inner display reports the inactive division on a flat launch."},
     "SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold": {"boundary": "duo-hinge", "reason": "Only the live hinge supplies a horizontal division to the first-launch cover."},
     "SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage": {"boundary": "e2e-smoke", "reason": "Complete the onboarding practice gestures without accidentally paging the live walkthrough."},
     "StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks": {"boundary": "duo-hinge", "reason": "Only a live hinge changes the window's reserved division from book to laptop while the start page stays open."},

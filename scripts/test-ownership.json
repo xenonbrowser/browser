@@ -371,6 +371,7 @@
       "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"
     ],
     "browserLayout": [
+      "XenonUITests/SettingsUITests/testFirstFlatDuoLaunchNamesBothToolbarLayouts",
       "XenonUITests/EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage",
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
       "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference",
@@ -644,6 +645,7 @@
   },
   "app": {
     "XenonApp": [
+      "XenonTests/SettingsHostedTests/testKeyboardChecksEachWindowOnceWithThreeSettingsPages",
       "@lockedProfileLinks",
       "XenonTests/ProfileHostedTests/testLeavingALockedProfileShowsTheOtherProfilesTheme",
       "XenonTests/ProfileHostedTests/testLockedProfileKeepsItsThemeAndAppearance",
@@ -1136,6 +1138,8 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Personalization/ToolbarSettings": [
+      "XenonTests/SettingsHostedTests/testFoldedToolbarPreviewMatchesTheDuoCover",
+      "XenonTests/SettingsHostedTests/testNarrowWindowOnOpenDuoUsesFoldedSettingsButSaysCompact",
       "XenonTests/SettingsHostedTests/testClassicToolbarDoesNotOfferAnIneffectiveStatusBarSwitch",
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveAnEdgeTabSizedInSettings",
       "@savedSettings",
@@ -1328,6 +1332,7 @@
     ],
     "UI/BrowserControls": [
       "XenonTests/HostedViewSmokeTests/testReducedTransparencyHidesThePageBehindGlassAndPanels",
+      "XenonTests/SettingsHostedTests/testKeyboardChecksEachWindowOnceWithThreeSettingsPages",
       "@pillDrag",
       "XenonUITests/LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery",
       "XenonTests/StartPageHostedTests/testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar",

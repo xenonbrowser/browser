@@ -69,6 +69,59 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testFoldedToolbarPreviewMatchesTheDuoCover() async throws {
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.settings(.toolbars), variant: .init(size: HostedSize.duoInner))
+        try await press("Folded", in: window)
+        try await control("Folded", in: window, matching: { $0.accessibilityTraits.contains(.selected) })
+        let preview = try await settledElement("Toolbar preview", in: window).accessibilityFrame
+        let cover = HostedSize.duoOuter
+        XCTAssertEqual(preview.width, preview.height * cover.width / cover.height, accuracy: 1)
+    }
+
+    func testNarrowWindowOnOpenDuoUsesFoldedSettingsButSaysCompact() async throws {
+        let host = try await toolbarBrowser()
+        let size = CGSize(width: 475, height: 669)
+        let metrics = BrowserWindow(size: size, folds: true, display: .wide)
+        let view = ToolbarSettings().settingsPage("Toolbars & Menus").environment(\.browserWindow, metrics)
+        let window = try host.mount(NavigationStack { view }, variant: .init(size: size))
+        try await control("Folded", in: window, matching: { $0.accessibilityTraits.contains(.selected) })
+        try await settledElement("Toolbar preview", in: window)
+        let header = elements(in: window) {
+            [$0.accessibilityLabel, $0.accessibilityValue].contains { $0?.contains("in use") == true }
+        }.first
+        let label = try XCTUnwrap(header)
+        let text = [label.accessibilityLabel, label.accessibilityValue].compactMap { $0 }.joined(separator: " ")
+        XCTAssertTrue(text.contains("Compact in use"), text)
+        try await press("About Layout", in: window)
+        _ = try await help("Narrow windows use the Folded settings", in: window)
+    }
+
+    func testKeyboardChecksEachWindowOnceWithThreeSettingsPages() async throws {
+        final class Probe: UIWindow {
+            var reads = 0
+            override var rootViewController: UIViewController? {
+                get { reads += 1; return super.rootViewController }
+                set { super.rootViewController = newValue }
+            }
+        }
+        let window = try hostWindow(VStack {
+            ForEach(1...3, id: \.self) { index in
+                Text("Content \(index)").settingsPage("Page \(index)")
+            }
+        })
+        try await awaitElement("Content 3", in: window)
+        let probe = Probe(windowScene: try XCTUnwrap(window.windowScene))
+        defer { probe.windowScene = nil }
+        probe.reads = 0
+        NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil)
+        if #available(iOS 27.1, *) {
+            XCTAssertEqual(probe.reads, 1)
+        } else {
+            XCTAssertEqual(probe.reads, 0, "No vertical bar to disable")
+        }
+    }
+
     func testAddingToolbarButtonKeepsNearbyChoicesInView() async throws {
         let host = try await toolbarBrowser()
         let window = try host.mount(.settings(.toolbars), variant: .fastPadPortrait)

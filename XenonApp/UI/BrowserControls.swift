@@ -317,11 +317,6 @@ extension View {
     @ViewBuilder func statusClusterInCorner() -> some View {
         if #available(iOS 27.1, *) {
             toolbarVerticalBehavior(.disabled)
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                        scene.windows.forEach(UIViewController.turnRailOff)
-                    }
-                }
         } else {
             self
         }
