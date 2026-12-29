@@ -77,7 +77,7 @@ struct SettingsView: View {
     }
 
     /// A control can become available without a change to the text, for example after unfolding.
-    private struct Search: Equatable, Sendable {
+    private struct Search: Hashable, Sendable {
         let query: String
         let hasHighlights, christmasWeek, following, defaultBrowser: Bool
         let wideLayout, canHideStatusBar, canHide, edgeTab: Bool
@@ -120,16 +120,12 @@ struct SettingsView: View {
             .navigationDestination(for: SettingsPage.Match.self) { match in
                 destination(match.page, focus: match.control).settingsPage(match.page.title)
             }
-            .task(id: input) {
-                guard let input, input != cached?.input else { return }
-                let matches = await Task.detached(priority: .userInitiated) {
-                    SettingsPage.search(input.query, hasHighlights: input.hasHighlights, christmasWeek: input.christmasWeek,
-                                        following: input.following, defaultBrowser: input.defaultBrowser,
-                                        wideLayout: input.wideLayout, canHideStatusBar: input.canHideStatusBar,
-                                        canHide: input.canHide, edgeTab: input.edgeTab)
-                }.value
-                guard !Task.isCancelled else { return }
-                cached = (input, matches)
+            .background {
+                // Clearing and retyping can happen in one frame. Give the lookup its own
+                // identity so a coalesced change callback cannot swallow the last query.
+                if let input, cached?.input != input {
+                    Color.clear.task { await findMatches(for: input) }.id(input)
+                }
             }
             .task {
                 catalog = await AppIconCatalog.loadBundled()
@@ -211,6 +207,17 @@ struct SettingsView: View {
             }
             XenonTheme.glyph(page.symbol, color: tint, styled: true)
         }
+    }
+
+    private func findMatches(for input: Search) async {
+        let matches = await Task.detached(priority: .userInitiated) {
+            SettingsPage.search(input.query, hasHighlights: input.hasHighlights, christmasWeek: input.christmasWeek,
+                                following: input.following, defaultBrowser: input.defaultBrowser,
+                                wideLayout: input.wideLayout, canHideStatusBar: input.canHideStatusBar,
+                                canHide: input.canHide, edgeTab: input.edgeTab)
+        }.value
+        guard !Task.isCancelled, input == search else { return }
+        cached = (input, matches)
     }
 
     /// The controls a search names, each a way to the page that holds it.
