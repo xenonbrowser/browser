@@ -63,7 +63,10 @@
       "XenonTests/BrowserSessionTests/testTheStartPageShowsTheSectionsChosenForIt",
       "@returnToStart"
     ],
-    "returnToStart": "XenonTests/StartPageHostedTests/testReturningFromTheNextTabKeepsTheStartPagePosition",
+    "returnToStart": [
+      "XenonTests/StartPageHostedTests/testReturningFromTheNextTabKeepsTheStartPagePosition",
+      "XenonTests/StartPageHostedTests/testBookRestoresFavoritesIndependentlyWhenTheTabReturns"
+    ],
     "translation": [
       "XenonTests/PageToolsHostedTests/testShowOriginalRestoresATranslatedPageFromTheSideToolbar",
       "@translationFailure"

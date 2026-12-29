@@ -150,6 +150,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A native start page has no WebKit snapshot. Keep its position in memory only, without
     /// publishing a browser update for every scroll frame.
     var startPageOffset: CGFloat = 0
+    var startPageFavoritesOffset: CGFloat = 0
     /// The snow on the start page while its tab is out of view.
     var snowpack: Snowpack?
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.

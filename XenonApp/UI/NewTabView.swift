@@ -112,7 +112,7 @@ struct NewTabView: View {
     /// The height of a preview's card, at the size of the display.
     private let previewHeight: CGFloat
     @State private var position: ScrollPosition
-    @State private var favoritesPosition = ScrollPosition(edge: .top)
+    @State private var favoritesPosition: ScrollPosition
     @Namespace private var scrollContent
     @State private var listsTop: CGFloat = 0
     @State private var listOffset: CGFloat?
@@ -136,8 +136,11 @@ struct NewTabView: View {
         self.paneWidth = paneWidth
         self.previewInsets = previewInsets
         self.previewHeight = previewHeight
-        _position = State(initialValue: previewInsets == nil && tab.url == nil && tab.startPageOffset > 0
-                          ? ScrollPosition(y: tab.startPageOffset) : ScrollPosition(edge: .top))
+        func restored(_ offset: CGFloat) -> ScrollPosition {
+            previewInsets == nil && tab.url == nil && offset > 0 ? ScrollPosition(y: offset) : ScrollPosition(edge: .top)
+        }
+        _position = State(initialValue: restored(tab.startPageOffset))
+        _favoritesPosition = State(initialValue: restored(tab.startPageFavoritesOffset))
     }
 
     /// When only the front tab has chrome, its neighbours share that placement in the overview.
@@ -367,7 +370,9 @@ struct NewTabView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
             } action: { _, offset in
-                if !favorites, tab.url == nil { tab.startPageOffset = offset }
+                guard tab.url == nil else { return }
+                if favorites { tab.startPageFavoritesOffset = offset }
+                else { tab.startPageOffset = offset }
             }
             // The new list origin and the scrollable extent can arrive in either order.
             .onChange(of: listsTop) { if !favorites { restoreLists() } }
