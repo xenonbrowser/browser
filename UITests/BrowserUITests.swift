@@ -193,6 +193,7 @@ class BrowserUITests: XCTestCase {
     private var running: XCUIApplication?
     private var seededPageFixture = false
     private var hinge: NSObject?
+    private var originalOrientation: UIDeviceOrientation?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.profiles.v1": "<7b7d>", "-browser.websiteProfiles.v1": "<7b7d>", "-browser.focusProfile.v1": "",
@@ -273,6 +274,8 @@ class BrowserUITests: XCTestCase {
             fold(to: .zero)
         }
         hinge = nil
+        if let originalOrientation { XCUIDevice.shared.orientation = originalOrientation }
+        originalOrientation = nil
         origin = nil
         running = nil
     }
@@ -486,11 +489,19 @@ class BrowserUITests: XCTestCase {
         }.first
     }
 
+    private var isDuo: Bool {
+        ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
+    }
+
+    private func requireDuo() throws {
+        try XCTSkipUnless(isDuo, "Requires the Duo simulator")
+    }
+
     /// The hinge of an iPhone Duo simulator, or nil on any other device. `scripts/test-selection.mjs` finds the tests that
     /// reach this and runs them on a Duo too. A Duo whose hinge cannot move fails the test, so none passes unfolded.
     /// The Duo closes again after the test.
     func simulatorHinge(file: StaticString = #filePath, line: UInt = #line) -> NSObject? {
-        guard ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" else { return nil }
+        guard isDuo else { return nil }
         // XCTest has a hinge API from Xcode 27.3. CI builds this test with 27.2 and runs it on the Duo with 27.3.
         let device = XCUIDevice.shared
         hinge = device.responds(to: NSSelectorFromString("hinge")) ? device.value(forKey: "hinge") as? NSObject : nil
@@ -508,12 +519,34 @@ class BrowserUITests: XCTestCase {
         running?.setValue(false, forKey: "idleAnimationWaitEnabled")
     }
 
+    enum DuoPosture { case closed, book, laptop, open }
+
+    /// Set the hinge before the first launch so the new scene starts on the requested display.
+    /// closeScenario restores the cover and orientation even when XCTest stops at a failed assertion.
+    func setDuoPosture(_ posture: DuoPosture) throws {
+        if originalOrientation == nil {
+            try requireDuo()
+            originalOrientation = XCUIDevice.shared.orientation
+            _ = try XCTUnwrap(simulatorHinge())
+        }
+        // Upright on the cover becomes landscape on the inside.
+        orientation = posture == .laptop ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = orientation
+        fold(to: posture == .closed ? 0 : posture == .open ? .pi : .pi / 2)
+        app.windows.firstMatch.waitForFrame { frame in
+            switch posture {
+            case .closed: frame.width < 500 && frame.height > frame.width
+            case .book, .open: frame.width > frame.height && frame.height > 600
+            case .laptop: frame.height > frame.width && frame.width > 600
+            }
+        }
+    }
+
     /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright by default. `scripts/test-selection.mjs`
     /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
     func requireDuoCover(orientation: UIDeviceOrientation = .portrait) throws {
-        // The UI runner has its own traits, so read the size the app got.
-        let size = app.frame.size
-        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        try requireDuo()
+        _ = app
         if XCUIDevice.shared.orientation != orientation { XCUIDevice.shared.orientation = orientation }
         // A half turn keeps the same dimensions, but XCTest can return while the window is still off its origin.
         let expected = orientation.isLandscape ? CGSize(width: 678, height: 466) : CGSize(width: 466, height: 678)

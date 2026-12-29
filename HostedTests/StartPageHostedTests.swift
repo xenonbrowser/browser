@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -19,6 +20,24 @@ final class StartPageHostedTests: HostedView {
             fixture.defaults.set(0.14, forKey: "xenon.pill.fraction")
             fixture.defaults.set(true, forKey: "xenon.address.startPage")
         }
+    }
+
+    func testBookKeepsGoldsRingsWithTheStartPageMark() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set(true, forKey: "xenon.start.glow")
+        }
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let view = NewTabView(tab: tab, controlsEdge: .bottom, controlsHeight: 58, paneWidth: 455.5,
+                              margins: EdgeInsets(top: 0, leading: 495.5, bottom: 0, trailing: 0))
+            .browserPalette(.gold.previewingBackground)
+            .ignoresSafeArea()
+        let window = try host.mount(view, variant: .init(size: HostedSize.duoInnerLandscape))
+        let mark = try await settledElement("Make Xenon sparkle", in: window).accessibilityFrame
+        // Gold darkens inside its innermost ring. Sample just outside the X on both sides.
+        let samples = [mark.minX - 5, window.bounds.midX, mark.maxX + 5].map { CGPoint(x: $0, y: mark.midY) }
+        let colors = try await windowPixels(window, at: samples)
+        XCTAssertGreaterThan(colors[1].red, max(colors[0].red, colors[2].red),
+                             "The dark center should follow the mark across the fold")
     }
 
     func testTopAddressLeavesTheStartPageMarkClear() async throws {

@@ -103,6 +103,7 @@ struct NewTabView: View {
     /// The parent already sized this pane. Measuring it from inside the scroll view can feed
     /// intermediate widths back into layout during an unfolded rotation.
     let paneWidth: CGFloat
+    private let margins: EdgeInsets
     private let previewInsets: EdgeInsets?
     /// The height of a preview's card, at the size of the display.
     private let previewHeight: CGFloat
@@ -116,7 +117,8 @@ struct NewTabView: View {
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
          topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil,
-         previewHeight: CGFloat = .infinity) {
+         previewHeight: CGFloat = .infinity, margins: EdgeInsets = EdgeInsets()) {
+        self.margins = margins
         self.tab = tab
         self.controlsEdge = controlsEdge
         self.controlsHeight = controlsHeight
@@ -147,7 +149,7 @@ struct NewTabView: View {
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.glowKey) private var glow = true
-    private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
+    private var contentTop: CGFloat { (margins.top > 0 ? 0 : topInset) + (controlsEdge == .top ? controlsHeight : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground, support: store) }
     @ViewBuilder private var airborneSnow: some View {
@@ -175,7 +177,11 @@ struct NewTabView: View {
         let isPreview = previewInsets != nil
         // A short top inset in landscape must still leave room for the top of Gold's circle.
         let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
-        let markCenter = contentTop + markTop + StartPageMark.side / 2
+        // When the column starts below the fold, the sky extends above its scroll view.
+        let fullSky = margins.top > 0
+        let skyTop = contentTop + margins.top + (margins.top > 0 ? topInset : 0)
+        let sky = backgroundTheme.horizon(markSize: StartPageMark.side, centerY: skyTop + markTop + StartPageMark.side / 2)
+            .frame(height: 212 + skyTop)
         // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
         let ready = browser.tabManager.startPageReady
         viewport {
@@ -201,11 +207,11 @@ struct NewTabView: View {
                     }
                 }
                 .background(alignment: .top) {
-                    if glow {
-                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
-                            .overlay { airborneSnow }
-                            .padding(.horizontal, -sideInset)
-                            .frame(height: 212 + contentTop).offset(y: -contentTop)
+                    if glow, !fullSky {
+                        // Extend equally on both sides of the mark so Gold's rings move with it.
+                        sky.overlay { airborneSnow }
+                            .padding(.horizontal, -sideInset - margins.leading - margins.trailing)
+                            .offset(y: -contentTop)
                     }
                 }
                 // The sky and its controls travel as one. The scroll view measures from the
@@ -248,8 +254,13 @@ struct NewTabView: View {
             .buttonStyle(.plain)
             .padding(.bottom, 16)
         }
+        .padding(.top, margins.top)
+        .padding(.bottom, margins.bottom)
         .background {
-            StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in airborneSnow }
+            StartBackdrop(isPrivate: tab.isPrivate, sparse: sparse, ready: ready, bleeds: !isPreview) { _ in
+                if fullSky { sky }
+                airborneSnow
+            }
         }
         .transformEnvironment(\.snowpack) { snow in
             if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }
@@ -280,7 +291,9 @@ struct NewTabView: View {
         } else {
             // Extend the sky past the landscape camera margins, keeping controls in the safe area.
             ScrollView {
-                content.padding(.horizontal, sideInset)
+                content
+                    .padding(.leading, sideInset + margins.leading)
+                    .padding(.trailing, sideInset + margins.trailing)
             }
             .padding(.horizontal, -sideInset)
             .scrollPosition($position)

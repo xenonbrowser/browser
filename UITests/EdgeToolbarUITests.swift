@@ -3,6 +3,44 @@ import UIKit
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testBookDragMovesBothControlsOverOneStartPage() throws {
+        // A launch argument for the side would override the drag. Start on either saved edge.
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs",
+                   "-xenon.start.glow": "YES", "-xenon.support.theme": "Default",
+                   "-xenon.support.background": "Default", "-xenon.defaultBrowser.offerDone": "YES"])
+        try setDuoPosture(.book)
+        let handle = app.buttons["Toolbar handle"].firstMatch
+        let address = app.textFields["Address"].firstMatch
+        XCTAssertTrue(app.buttons["Customize start page"].appears())
+        XCTAssertTrue(settles { handle.exists && handle.isHittable && address.exists })
+        handle.waitForRest()
+        let window = windowFrame
+        address.waitForFrame { $0.maxX < window.midX || $0.minX > window.midX }
+        address.waitForRest()
+        let right = handle.frame.midX > window.midX
+        func onSide(_ frame: CGRect, right: Bool) -> Bool {
+            right ? frame.minX > window.midX : frame.maxX < window.midX
+        }
+        address.waitForFrame { onSide($0, right: right) }
+        attachScreenshot(named: "Book before dragging")
+        let grip = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let distance = (right ? -0.8 : 0.8) * window.width
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: distance, dy: 0)))
+        handle.waitForFrame { onSide($0, right: !right) }
+        address.waitForFrame { onSide($0, right: !right) }
+        address.waitForRest()
+        attachScreenshot(named: "Book after dragging")
+        // The blue landscape must reach both leaves, including the one without any controls.
+        for x in [0.15, 0.85] {
+            XCTAssertTrue(settles {
+                guard let pixel = displayedColor(in: { image in
+                    CGRect(x: CGFloat(image.width) * x, y: CGFloat(image.height) * 0.8, width: 16, height: 16)
+                }) else { return false }
+                return pixel.blue > pixel.red + 10
+            }, "Missing start page landscape at \(x) of the book")
+        }
+    }
+
     func testReturningToLoadedProfileShowsTheDocumentEvenAfterReload() throws {
         launchWithWorkProfile()
         let hinge = simulatorHinge()

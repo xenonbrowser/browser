@@ -345,6 +345,7 @@
       "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover"
     ],
     "browserLayout": [
+      "XenonUITests/EdgeToolbarUITests/testBookDragMovesBothControlsOverOneStartPage",
       "XenonUITests/EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout",
       "XenonTests/BrowserSessionTests/testResizingAWindowKeepsItsBrowserLayoutAndWritesNoPreference",
       "XenonTests/BrowserSessionTests/testControlsSlideForAChoiceButNotForANewWindowSize"
@@ -1013,6 +1014,7 @@
     ],
     "UI/NewTabView": [
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
+      "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
       "@launch",
       "@topAddress",

@@ -17,6 +17,7 @@ struct AddressSuggestionsPage: View {
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
     let statusLane: CGRect?
+    var margins = EdgeInsets()
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @State private var scrolled = false
@@ -185,11 +186,12 @@ struct AddressSuggestionsPage: View {
             }
         }
         .scrollDismissesKeyboard(.never)
+        .padding(margins)
         .background {
             if onStartPage {
                 StartBackdrop(isPrivate: tab.isPrivate) { palette in
                     if sky {
-                        palette.horizon().frame(height: 170)
+                        palette.horizon().frame(height: 170 + margins.top)
                             .opacity(scrolled ? 0 : 1)
                             .animation(motion, value: scrolled)
                     }

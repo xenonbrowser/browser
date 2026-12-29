@@ -12,6 +12,7 @@ struct PrivateLock: View {
     @Environment(BrowserStore.self) private var browser
     /// The way out to the other tabs, where the lock covers a page and its controls.
     var showTabs: (() -> Void)?
+    var margins = EdgeInsets()
 
     /// What the device asks with, for the setting's name and the unlock button.
     private static let probe = AsyncResource<(name: String, symbol: String)>()
@@ -50,6 +51,7 @@ struct PrivateLock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(margins)
         .background { theme.settingsCanvas }
         .browserPalette(theme)
     }
