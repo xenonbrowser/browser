@@ -458,6 +458,11 @@
       "XenonTests/AddressHostedTests/testSuggestionsTakeTheCoveredPagesPlaceForVoiceOver",
       "XenonTests/AddressHostedTests/testSuggestionsLeaveTheOtherSplitPageReadable"
     ],
+    "pageAccessibility": [
+      "@coveredPage",
+      "XenonUITests/TabOverviewUITests/testTabOverviewHidesBothSplitPagesFromVoiceOver",
+      "XenonUITests/TabOverviewUITests/testToolbarEditorHidesBothSplitPagesFromVoiceOver"
+    ],
     "addressNavigation": [
       "XenonTests/AddressHostedTests/testPageRedirectPreservesTheAddressEditAndSelectedCompletion",
       "XenonTests/StartPageHostedTests/testOpeningAFavoriteEndsAddressEditing"
@@ -920,6 +925,7 @@
       "@translation"
     ],
     "Browser/BrowserWebView": [
+      "@pageAccessibility",
       "XenonTests/ViewportHostedTests/testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck",
       "@pageViewport",
       "@shared",
@@ -933,7 +939,7 @@
       "@startReport",
       "@chrome",
       "@browserLayout",
-      "@coveredPage",
+      "@pageAccessibility",
       "@reportFromTabs",
       "XenonTests/BrowserSessionTests/testSettingsReturnsTheRunningErrorPageGameToIdle"
     ],
