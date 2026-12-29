@@ -184,6 +184,13 @@ enum HostedAccessibility {
         }.first
     }
 
+    /// UIKit can fold the selected value into a menu button's label and omit its identifier.
+    static func picker(_ title: String, in root: NSObject, matching: (NSObject) -> Bool) -> NSObject? {
+        element(title + ", ", in: root, prefix: true) {
+            ($0 as? UIControl)?.showsMenuAsPrimaryAction == true && matching($0)
+        }
+    }
+
     static func menuActions(in menu: UIMenu) -> [UIAction] {
         menu.children.flatMap { item -> [UIAction] in
             if let submenu = item as? UIMenu { return menuActions(in: submenu) }
@@ -386,11 +393,13 @@ class HostedView: BrowserSessionTestCase {
         let view = try frontView(in: window)
         let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
         var match: NSObject?
+        func visible(_ element: NSObject) -> Bool {
+            let frame = element.accessibilityFrame
+            return !frame.isEmpty && frame.intersects(bounds)
+        }
         try await rendered("scroll to \(name)") {
-            if let element = self.accessible(name, in: view, matching: {
-                let frame = $0.accessibilityFrame
-                return !frame.isEmpty && frame.intersects(bounds)
-            }) {
+            if let element = self.accessible(name, in: view, matching: visible)
+                ?? HostedAccessibility.picker(name, in: view, matching: visible) {
                 match = element
                 return true
             }
@@ -440,7 +449,14 @@ extension HostedView {
 
     func value(_ title: String, equals expected: String, in window: UIWindow,
                file: StaticString = #filePath, line: UInt = #line) async throws {
-        try await control(title, in: window, matching: { $0.accessibilityValue == expected }, file: file, line: line)
+        try await rendered("\(title) set to \(expected)", file: file, line: line) {
+            if self.accessible(title, in: window, matching: { $0.accessibilityValue == expected }) != nil {
+                return true
+            }
+            return HostedAccessibility.picker(title, in: window) {
+                $0.accessibilityLabel == "\(title), \(expected)" && $0.accessibilityValue == expected
+            } != nil
+        }
     }
 
     @discardableResult

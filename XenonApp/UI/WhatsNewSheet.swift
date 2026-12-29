@@ -179,6 +179,24 @@ struct WhatsNewSheet: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .settingsGroups:
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(SettingsPage.groups, id: \.title) { group in
+                    Label {
+                        Text(group.title)
+                    } icon: {
+                        if let first = group.pages.first {
+                            XenonTheme.glyph(first.symbol, color: theme.primary, styled: true)
+                        }
+                    }
+                }
+            }
+            .font(.body.weight(.medium))
+            .multilineTextAlignment(.leading)
+            .padding(18)
+            .frame(maxWidth: 350, alignment: .leading)
+            .xenonPanel()
+            .allowsHitTesting(false)
         case .bangs:
             VStack(alignment: .leading, spacing: 18) {
                 bangSample("\(bangText("w")) northern lights", opens: "Wikipedia")

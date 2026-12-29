@@ -1953,10 +1953,7 @@ extension BrowserSessionTestCase {
             if !activated {
                 if let element = self.accessible(title, in: window, matching: matches) {
                     activated = element.accessibilityActivate()
-                } else if let picker = self.accessible(title + ", ", in: window, prefix: true, matching: {
-                    // UIKit can fold the selected value into the menu button's label and omit its identifier.
-                    ($0 as? UIControl)?.showsMenuAsPrimaryAction == true && matches($0)
-                }) {
+                } else if let picker = HostedAccessibility.picker(title, in: window, matching: matches) {
                     activated = HostedAccessibility.activate(picker)
                 }
             }
