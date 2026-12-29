@@ -484,8 +484,14 @@ extension BrowserSessionTests {
             windows.append(try showing(tab.displayWebView()))
             await completedNavigation(of: tab) { tab.load(page) }
         }
+        // A committed page can still write cookies in its load handler. Connection gets
+        // one automatic read, so it must not publish the incomplete list as final.
+        regular.isLoading = true
+        let premature = await regular.siteDataRecords()
+        XCTAssertNil(premature, "Wait for the page to finish before reading its stored data")
         let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "visit", .value: "1"]))
         await regular.loadedWebView?.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+        regular.isLoading = false
 
         // Loading the page leaves data in each tab's store; only the regular one holds the cookie.
         let cookies = { (records: [WKWebsiteDataRecord]?) in
