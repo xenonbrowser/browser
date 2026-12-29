@@ -152,12 +152,12 @@ final class LibraryStore {
 
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
-    func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
+    func favoriteOffers(in tab: BrowserTab) async -> [FavoriteOffers] {
         var taken = Set(profile.shortcuts.compactMap { BrowserAddressResolver.resolveSaved($0.address)?.absoluteString })
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
             FavoriteOffers(title: title, pages: pages.filter { taken.insert($0.url.absoluteString).inserted })
         }
-        let open = suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
+        let open = await suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
         let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
             .map { Bookmark(title: $0.name, url: $0.url) }
         let offers = [fresh("Open Tabs", open), fresh("Visited Most", most),
@@ -214,24 +214,29 @@ final class LibraryStore {
     }
 
     @ObservationIgnored private var localResults: [UUID: (typed: String, work: Task<AddressSuggestions.LocalResults, Never>)] = [:]
+    @ObservationIgnored private var libraries: [Bool: (revision: Int, library: AddressSuggestions.Library)] = [:]
     private(set) var suggestionRevision = 0
 
     func invalidateSuggestions() {
         for result in localResults.values { result.work.cancel() }
         localResults.removeAll()
+        libraries.removeAll()
         suggestionRevision += 1
     }
 
     func suggestions(for typed: String, in tab: BrowserTab) -> Task<AddressSuggestions.LocalResults, Never> {
         if let cached = localResults[tab.id], cached.typed == typed { return cached.work }
         endSuggestions(in: tab)
-        let sites = profile.unrecordedSites
-        let excludeAdult = browser.privacy.excludeAdultSites
-        let favorites = browser.privacy.showsFavorites(in: tab) ? profile.shortcuts : []
-        let work = AddressSuggestions.LocalResults.rank(typed, visited: suggestedActivity(in: tab).visits,
-                                                        bookmarks: profile.bookmarks, favorites: favorites) {
-            PrivacyController.isUnrecorded($0.host, manual: sites, excludeAdultSites: excludeAdult)
+        let library: AddressSuggestions.Library
+        if let cached = libraries[tab.isPrivate], cached.revision == profile.libraryRevision {
+            library = cached.library
+        } else {
+            library = AddressSuggestions.Library(visited: suggestedActivity(in: tab).visits,
+                                                 bookmarks: profile.bookmarks,
+                                                 favorites: browser.privacy.showsFavorites(in: tab) ? profile.shortcuts : [])
+            libraries[tab.isPrivate] = (profile.libraryRevision, library)
         }
+        let work = library.rank(typed, excluding: suggestionExclusion())
         localResults[tab.id] = (typed, work)
         return work
     }
@@ -246,11 +251,22 @@ final class LibraryStore {
         return (locked ? [] : profile.history, browser.tabManager.recentlyClosed, locked ? [] : profile.pastSearches)
     }
 
-    func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
-        browser.tabManager.tabs.filter {
-            $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil
-                && !browser.privacy.isLocked($0) && !browser.privacy.isUnrecorded($0.url)
+    private func suggestionExclusion() -> @Sendable (URL) -> Bool {
+        let sites = profile.unrecordedSites
+        let excludeAdult = browser.privacy.excludeAdultSites
+        return { PrivacyController.isUnrecorded($0.host, manual: sites, excludeAdultSites: excludeAdult) }
+    }
+
+    func suggestedTabs(in tab: BrowserTab, matching typed: String? = nil) async -> [OpenTabCandidate] {
+        let revision = suggestionRevision
+        let snapshot = browser.tabManager.tabs.compactMap { other -> OpenTabCandidate? in
+            guard other.id != tab.id, other.isPrivate == tab.isPrivate, other.url != nil,
+                  !browser.privacy.isLocked(other) else { return nil }
+            return OpenTabCandidate(id: other.id, title: other.title, displayHost: other.displayHost, url: other.url)
         }
+        let matches = await OpenTabCandidate.suggestions(in: snapshot, matching: typed, excluding: suggestionExclusion())
+        guard revision == suggestionRevision, !Task.isCancelled else { return [] }
+        return matches
     }
 
     func rememberSearch(_ query: String, in tab: BrowserTab) {

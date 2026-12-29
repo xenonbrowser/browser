@@ -75,8 +75,11 @@ struct FavoriteEditor: View {
             }
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
-        .onAppear {
-            if isNew, let tab { offers = browser.library.favoriteOffers(in: tab) }
+        .task(id: browser.library.suggestionRevision) {
+            guard isNew, let tab else { return }
+            offers = []
+            let result = await browser.library.favoriteOffers(in: tab)
+            if !Task.isCancelled { offers = result }
         }
         .onReceive(browser.profile.folderRenamed) { renamed in
             if let path = bookmark?.path { bookmark?.path = renamed(path) }
