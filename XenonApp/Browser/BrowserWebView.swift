@@ -276,8 +276,15 @@ struct BrowserWebView: UIViewRepresentable {
             revealField(rising: true)
         }
 
+        private func fitsInPane(_ scroll: UIScrollView) -> Bool {
+            scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1
+        }
+
         private func holdBottom() {
-            guard revealsInside, typedBottom == nil, page?.isTyping == true else { return }
+            guard typedBottom == nil, let page, page.isTyping else { return }
+            // A one-screen form can measure the keyboard itself from the difference
+            // between its layout and visual viewports. Keep the former stable too.
+            guard revealsInside || fitsInPane(page.scrollView) else { return }
             // Chrome can publish zero before WebKit reports focus. The expanded
             // inset keeps the pre-keyboard height unless the toolbars were hidden.
             typedBottom = controlsShown ? bottom.expanded : shownBottom
@@ -357,7 +364,7 @@ struct BrowserWebView: UIViewRepresentable {
             // WebKit slides the page up under a rising keyboard, and the field is already on its way up inside it.
             // A page it zooms into for small text is its to place, and so is one that has come to scroll.
             if revealsInside, keyboard?.hiding == false, page?.isTyping == true,
-               scroll.contentSize.height <= bounds.height - scroll.contentInset.top - (typedBottom ?? 0) + 1,
+               fitsInPane(scroll),
                scroll.contentOffset.y != -scroll.contentInset.top, scroll.zoomScale == scroll.minimumZoomScale,
                !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
                 UIView.performWithoutAnimation { scroll.contentOffset.y = -scroll.contentInset.top }
