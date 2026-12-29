@@ -937,6 +937,7 @@
       "XenonTests/BrowserSessionTests/testSettingsReturnsTheRunningErrorPageGameToIdle"
     ],
     "UI/BrowserChrome": [
+      "XenonTests/BrowserFlowHostedTests/testSchemePromptExposesTheFullDestination",
       "XenonTests/EdgeToolbarHostedTests/testBottomBarEdgeTabLeavesTheSideToolbarHeightAlone",
       "@handlePress",
       "@lockedCommands",
@@ -1151,6 +1152,7 @@
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
+      "XenonTests/BrowserFlowHostedTests/testSchemePromptExposesTheFullDestination",
       "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "@link",
       "XenonTests/BrowserSessionTests/testALinkNoAppOpensIsReadOutEachTimeItFails",
