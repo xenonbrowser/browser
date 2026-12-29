@@ -106,6 +106,15 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
     var rebuilds = false
     let move: (Int) -> Void
     @ViewBuilder let content: (Page, CGSize) -> Content
+    /// Pages someone has come past, which keep their state.
+    @State private var passed: Set<Page> = []
+
+    /// The pages from one to another and those beside them, so that a swipe or a jump never crosses an empty page.
+    private func around(_ start: Page, _ end: Page) -> ArraySlice<Page> {
+        let ends = [start, end].compactMap(pages.firstIndex)
+        guard let first = ends.min(), let last = ends.max() else { return pages[...] }
+        return pages[max(first - 1, 0)...min(last + 1, pages.count - 1)]
+    }
 
     var body: some View {
         GeometryReader { viewport in
@@ -115,12 +124,19 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
             } else {
                 ScrollViewReader { pager in
                     ScrollView(.horizontal) {
-                        LazyHStack(spacing: 0) {
+                        // A LazyHStack builds pages on demand too, but still offers the controls of the pages beside
+                        // the one in view, whatever accessibilityHidden says.
+                        let near = around(position.page, position.page)
+                        HStack(spacing: 0) {
                             ForEach(pages, id: \.self) { item in
-                                content(item, viewport.size)
-                                    .frame(width: viewport.size.width, height: viewport.size.height)
-                                    // Scroll position can name a page before its controls reach their tap targets.
-                                    .accessibilityHidden(item != position.page || position.paging)
+                                ZStack {
+                                    if near.contains(item) || passed.contains(item) {
+                                        content(item, viewport.size).transition(.identity)
+                                    }
+                                }
+                                .frame(width: viewport.size.width, height: viewport.size.height)
+                                // Scroll position can name a page before its controls reach their tap targets.
+                                .accessibilityHidden(item != position.page || position.paging)
                             }
                         }
                         .scrollTargetLayout()
@@ -147,6 +163,7 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                         position.paging = false
                         pager.settle(on: position.page)
                     }
+                    .onChange(of: position.page, initial: true) { old, new in passed.formUnion(around(old, new)) }
                     .onChange(of: viewport.size) { _, _ in
                         if !rebuilds { pager.settle(on: position.page) }
                     }

@@ -66,6 +66,23 @@ final class SyncHostedTests: HostedView {
         XCTAssertNil(host.browser.profile.sync.kit)
     }
 
+    func testSkippingAheadInTheTourKeepsThePracticeBookmark() async throws {
+        let (_, window) = try await settings()
+        try await press("Set Up Xenon Sync", in: window)
+        try await press("Save a practice bookmark", in: window)
+        let guide = try frontView(in: window)
+        let saved = { (star: NSObject) in star.accessibilityValue == "On both devices" }
+        try await control("Save a practice bookmark", in: guide, matching: saved)
+        // Settings has a button of the same name under the guide.
+        try await activate("I Already Have an Account", in: guide)
+        for title in ["Welcome back", "Three quick steps", "Only you can read them"] {
+            try await settledElement(title, in: guide)
+            try await activate("Back", in: guide)
+        }
+        try await settledElement("Your bookmarks on every device", in: guide)
+        try await control("Save a practice bookmark", in: guide, matching: saved)
+    }
+
     func testClosingTheGuideCanDeleteTheNewAccount() async throws {
         let (host, window) = try await settings()
         try await press("Set Up Xenon Sync", in: window)

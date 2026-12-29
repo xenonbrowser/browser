@@ -305,7 +305,9 @@ extension BrowserSessionTestCase {
                  file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var match: NSObject?
         try await rendered(name, file: file, line: line) {
+            // Whether UIKit names a menu picker by its title alone varies with the tests that ran before.
             match = self.accessible(name, in: root, prefix: prefix, matching: matching)
+                ?? HostedAccessibility.picker(name, in: root, matching: matching)
             return match != nil
         }
         return try XCTUnwrap(match, name, file: file, line: line)

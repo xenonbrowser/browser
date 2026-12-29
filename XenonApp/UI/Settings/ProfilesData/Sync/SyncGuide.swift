@@ -275,8 +275,8 @@ struct SyncGuide: View {
                            detail: returning ? "Sign in the way you did before." : "A passkey uses Face ID, Touch ID or your passcode, so there’s nothing to remember.")
         SyncMessages(sync: sync, inForm: false)
         VStack(spacing: 8) {
-            // Every page of the tour exists from the start, so the service is asked as the guide opens. Until it answers,
-            // the other ways keep their place empty and nothing moves when they come.
+            // The service is asked as this page is built, at the latest when it comes into view. Until it answers, the
+            // other ways keep their place empty and nothing moves when they come.
             SyncMethods(sync: sync, title: { (returning ? "Continue with " : "Create with ") + $0 }, only: [.passkey]) { method, system in
                 sync.signIn(with: method, creating: !returning, using: system)
             }
