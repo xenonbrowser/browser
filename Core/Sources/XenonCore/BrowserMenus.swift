@@ -238,6 +238,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let snowfall = "Snowfall"
         public static let background = "Background"
         public static let artwork = "Artwork"
+        public static let smallHeader = "Small Header"
         public static let toolbarButtons = "Toolbar Buttons"
         public static let moreToolbarButtons = "More Toolbar Buttons"
         public static let contextualButtons = "Contextual Buttons"
@@ -317,7 +318,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .importExport: [(Control.importBookmarks, []), (Control.exportBookmarks, [])]
         case .browserTheme: [(title, ["appearance", "colors", "colours"])]
         case .appIcon: [(title, [])]
-        case .startPage: [(title, ["sections", "favorites", "recently closed"]), (Control.background, ["wallpaper"]), (Control.artwork, ["glow"])]
+        case .startPage: [(title, ["sections", "favorites", "recently closed"]), (Control.background, ["wallpaper"]),
+                          (Control.artwork, ["glow"]), (Control.smallHeader, ["compact"])]
         case .toolbars: [(Control.toolbarButtons, ["pill", "toolbar"]), (Control.moreToolbarButtons, ["overflow"]),
                          (Control.contextualButtons, ["show contextual buttons", "temporary", "smart", "listen", "playback",
                                                         "pause", "stop", "reader appearance", "hide reader", "move aside", "put back",
