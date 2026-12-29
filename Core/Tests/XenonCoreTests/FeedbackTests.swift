@@ -33,6 +33,16 @@ private final class StubTransport: @unchecked Sendable {
 
     func append(_ more: [(Data, Int, [String: String])]) { lock.withLock { responses += more } }
 
+    /// Forget starts revocation asynchronously. With no reports left, refresh joins it
+    /// without starting a feed read, so no request can escape into the next test.
+    @MainActor func forgetLast(_ item: FollowedReport, in reports: FeedbackReports) async {
+        XCTAssertEqual(reports.items.map(\.id), [item.id])
+        append([(Data(#"{"status":"revoked"}"#.utf8), 200, [:])])
+        let forgotten = await reports.forget(item)
+        XCTAssertTrue(forgotten)
+        await reports.refresh()
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let next = try lock.withLock { () -> (Data, Int, [String: String]) in
             requests.append(request)
@@ -1473,8 +1483,7 @@ extension FeedbackTests {
     @MainActor
     func testInterruptedConfirmationPreservesPartialDeliveryAfterForget() async throws {
         let failed = (Data(), 500, [String: String]())
-        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
-        try await following([negotiate] + registration + [failed, failed, revoked]) { transport, _, launch in
+        try await following([negotiate] + registration + [failed, failed]) { transport, _, launch in
             let store = await launch()
             store.edit { $0.notes = "Partial admission" }
             store.followChoice = .once
@@ -1485,9 +1494,7 @@ extension FeedbackTests {
             let saved = await reports.confirm(sent, id: store.draft.requestId, date: .now, rememberAt: nil)
             XCTAssertTrue(saved)
             let item = try XCTUnwrap(reports.items.first)
-            let forgotten = await reports.forget(item)
-            XCTAssertTrue(forgotten)
-            await reports.refresh()
+            await transport.forgetLast(item, in: reports)
             let retry = await launch()
             await retry.send()
             XCTAssertEqual(retry.confirmation?.droppedAttachments, 1, "Forget must not erase an outstanding delivery acknowledgement")
@@ -1518,8 +1525,7 @@ extension FeedbackTests {
     @MainActor
     func testRevocationKeepsOriginalServiceAfterOriginChange() async throws {
         let directory = makeTemporaryDirectory()
-        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
-        try await following([negotiate] + registration + [accepted, revoked], directory: directory) { transport, vault, launch in
+        try await following([negotiate] + registration + [accepted], directory: directory) { transport, vault, launch in
             let store = await launch()
             store.edit { $0.notes = "Original service" }
             store.followChoice = .once
@@ -1532,9 +1538,7 @@ extension FeedbackTests {
             XCTAssertFalse(next.canEnroll)
             XCTAssertTrue(next.visible)
             let item = try XCTUnwrap(next.items.first)
-            let removed = await next.forget(item)
-            XCTAssertTrue(removed)
-            await next.refresh()
+            await transport.forgetLast(item, in: next)
             XCTAssertTrue(vault.accounts.isEmpty)
             XCTAssertEqual(transport.requests.last?.url?.absoluteString, "https://example.invalid/v1/apps/xenon/follow/revoke")
         }
@@ -1545,8 +1549,7 @@ extension FeedbackTests {
     @MainActor
     func testFollowedMessageIsLocalAndRemovedOnForget() async throws {
         let disk = ReportFiles(directory: makeTemporaryDirectory())
-        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
-        try await following([negotiate] + registration + [accepted, revoked], directory: disk.directory) { _, _, launch in
+        try await following([negotiate] + registration + [accepted], directory: disk.directory) { transport, _, launch in
             let store = await launch()
             let address = try XCTUnwrap(URL(string: "https://sensitive.example/checkout?item=1"))
             store.open(mode: .pageProblem, pageContext: XenonPageContext(url: address, isPrivate: false))
@@ -1565,9 +1568,7 @@ extension FeedbackTests {
             XCTAssertTrue(saved.contains("button is hidden"))
             XCTAssertFalse(saved.contains("checkout"))
             XCTAssertFalse(saved.contains("item=1"))
-            let removed = await reports.forget(item)
-            XCTAssertTrue(removed)
-            await reports.refresh()
+            await transport.forgetLast(item, in: reports)
             let forgotten = try disk.contents()
             XCTAssertFalse(forgotten.contains("button is hidden"))
             XCTAssertFalse(forgotten.contains("sensitive.example"))
@@ -2779,8 +2780,7 @@ extension FeedbackTests {
 
             let unrelated = "feedback." + UUID().uuidString
             alerts.shown += [item.alertIdentifier, unrelated]
-            let forgotten = await reports.forget(item)
-            XCTAssertTrue(forgotten)
+            await transport.forgetLast(item, in: reports)
             XCTAssertEqual(alerts.shown, [unrelated])
         }
     }
