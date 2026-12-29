@@ -653,6 +653,7 @@
       "XenonTests/BrowserSessionTests/testOneTrustRejectsOptionalCookiesWithoutASettingsButton",
       "XenonTests/BrowserSessionTests/testOneTrustLeavesAnUnconfirmedChoiceOpenWithoutAVisibleRejection",
       "XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff",
+      "XenonTests/BrowserSessionTests/testChefCookieDeclinesProfiling",
       "XenonTests/BrowserSessionTests/testTrustArcPanelSavesOnlyRequiredCookiesAndUncoversTheForm",
       "XenonTests/BrowserSessionTests/testDataGrailBannerSavesOnlyRequiredCookies",
       "XenonTests/BrowserSessionTests/testDataGrailOptOutNoticeClosesWithTheSavedChoice",

@@ -79,7 +79,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
     private var darkPages: DarkPages?
-    private var cookieAnswers: WKUserScript?
+    private var cookieAnswers: (engine: WKUserScript, probe: WKUserScript)?
     private var scriptDefaults: AnyCancellable?
     private var scriptPreparation: Task<Void, Never>?
     private var webProcessWarmup: Task<Void, Never>?
@@ -1146,7 +1146,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// The page scripts' sources, read once off the main actor and kept for every later navigation.
-    private func readPageScripts() async -> (reader: String?, consent: String?) {
+    private func readPageScripts() async -> (reader: String?, consent: (engine: String, probe: String)?) {
         guard let darkPages else { return (nil, nil) }
         let reader = readerEngine == nil ? TabReaderController.readerSource : nil
         await PageScripts.load()
@@ -1173,8 +1173,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                                             forMainFrameOnly: true, in: .defaultClient)
             }
             cookieAnswers = answersCookies ? cookieAnswers ?? source.map {
-                WKUserScript(source: $0, injectionTime: .atDocumentEnd,
-                             forMainFrameOnly: true, in: PageTools.consentWorld)
+                (WKUserScript(source: $0.engine, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: PageTools.consentWorld),
+                 WKUserScript(source: $0.probe, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: PageTools.consentWorld))
             } : nil
             installScripts(in: view, dark: dark)
         } else {
@@ -1479,14 +1479,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         darkPages?.install(on: controller, enabled: dark)
         if let readerEngine { controller.addUserScript(readerEngine) }
         if answersCookies, let cookieAnswers {
-            controller.addUserScript(cookieAnswers)
-            controller.addUserScript(PageTools.consentFrameProbe)
+            controller.addUserScript(cookieAnswers.engine)
+            controller.addUserScript(cookieAnswers.probe)
         }
     }
 
     func answerCookies(in frame: WKFrameInfo) {
         guard !frame.isMainFrame, answersCookies, let cookieAnswers else { return }
-        loadedWebView?.evaluateJavaScript(cookieAnswers.source, in: frame, in: PageTools.consentWorld, completionHandler: nil)
+        loadedWebView?.evaluateJavaScript(cookieAnswers.engine.source, in: frame, in: PageTools.consentWorld, completionHandler: nil)
     }
 
     private func observeWebView(_ webView: WKWebView) {

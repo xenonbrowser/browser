@@ -10,7 +10,7 @@ final class SessionCookieRulesTests: BrowserSessionTestCase {
     /// or off, known or unknown to the rule, with its refusal or the elements it looks for first missing, and with one
     /// more category that the rule has no name for.
     func testNoBundledRuleAcceptsOptionalCookies() async throws {
-        let source = await PageTools.consentSource.value
+        let source = await PageTools.consentSource.value?.engine
         let script = try XCTUnwrap(source)
         let list = try XCTUnwrap(Bundle.main.resourceURL).appending(path: "ConsentOMatic/Rules.json")
         let rules = try String(contentsOf: list, encoding: .utf8)
