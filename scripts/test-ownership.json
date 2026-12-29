@@ -376,6 +376,7 @@
     "historyActions": [
       "XenonTests/LibraryHostedTests/testClearLatestDayKeepsEarlierHistory",
       "XenonTests/LibraryHostedTests/testHistoryFilterTracksVisitsAndUndo",
+      "XenonTests/LibraryHostedTests/testHistoryOpensInTheCurrentTimeZoneAfterRestoration",
       "XenonTests/BrowserSessionTests/testLockedHistoryHidesVisitsAndToolbarActions"
     ],
     "darkPages": [

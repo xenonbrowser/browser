@@ -282,6 +282,24 @@ final class LibraryHostedTests: HostedView {
         XCTAssertTrue(tabs.selectedTab === other)
     }
 
+    func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {
+        let local = Calendar.current
+        let day = local.startOfDay(for: Date(timeIntervalSinceReferenceDate: 720014400))
+        let offset = local.timeZone.secondsFromGMT(for: day)
+        let shift = offset < 0 ? 4 : -4
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: offset + shift * 3600))
+        let instant = day.addingTimeInterval(shift > 0 ? 22 * 3600 : 2 * 3600)
+        let host = try await HostedBrowser(in: self) { fixture in
+            let visit = HistoryEntry(title: "Overnight", url: try XCTUnwrap(URL(string: "https://trip.test")),
+                                     lastVisitedAt: instant)
+            try fixture.write([visit], key: BrowserStore.Keys.history)
+        }
+        let window = try host.mount(LibraryList(kind: .history) { _ in }.environment(\.timeZone, zone))
+        try await control("Overnight,", in: window, prefix: true)
+        let heading = instant.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: zone))
+        XCTAssertNotNil(accessible(heading, in: window), "History must use the new local day, \(heading)")
+    }
+
     func testHistoryFilterTracksVisitsAndUndo() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             try fixture.write([HistoryEntry(title: "Other", url: try XCTUnwrap(URL(string: "https://other.test")))],

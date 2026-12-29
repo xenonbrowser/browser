@@ -521,9 +521,11 @@ struct LibraryRows: Sendable {
     var folders: [Bookmark.Path] = []
     var pages: [Bookmark] = []
     var days: [(date: Date, visits: [HistoryEntry])] = []
+    let calendar: Calendar
 
     fileprivate init?(bookmarks: [Bookmark], folders: [Bookmark.Path], history: [HistoryEntry],
-                      folder: Bookmark.Path, query: String, match: Match, cancellation: Progress) {
+                      folder: Bookmark.Path, query: String, calendar: Calendar, match: Match, cancellation: Progress) {
+        self.calendar = calendar
         if query.isEmpty {
             for path in folders {
                 guard !cancellation.isCancelled else { return nil }
@@ -544,7 +546,7 @@ struct LibraryRows: Sendable {
             guard !cancellation.isCancelled else { return nil }
             if query.isEmpty || match(query, visit.title, visit.url.absoluteString) { matches.append(visit) }
         }
-        let groups = HistoryDateRange.grouped(matches)
+        let groups = HistoryDateRange.grouped(matches, calendar: calendar)
         for date in groups.keys.sorted(by: >) {
             guard !cancellation.isCancelled else { return nil }
             days.append((date, groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }))
@@ -567,7 +569,7 @@ extension BrowserStore.Profile {
         }
     }
 
-    func libraryRows(_ kind: BrowserSheet, folder: Bookmark.Path, query: String,
+    func libraryRows(_ kind: BrowserSheet, folder: Bookmark.Path, query: String, calendar: Calendar = .current,
                      match: @escaping LibraryRows.Match) async -> LibraryRows? {
         let pages = kind == .bookmarks ? bookmarks : []
         let paths = kind == .bookmarks ? folders : []
@@ -579,7 +581,8 @@ extension BrowserStore.Profile {
             await withCheckedContinuation { reply in
                 DispatchQueue.global(qos: .userInitiated).async {
                     reply.resume(returning: LibraryRows(bookmarks: pages, folders: paths, history: visits?.entries ?? [],
-                                                        folder: folder, query: query, match: match, cancellation: cancellation))
+                                                        folder: folder, query: query, calendar: calendar,
+                                                        match: match, cancellation: cancellation))
                 }
             }
         } onCancel: {

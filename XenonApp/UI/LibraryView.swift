@@ -307,6 +307,9 @@ struct LibraryList: View {
 
     private var trimmed: String { folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+
     private struct Search: Equatable {
         let owner: ObjectIdentifier
         let kind: BrowserSheet
@@ -314,12 +317,12 @@ struct LibraryList: View {
         let libraryRevision: Int
         let folder: Bookmark.Path
         let query: String
-
-        var root: Bool { query.isEmpty && folder.isEmpty }
+        let calendar: Calendar
+        let useRoot: Bool
 
         func sameCollection(as other: Self) -> Bool {
             owner == other.owner && kind == other.kind && folder == other.folder &&
-                revision == other.revision && libraryRevision == other.libraryRevision
+                revision == other.revision && libraryRevision == other.libraryRevision && calendar == other.calendar
         }
     }
 
@@ -327,18 +330,30 @@ struct LibraryList: View {
 
     private var search: Search? {
         guard kind == .bookmarks || kind == .history, !locked else { return nil }
+        var local = calendar
+        local.timeZone = timeZone
+        let path = kind == .bookmarks ? folder : []
+        let useRoot = query.isEmpty && path.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
         return Search(owner: ObjectIdentifier(browser.library), kind: kind,
                       revision: browser.library.suggestionRevision, libraryRevision: browser.profile.libraryRevision,
-                      folder: kind == .bookmarks ? folder : [], query: query)
+                      folder: path, query: query, calendar: local, useRoot: useRoot)
+    }
+
+    // The profile can outlive a change of calendar or time zone. Never reuse day
+    // boundaries from the previous location, even when the query is empty.
+    private func currentHistoryRoot(in calendar: Calendar) -> Bool {
+        guard let cached = browser.profile.rootRows[.history]?.calendar else { return true }
+        return cached.identifier == calendar.identifier && cached.timeZone == calendar.timeZone
     }
 
     /// Only typing may carry the previous rows forward. A cleared visit or a different
     /// window, folder or collection must never inherit the previous matches.
     private func results(for search: Search) -> LibraryRows? {
-        if !search.root, let filtered, filtered.search.sameCollection(as: search) {
+        if !search.useRoot, let filtered, filtered.search.sameCollection(as: search) {
             return filtered.rows
         }
-        return search.folder.isEmpty ? browser.profile.rootRows[kind] : nil
+        guard search.folder.isEmpty, kind != .history || currentHistoryRoot(in: search.calendar) else { return nil }
+        return browser.profile.rootRows[kind]
     }
 
     @ViewBuilder private func folderRows(_ children: [Bookmark.Path]) -> some View {
@@ -366,15 +381,17 @@ struct LibraryList: View {
     }
 
     @ViewBuilder private func historyRows(_ rows: LibraryRows) -> some View {
+        let dateStyle = Date.FormatStyle(date: .long, time: .omitted, calendar: rows.calendar, timeZone: rows.calendar.timeZone)
+        let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened, calendar: rows.calendar, timeZone: rows.calendar.timeZone)
         ForEach(rows.days, id: \.date) { date, visits in
-            Section(date.formatted(date: .long, time: .omitted)) {
+            Section(date.formatted(dateStyle)) {
                 ForEach(visits) { visit in
-                    let time = visit.lastVisitedAt.formatted(date: .omitted, time: .shortened)
+                    let time = visit.lastVisitedAt.formatted(timeStyle)
                     LibraryRow(title: visit.title, url: visit.url, detail: "\(visit.url.host ?? "") · \(time)", open: open)
                         .pageActions(visit.title, visit.url, tab: tab, finish: finish)
                         .swipeActions {
                             delete {
-                                if let day = HistoryDateRange.days(from: date, through: date) {
+                                if let day = HistoryDateRange.days(from: date, through: date, calendar: rows.calendar) {
                                     browser.library.clearHistory(in: day, only: visit.id)
                                 }
                             }
@@ -445,13 +462,13 @@ struct LibraryList: View {
         }
         .task(id: request) {
             guard !Task.isCancelled else { return }
-            guard let request, !request.root else {
+            guard let request, !request.useRoot else {
                 filtered = nil
                 return
             }
             guard request == search,
                   let rows = await browser.profile.libraryRows(kind, folder: request.folder,
-                                                              query: request.query, match: match),
+                                                              query: request.query, calendar: request.calendar, match: match),
                   !Task.isCancelled, request == search else { return }
             filtered = (request, rows)
         }
@@ -563,7 +580,7 @@ struct LibraryList: View {
             if favorites.isEmpty { empty("No favorites", "star.fill") }
         default:
             if let search, let rows = results(for: search) {
-                let finished = search.root || filtered?.search == search
+                let finished = search.useRoot || filtered?.search == search
                 if kind == .history {
                     historyRows(rows)
                     if finished && rows.days.isEmpty { empty("No history", "clock.fill") }
