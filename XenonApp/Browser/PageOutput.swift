@@ -472,7 +472,14 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
 
     // Leave room for the PDF, image copy and PNG encoder. The bitmap gets at most a
     // quarter of the remaining process budget and never more than 64 MiB.
-    nonisolated static func canDraw(_ size: CGSize, available: Int = os_proc_available_memory()) -> Bool {
+    nonisolated static func canDraw(_ size: CGSize) -> Bool {
+        let remaining = os_proc_available_memory()
+        #if targetEnvironment(simulator)
+        // A simulator without a per-app dirty memory limit reports zero even for a 1 px capture.
+        let available = remaining == 0 ? Int.max : remaining
+        #else
+        let available = remaining
+        #endif
         let pixels = min(16 * 1024 * 1024, available / 16)
         return size.width >= 1 && size.height >= 1 && size.width <= 14_400 && size.height <= 32_768 &&
             size.width * size.height <= CGFloat(pixels)
