@@ -324,6 +324,10 @@ struct TabOptions: View {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var tabMoves: [UUID: (earlier: UUID?, later: UUID?)] = [:]
+}
+
 struct TabDialogs: ViewModifier {
     @Environment(\.browserAnimation) private var motion
     @Environment(BrowserStore.self) private var browser
@@ -333,10 +337,25 @@ struct TabDialogs: ViewModifier {
     let finish: () -> Void
     let show: (UUID?) -> Void
 
+    /// The grid and search rows share the full order, even if a search hides a neighbour.
+    private var moves: [UUID: (earlier: UUID?, later: UUID?)] {
+        var result: [UUID: (earlier: UUID?, later: UUID?)] = [:]
+        for pinned in [true, false] {
+            var last: [TabSet: UUID] = [:]
+            for tab in browser.tabManager.tabs where tab.isPinned == pinned {
+                let previous = last.updateValue(tab.id, forKey: tab.set)
+                result[tab.id] = (previous, nil)
+                if let previous { result[previous]?.later = tab.id }
+            }
+        }
+        return result
+    }
+
     func body(content: Content) -> some View {
         let title = tools.closeTitle(tabs, page)
         let confirm = Button(title, role: .destructive) { browser.tabManager.close(tools.closable(tabs)) }
         content
+            .environment(\.tabMoves, moves)
             .animation(motion, value: tools.search != nil)
             .animation(motion, value: tools.selection)
             .animation(motion, value: tools.sorting)
@@ -367,6 +386,7 @@ struct TabDialogs: ViewModifier {
 }
 
 struct TabActions: ViewModifier {
+    @Environment(\.tabMoves) private var targets
     @Environment(BrowserStore.self) private var browser
     let tab: BrowserTab
     let sorting: Bool
@@ -411,14 +431,11 @@ struct TabActions: ViewModifier {
     }
 
     @ViewBuilder private var moves: some View {
-        let peers = browser.tabManager.siblings(of: tab).filter { $0.isPinned == tab.isPinned }
-        if let index = peers.firstIndex(where: { $0.id == tab.id }) {
-            if index > 0 {
-                Button("Move Earlier", systemImage: "arrow.up") { browser.tabManager.reorder(tab.id, onto: peers[index - 1].id) }
-            }
-            if index + 1 < peers.count {
-                Button("Move Later", systemImage: "arrow.down") { browser.tabManager.reorder(tab.id, onto: peers[index + 1].id) }
-            }
+        if let earlier = targets[tab.id]?.earlier {
+            Button("Move Earlier", systemImage: "arrow.up") { browser.tabManager.reorder(tab.id, onto: earlier) }
+        }
+        if let later = targets[tab.id]?.later {
+            Button("Move Later", systemImage: "arrow.down") { browser.tabManager.reorder(tab.id, onto: later) }
         }
     }
 }

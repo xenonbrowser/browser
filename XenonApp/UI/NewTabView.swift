@@ -9,8 +9,24 @@ extension EnvironmentValues {
 /// Keep the tap animation local to the start page. Settings uses the same mark as a static swatch.
 struct StartPageMark: View {
     static let side: CGFloat = 80
-    var size = StartPageMark.side
-    var hitSize: CGFloat { max(44, size) }
+    /// The static preview uses the same dimensions without a button or animation state.
+    @MainActor
+    struct Layout {
+        let small: Bool
+        var size: CGFloat { small ? 32 : StartPageMark.side }
+        var hitSize: CGFloat { max(44, size) }
+        var headerHeight: CGFloat { small ? 48 : 132 }
+        var skyHeight: CGFloat { headerHeight + (small ? 48 : 80) }
+
+        /// Center the small hit area in its row. Leave room for Gold's rings on short insets.
+        func top(in palette: XenonTheme, artwork: Bool, inset: CGFloat) -> CGFloat {
+            let padding: CGFloat = small ? (headerHeight - hitSize) / 2 : 14
+            let clearance: CGFloat = small ? 4 : 34
+            return artwork && palette.collection == .gold ? max(padding, clearance - inset) : padding
+        }
+    }
+
+    var layout = Layout(small: false)
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(BrowserStore.self) private var browser
@@ -35,7 +51,7 @@ struct StartPageMark: View {
         } label: {
             TimelineView(.animation(paused: progress >= 1)) { frame in
                 let glow = sin(.pi * progress)
-                theme.headerMark(size: size)
+                theme.headerMark(size: layout.size)
                     .rotationEffect(.degrees(reduceMotion ? 0 : angle))
                     .scaleEffect(reduceMotion ? 1 : 1 + 0.16 * glow * sin(2 * .pi * progress))
                     .brightness(0.18 * glow)
@@ -54,7 +70,7 @@ struct StartPageMark: View {
                         progress = min(1, progress + step / 0.9)
                     }
             }
-            .frame(width: hitSize, height: hitSize)
+            .frame(width: layout.hitSize, height: layout.hitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -123,7 +139,7 @@ struct NewTabView: View {
     private static let column: CGFloat = 700
     private static let margin: CGFloat = 20
     @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
-    private var headerHeight: CGFloat { smallHeader ? 48 : 132 }
+    private var mark: StartPageMark.Layout { .init(small: smallHeader) }
     private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
@@ -208,17 +224,13 @@ struct NewTabView: View {
         let firstList = visible.first { $0 != .favorites }
         let area = separate?.favorites ?? lists
         let contentTop = contentTop(in: area)
-        let mark = StartPageMark(size: smallHeader ? 32 : StartPageMark.side)
-        // Center the small hit area in its row. Leave room for Gold's rings on short insets.
-        let padding: CGFloat = smallHeader ? (headerHeight - mark.hitSize) / 2 : 14
-        let clearance: CGFloat = smallHeader ? 4 : 34
-        let markTop = glow && backgroundTheme.collection == .gold ? max(padding, clearance - contentTop) : padding
+        let markTop = mark.top(in: backgroundTheme, artwork: glow, inset: contentTop)
         let skyTop = contentTop + area.top + (area.top > 0 ? topInset : 0)
-        let skyHeight = headerHeight + (smallHeader ? 48 : 80) + skyTop
+        let skyHeight = mark.skyHeight + skyTop
         let sky = backgroundTheme.horizon(markSize: mark.size, centerY: skyTop + markTop + mark.hitSize / 2)
             .frame(height: skyHeight)
         let ready = browser.tabManager.startPageReady
-        let header = { pageHeader(mark, markTop: markTop, separate: separate != nil) }
+        let header = { pageHeader(markTop: markTop, separate: separate != nil) }
         ZStack {
             if let separate {
                 viewport(in: separate.favorites, favorites: true) {
@@ -294,7 +306,7 @@ struct NewTabView: View {
         .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
     }
 
-    private func pageHeader(_ mark: StartPageMark, markTop: CGFloat, separate: Bool) -> some View {
+    private func pageHeader(markTop: CGFloat, separate: Bool) -> some View {
         let isPreview = previewInsets != nil
         let ready = browser.tabManager.startPageReady
         let headerTop = smallHeader && address.edge == .top ? address.height : 0
@@ -303,7 +315,7 @@ struct NewTabView: View {
         let useLeading = smallHeader && headerInset > 0 &&
             paneWidth / 2 < Self.margin + headerInset + 44 + mark.hitSize / 2
         return ZStack(alignment: useLeading ? .topLeading : .topTrailing) {
-            mark
+            StartPageMark(layout: mark)
                 .frame(maxWidth: .infinity)
                 .padding(.top, markTop)
             customize
@@ -312,7 +324,7 @@ struct NewTabView: View {
                 .overlay(Circle().stroke(.white.opacity(0.42)))
                 .padding(.trailing, useLeading ? 0 : headerInset)
         }
-        .frame(height: headerHeight, alignment: .top)
+        .frame(height: mark.headerHeight, alignment: .top)
         .padding(.horizontal, Self.margin)
         .frame(maxWidth: Self.column)
         .frame(maxWidth: .infinity)
@@ -448,7 +460,7 @@ struct NewTabView: View {
             // tiles start below the header at the least, and are at least an icon and its gap tall.
             let shown = previewInsets == nil ? .max : BrowserLayout.previewFavorites(
                 width: min(paneWidth, Self.column) - 2 * Self.margin,
-                below: previewHeight - contentTop(in: margins) + tab.startPageOffset - headerHeight - Self.spacing,
+                below: previewHeight - contentTop(in: margins) + tab.startPageOffset - mark.headerHeight - Self.spacing,
                 tile: tile, row: FavoriteIcon.side + rowSpacing)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {
