@@ -369,6 +369,151 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         }
     }
 
+    func testRelaunchAndFavoriteEditsLeaveSpotlightAlone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        var library = SystemLibrary.Library(bookmarks: [page])
+        await copies.library().publish(library, revision: 1)
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"])
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"]), .index(["bookmark/\(page.id)"])])
+
+        let relaunched = copies.library()
+        await relaunched.publish(library, revision: 1)
+        XCTAssertEqual(copies.takeCalls(), [], "Unchanged launch must leave saved pages in Spotlight")
+        library.favorites = [QuickLink(title: "News", address: "https://news.example/")]
+        await relaunched.publish(library, revision: 2)
+        XCTAssertEqual(copies.takeCalls(), [])
+        XCTAssertEqual(try BrowserEntry.widgetPages(in: copies.incoming)["favorite"]?.map(\.title), ["News"])
+    }
+
+    func testSpotlightUpdatesOnlyTheChangedPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let system = copies.library()
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        var library = SystemLibrary.Library(bookmarks: [page])
+        await system.publish(library, revision: 1)
+        _ = copies.takeCalls()
+
+        let reading = "reading/\(page.id)"
+        library.reading = [page]
+        await system.publish(library, revision: 2)
+        XCTAssertEqual(copies.takeCalls(), [.index([reading])])
+        library.reading[0].title = "Hours"
+        await system.publish(library, revision: 3)
+        XCTAssertEqual(copies.takeCalls(), [.index([reading])])
+        XCTAssertEqual(copies.indexedTitles, ["Clinic", "Hours"])
+        library.reading[0].url = URL(string: "https://hours.example/details")!
+        await system.publish(library, revision: 4)
+        XCTAssertEqual(copies.takeCalls(), [.index([reading])])
+        library.reading = []
+        await system.publish(library, revision: 5)
+        XCTAssertEqual(copies.takeCalls(), [.remove([reading])])
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"])
+    }
+
+    func testFailedSpotlightEditsRebuildOnTheNextLaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        var library = SystemLibrary.Library(bookmarks: [page])
+        let bookmark = "bookmark/\(page.id)", reading = "reading/\(page.id)"
+        await copies.library().publish(library, revision: 1)
+        _ = copies.takeCalls()
+        for adding in [true, false] {
+            library.reading = adding ? [page] : []
+            copies.fail(.spotlight)
+            let result = await copies.library().publish(library, revision: 1)
+            XCTAssertEqual(result, .exporting)
+            XCTAssertEqual(copies.takeCalls(), adding ? [.index([reading])] : [.remove([reading])])
+            copies.fail(nil)
+            let retry = await copies.library().publish(library, revision: 1)
+            XCTAssertEqual(retry, .exported)
+            XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"]), .index(adding ? [bookmark, reading] : [bookmark])])
+        }
+    }
+
+    func testSpotlightRebuildsOnceWhenItsDeviceRecordIsMissingDamagedOrOutdated() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let page = Bookmark(title: "Clinic notes", url: URL(string: "https://clinic.example/notes")!)
+        let library = SystemLibrary.Library(reading: [page])
+        let record = copies.record
+        for reason in ["missing", "damaged", "outdated"] {
+            if reason == "damaged" { try Data("broken".utf8).write(to: record) }
+            if reason == "outdated" {
+                var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
+                fields["version"] = "0.0.0-old"
+                try JSONSerialization.data(withJSONObject: fields).write(to: record)
+            }
+            await copies.library().publish(library, revision: 1)
+            XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"]), .index(["reading/\(page.id)"])], reason)
+            guard FileManager.default.fileExists(atPath: record.path) else {
+                return XCTFail("A successful rebuild must leave a device record")
+            }
+            XCTAssertEqual(try copies.record.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+            let stored = try String(contentsOf: record, encoding: .utf8)
+            XCTAssertFalse(stored.contains(page.title))
+            XCTAssertFalse(stored.contains("clinic.example"))
+            await copies.library().publish(library, revision: 1)
+            XCTAssertEqual(copies.takeCalls(), [], reason)
+        }
+    }
+
+    func testSpotlightCanRecoverALostIndexWithoutRestoringWithdrawnPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        let library = SystemLibrary.Library(bookmarks: [page])
+        await copies.library().publish(library, revision: 1)
+        copies.recovery.withLock { $0 = nil }
+        let relaunched = copies.library()
+        await relaunched.publish(library, revision: 1)
+        _ = copies.takeCalls()
+
+        // A fresh launch must listen even when its record matches and there was nothing to write.
+        await fulfillment(of: [try copies.requestReindex()], timeout: 5)
+        let id = "bookmark/\(page.id)"
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"]), .index([id])])
+
+        let removed = "reading/\(page.id)"
+        await fulfillment(of: [try copies.requestReindex([id, removed])], timeout: 5)
+        XCTAssertEqual(copies.takeCalls(), [.index([id]), .remove([removed])])
+
+        await relaunched.publish(nil, revision: 2)
+        _ = copies.takeCalls()
+        await fulfillment(of: [try copies.requestReindex([id])], timeout: 5)
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"])])
+        XCTAssertEqual(copies.indexedTitles, [])
+    }
+
+    func testWithdrawalWithAReadOnlyDirectoryCannotLeaveATrustedRecord() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let copies = try SystemCopies(fixture)
+        defer { copies.fail(nil) }
+        let page = Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)
+        let library = SystemLibrary.Library(bookmarks: [page])
+        let system = copies.library()
+        await system.publish(library, revision: 1)
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"])
+        copies.fail(.marker)
+        let locked = await system.publish(nil, revision: 2)
+        XCTAssertEqual(locked, .withdrawing)
+        XCTAssertEqual(copies.indexedTitles, [])
+        let unlocked = await system.publish(library, revision: 3)
+        XCTAssertEqual(unlocked, .exporting)
+        copies.fail(nil)
+        await copies.library().publish(library, revision: 1)
+        XCTAssertEqual(copies.indexedTitles, ["Clinic"], "An unlock must not trust fingerprints left by a failed withdrawal")
+    }
+
     func testALatePublishCannotRestoreWithdrawnCopies() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -377,9 +522,13 @@ final class SessionSystemCopiesTests: BrowserSessionTestCase {
         let library = SystemLibrary.Library(bookmarks: [Bookmark(title: "Clinic", url: URL(string: "https://clinic.example/")!)])
         await system.publish(library, revision: 1)
         XCTAssertEqual(copies.widgetTitles, ["Clinic"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copies.record.path))
+        _ = copies.takeCalls()
         await system.publish(nil, revision: 3)
         let late = await system.publish(library, revision: 2)
         XCTAssertEqual(late, .withdrawn)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copies.record.path))
+        XCTAssertEqual(copies.takeCalls(), [.clear(["SavedPages"])])
         XCTAssertEqual(copies.widgetTitles, [])
         XCTAssertEqual(copies.indexedTitles, [])
     }
@@ -460,14 +609,28 @@ private final class ShareAction: ActionController {
 /// The original profile's widget file, Spotlight domain and withdrawal marker, any one of which can be made to fail.
 private final class SystemCopies: Sendable {
     enum Adapter: CaseIterable, Sendable { case widget, spotlight, marker }
+    enum Call: Equatable { case clear([String]), remove([String]), index([String]) }
 
     private struct Index: SavedPagesIndex {
         let copies: SystemCopies
 
+        func observeRecovery(_ delegate: any CSSearchableIndexDelegate & Sendable) {
+            copies.recovery.withLock { $0 = delegate }
+        }
+
         func deleteSearchableItems(withDomainIdentifiers domainIdentifiers: [String]) async throws {
             try copies.state.withLock {
+                $0.calls.append(.clear(domainIdentifiers))
                 if $0.failing == .spotlight { throw CocoaError(.fileWriteUnknown) }
                 $0.indexed.removeAll()
+            }
+        }
+
+        func deleteSearchableItems(withIdentifiers identifiers: [String]) async throws {
+            try copies.state.withLock { state in
+                state.calls.append(.remove(identifiers.sorted()))
+                if state.failing == .spotlight { throw CocoaError(.fileWriteUnknown) }
+                for id in identifiers { state.indexed[id] = nil }
             }
         }
 
@@ -475,6 +638,7 @@ private final class SystemCopies: Sendable {
             let titles = Dictionary(items.map { ($0.uniqueIdentifier, $0.attributeSet.title ?? "") },
                                     uniquingKeysWith: { $1 })
             try copies.state.withLock {
+                $0.calls.append(.index(titles.keys.sorted()))
                 if $0.failing == .spotlight { throw CocoaError(.fileWriteUnknown) }
                 $0.indexed.merge(titles) { $1 }
             }
@@ -483,7 +647,30 @@ private final class SystemCopies: Sendable {
 
     let incoming: URL
     private let markers: URL
-    private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String](), reloads: 0))
+    var record: URL { markers.appending(path: "SavedPages.json") }
+    let recovery = OSAllocatedUnfairLock(initialState: (any CSSearchableIndexDelegate & Sendable)?.none)
+    private let state = OSAllocatedUnfairLock(initialState: (failing: Adapter?.none, indexed: [String: String](),
+                                                           reloads: 0, calls: [Call]()))
+
+    func requestReindex(_ identifiers: [String]? = nil) throws -> XCTestExpectation {
+        let delegate = try XCTUnwrap(recovery.withLock { $0 })
+        let source = CSSearchableIndex(name: UUID().uuidString)
+        let done = XCTestExpectation(description: "Spotlight reindex acknowledged")
+        let acknowledge: @Sendable () -> Void = { done.fulfill() }
+        if let identifiers {
+            delegate.searchableIndex(source, reindexSearchableItemsWithIdentifiers: identifiers, acknowledgementHandler: acknowledge)
+        } else {
+            delegate.searchableIndex(source, reindexAllSearchableItemsWithAcknowledgementHandler: acknowledge)
+        }
+        return done
+    }
+
+    func takeCalls() -> [Call] {
+        state.withLock { state in
+            defer { state.calls.removeAll() }
+            return state.calls
+        }
+    }
 
     init(_ fixture: BrowserFixture) throws {
         incoming = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
