@@ -5,6 +5,28 @@ import XCTest
 import XenonCore
 
 final class EdgeToolbarHostedTests: HostedView {
+    func testHandleUsesContactDurationWhenDeliveryIsLate() async throws {
+        let host = try await toolbarBrowser()
+        let window = try host.mount(.browser, variant: portrait)
+        let handle = "Toolbar handle"
+        let editor = "toolbar.slot.handle"
+        let hidden = "Show toolbars"
+        func pressHandle(for duration: Int, liftDelay: Int, expecting result: String) async throws {
+            let point = try await settledElement(handle, in: window).accessibilityActivationPoint
+            try await gesture(in: window, from: point, queuedContact: (duration, liftDelay))
+            var outcome: String?
+            try await awaitCondition("Handle opens the editor or hides the toolbars") {
+                outcome = [editor, hidden].first { self.accessible($0, in: window) != nil }
+                return outcome != nil
+            }
+            XCTAssertEqual(outcome, result, "Contact lasted \(duration) ms")
+        }
+
+        try await pressHandle(for: 100, liftDelay: 550, expecting: hidden)
+        try await restore(in: window)
+        try await pressHandle(for: 650, liftDelay: 0, expecting: editor)
+    }
+
     func testEditorSeparatesThePickerFromTheActionsWhenSpaceIsTight() async throws {
         for variant in [HostedVariant(size: CGSize(width: 320, height: 720)),
                         HostedVariant(size: HostedSize.padPortrait, style: .dark, textSize: .accessibilityLarge)] {

@@ -445,14 +445,100 @@ private struct TilePickup: UIGestureRecognizerRepresentable {
     }
 }
 
-/// A press starts on touch-down. Crossing the pill's drag threshold disarms it
-/// until lift-off, even if the finger returns to the starting point.
+/// A single discrete gesture owns both actions. A queued lift gets the last word
+/// before the display update can recognize a finger that's still down.
+private struct HandlePress: UIGestureRecognizerRepresentable {
+    let open: () -> Void
+    let tap: (() -> Void)?
+    let prepare: (Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> Recognizer {
+        Recognizer(target: nil, action: nil)
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: Recognizer, context: Context) {
+        recognizer.prepare = prepare
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: Recognizer, context: Context) {
+        if recognizer.held { open() } else { tap?() }
+    }
+
+    final class Recognizer: UIGestureRecognizer {
+        var prepare: ((Bool) -> Void)?
+        private(set) var held = false
+        private var origin = CGPoint.zero
+        private var touchDown: TimeInterval = 0
+        private var deadline: TimeInterval { touchDown + 0.5 }
+        private var updates: UIUpdateLink?
+        private var preparing = false
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            guard updates == nil, touches.count == 1, let touch = touches.first, let view else {
+                state = .failed
+                return
+            }
+            origin = touch.location(in: nil)
+            touchDown = touch.timestamp
+            let link = UIUpdateLink(view: view)
+            link.addAction(to: .afterEventDispatch) { [weak self] link, info in
+                guard let self, updates === link, state == .possible else { return }
+                if info.modelTime >= deadline {
+                    finish(at: info.modelTime)
+                } else if !preparing, info.modelTime >= touchDown + 0.28 {
+                    preparing = true
+                    prepare?(true)
+                }
+            }
+            updates = link
+            link.requiresContinuousUpdates = true
+            link.isEnabled = true
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesMoved(touches, with: event)
+            guard let touch = touches.first, withinHandle(touch) else { state = .failed; return }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesEnded(touches, with: event)
+            guard let touch = touches.first, withinHandle(touch) else { state = .failed; return }
+            finish(at: touch.timestamp)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesCancelled(touches, with: event)
+            state = .failed
+        }
+
+        private func withinHandle(_ touch: UITouch) -> Bool {
+            let point = touch.location(in: nil)
+            return hypot(point.x - origin.x, point.y - origin.y) <= 10
+        }
+
+        private func finish(at time: TimeInterval) {
+            held = time >= deadline
+            state = .recognized
+        }
+
+        override func reset() {
+            updates?.isEnabled = false
+            updates = nil
+            if preparing { prepare?(false) }
+            preparing = false
+            held = false
+            super.reset()
+        }
+    }
+}
+
 private struct ToolbarHold: ViewModifier {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
-    @GestureState private var pressing = false
     @State private var preparing = false
     let open: () -> Void
+    let tap: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
@@ -466,18 +552,10 @@ private struct ToolbarHold: ViewModifier {
                     .animation(motion?.speed(2), value: preparing)
                     .allowsHitTesting(false)
             }
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 10)
-                .updating($pressing) { value, state, _ in state = value }
-                .onEnded { _ in open() })
-            .task(id: pressing) {
-                preparing = false
-                guard pressing else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(280))
-                    preparing = true
-                    browser.haptics.play(.pull(.first))
-                } catch { return }
-            }
+            .gesture(HandlePress(open: open, tap: tap) { active in
+                preparing = active
+                if active { browser.haptics.play(.pull(.first)) }
+            })
             .accessibilityAction(named: "Customize Toolbar", open)
     }
 }
@@ -505,7 +583,7 @@ struct ToolbarHandleAccessibility: ViewModifier {
 }
 
 extension View {
-    func toolbarHold(_ open: @escaping () -> Void) -> some View {
-        modifier(ToolbarHold(open: open))
+    func toolbarHold(_ open: @escaping () -> Void, tap: (() -> Void)? = nil) -> some View {
+        modifier(ToolbarHold(open: open, tap: tap))
     }
 }

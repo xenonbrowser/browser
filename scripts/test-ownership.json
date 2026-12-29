@@ -109,6 +109,7 @@
       "XenonTests/EdgeToolbarHostedTests/testKeepAnExtraButtonInMoreFromTheHandle",
       "XenonUITests/EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt"
     ],
+    "handlePress": "XenonTests/EdgeToolbarHostedTests/testHandleUsesContactDurationWhenDeliveryIsLate",
     "toolbarAdd": "XenonTests/EdgeToolbarHostedTests/testTapToAddAndRemoveToolbarButton",
     "shortRail": "XenonTests/EdgeToolbarHostedTests/testShortEditingRailScrollsToTheLastButton",
     "webFields": [
@@ -920,6 +921,7 @@
       "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
     ],
     "UI/BrowserChrome": [
+      "@handlePress",
       "@lockedCommands",
       "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
@@ -1097,6 +1099,7 @@
       "@previewDownload"
     ],
     "UI/ToolbarEditor": [
+      "@handlePress",
       "@lockedFeedback",
       "@quickProfiles",
       "@rail",

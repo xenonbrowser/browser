@@ -616,7 +616,8 @@ extension HostedView {
     /// Returns once UIKit has delivered the release. On a busy Mac the queue still holds the last touches
     /// after they are sent, and a swipe action chosen before they arrive makes UIKit raise an exception.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
-                 holdingUntil name: String? = nil, whilePressed: (() async throws -> Void)? = nil) async throws {
+                 holdingUntil name: String? = nil, queuedContact: (duration: Int, liftDelay: Int)? = nil,
+                 whilePressed: (() async throws -> Void)? = nil) async throws {
         let application = UIApplication.shared
         let contextSelector = NSSelectorFromString("_contextId")
         let enqueueSelector = NSSelectorFromString("_enqueueHIDEvent:")
@@ -649,8 +650,7 @@ extension HostedView {
         let append = unsafeBitCast(try symbol("IOHIDEventAppendEvent"), to: Append.self)
         let set = unsafeBitCast(try symbol("IOHIDEventSetIntegerValue"), to: Field.self)
         let target = unsafeBitCast(try symbol("BKSHIDEventSetDigitizerInfo"), to: Target.self)
-        func send(_ phase: UITouch.Phase, at point: CGPoint) {
-            let time = mach_absolute_time()
+        func send(_ phase: UITouch.Phase, at point: CGPoint, time: UInt64 = mach_absolute_time()) {
             let down = phase != .ended
             let handType: UInt32 = 3, displayIntegrated: UInt32 = (11 << 16) + 25
             let rangeAndTouch: UInt32 = 3, position: UInt32 = 4
@@ -667,6 +667,20 @@ extension HostedView {
         let contact = ContactObserver()
         window.addGestureRecognizer(contact)
         defer { window.removeGestureRecognizer(contact) }
+        if let queuedContact {
+            // Both samples are already waiting for UIKit. Backdate them in milliseconds
+            // from one instant so host load can't stretch a tap into a hold.
+            var scale = mach_timebase_info_data_t()
+            mach_timebase_info(&scale)
+            let now = mach_absolute_time()
+            func ago(_ milliseconds: Int) -> UInt64 {
+                now - UInt64(milliseconds) * 1_000_000 * UInt64(scale.denom) / UInt64(scale.numer)
+            }
+            send(.began, at: start, time: ago(queuedContact.duration + queuedContact.liftDelay))
+            send(.ended, at: start, time: ago(queuedContact.liftDelay))
+            try await awaitCondition("Delivery of the queued contact") { contact.ended }
+            return
+        }
         var current = start
         var pressed = true
         func release() {

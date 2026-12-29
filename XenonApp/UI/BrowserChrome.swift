@@ -764,8 +764,7 @@ struct BrowserChrome: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             // A tap sends the toolbars away, for a page that does not scroll.
-            .onTapGesture { if !customizing { tab.controls = .away } }
-            .toolbarHold(customize)
+            .toolbarHold(customize) { if !customizing { tab.controls = .away } }
             .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
             .modifier(ToolbarHandleAccessibility(onRight: placement.controls.onRight, fraction: fraction,
