@@ -9,6 +9,7 @@ extension EnvironmentValues {
 struct StartPageMark: View {
     static let side: CGFloat = 80
     var size = StartPageMark.side
+    var hitSize: CGFloat { max(44, size) }
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(BrowserStore.self) private var browser
@@ -51,7 +52,7 @@ struct StartPageMark: View {
                         progress = min(1, progress + step / 0.9)
                     }
             }
-            .frame(width: size, height: size)
+            .frame(width: hitSize, height: hitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -115,7 +116,7 @@ struct NewTabView: View {
     private static let column: CGFloat = 700
     private static let margin: CGFloat = 20
     @AppStorage(StartSection.smallHeaderKey) private var smallHeader = false
-    private var headerHeight: CGFloat { smallHeader ? 80 : 132 }
+    private var headerHeight: CGFloat { smallHeader ? 48 : 132 }
     private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
@@ -188,27 +189,28 @@ struct NewTabView: View {
         }
         let sparse = visible.allSatisfy { $0 == .favorites } && browser.profile.shortcuts.count < 4
         let isPreview = previewInsets != nil
-        let markSize = smallHeader ? 48 : StartPageMark.side
-        // Scale the clearance above Gold's rings with the mark on short landscape insets.
-        let clearance = 34 * markSize / StartPageMark.side
-        let markTop = glow && backgroundTheme.collection == .gold ? max(14, clearance - contentTop) : 14
+        let mark = StartPageMark(size: smallHeader ? 32 : StartPageMark.side)
+        // Center the small hit area in its row. Leave room for Gold's rings on short insets.
+        let padding: CGFloat = smallHeader ? (headerHeight - mark.hitSize) / 2 : 14
+        let clearance: CGFloat = smallHeader ? 4 : 34
+        let markTop = glow && backgroundTheme.collection == .gold ? max(padding, clearance - contentTop) : padding
         // When the column starts below the fold, the sky extends above its scroll view.
         let fullSky = margins.top > 0
         let skyTop = contentTop + margins.top + (margins.top > 0 ? topInset : 0)
-        let sky = backgroundTheme.horizon(markSize: markSize, centerY: skyTop + markTop + markSize / 2)
-            .frame(height: headerHeight + 80 + skyTop)
+        let sky = backgroundTheme.horizon(markSize: mark.size, centerY: skyTop + markTop + mark.hitSize / 2)
+            .frame(height: headerHeight + (smallHeader ? 48 : 80) + skyTop)
         let headerTop = smallHeader && address.edge == .top ? address.height : 0
         let headerInset = (pillFrame?.minY ?? .infinity) < headerTop + 54 ? gutter.trailing : 0
         // Use the free edge when the rail would push Customize into the centered mark.
         let useLeading = smallHeader && headerInset > 0 &&
-            paneWidth / 2 < Self.margin + headerInset + 44 + markSize / 2
+            paneWidth / 2 < Self.margin + headerInset + 44 + mark.hitSize / 2
 
         // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
         let ready = browser.tabManager.startPageReady
         viewport {
             VStack(alignment: .leading, spacing: Self.spacing) {
                 ZStack(alignment: useLeading ? .topLeading : .topTrailing) {
-                    StartPageMark(size: markSize)
+                    mark
                         .frame(maxWidth: .infinity)
                         .padding(.top, markTop)
                     customize

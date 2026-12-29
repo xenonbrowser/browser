@@ -89,7 +89,9 @@ final class StartPageHostedTests: HostedView {
         let button = try await settledElement("Customize start page", in: window) { self.isHittable($0, in: window) }
         let mark = try await settledElement("Make Xenon sparkle", in: window).accessibilityFrame
         let frame = button.accessibilityFrame
-        XCTAssertLessThanOrEqual(first.minY, before.minY - 44)
+        // The short header leaves just one control row above Favorites.
+        XCTAssertLessThanOrEqual(first.minY, before.minY - 80)
+        XCTAssertGreaterThanOrEqual(min(mark.width, mark.height), 44)
         XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
         XCTAssertFalse(frame.intersects(mark))
         XCTAssertLessThanOrEqual(max(frame.maxY, mark.maxY), first.minY)
