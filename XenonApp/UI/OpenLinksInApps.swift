@@ -5,7 +5,6 @@ import XenonCore
 struct PagePromptLayout: Layout {
     let atBottom: Bool
     let toolbar: CGRect?
-    let bar: Bool
     var noticeCenter: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -21,16 +20,16 @@ struct PagePromptLayout: Layout {
             let radius = min(center - bounds.minX, bounds.maxX - center)
             area = CGRect(x: center - radius, y: bounds.minY, width: 2 * radius, height: bounds.height)
         }
+        // Notices size to their content. Questions can scroll within the available height.
+        let height = noticeCenter == nil ? bounds.height : nil
         if let toolbar {
             let obstacle = toolbar.offsetBy(dx: bounds.minX, dy: bounds.minY)
-            let size = card.sizeThatFits(ProposedViewSize(width: area.width, height: nil))
+            let size = card.sizeThatFits(ProposedViewSize(width: area.width, height: height))
             let frame = CGRect(x: area.midX - size.width / 2, y: atBottom ? area.maxY - size.height : area.minY,
                                width: size.width, height: size.height)
             if frame.intersects(obstacle) {
                 area = bounds
-                if bar {
-                    area.size.height = max(0, obstacle.minY - bounds.minY)
-                } else if obstacle.midX < bounds.midX {
+                if obstacle.midX < bounds.midX {
                     area.origin.x = obstacle.maxX
                     area.size.width = max(0, bounds.maxX - obstacle.maxX)
                 } else {
@@ -38,7 +37,7 @@ struct PagePromptLayout: Layout {
                 }
                 // A notice can be much smaller than its container. Offer it equal margins
                 // before giving it the wider, off-center space beside the rail.
-                if noticeCenter != nil, !bar {
+                if noticeCenter != nil {
                     let margin = bounds.width - area.width
                     let centered = bounds.insetBy(dx: margin, dy: 0)
                     let fit = card.sizeThatFits(ProposedViewSize(width: centered.width, height: nil))
@@ -49,7 +48,7 @@ struct PagePromptLayout: Layout {
             }
         }
         card.place(at: CGPoint(x: area.midX, y: atBottom ? area.maxY : area.minY),
-                   anchor: atBottom ? .bottom : .top, proposal: ProposedViewSize(width: area.width, height: nil))
+                   anchor: atBottom ? .bottom : .top, proposal: ProposedViewSize(width: area.width, height: height))
     }
 }
 
@@ -90,10 +89,10 @@ struct PagePromptCard: View {
         if let prompt = browser.profilePrompt, prompt.sourceID == tab.id {
             card(close: { browser.profilePrompt = nil }) {
                 ProfileIcon(item: prompt.target, size: 40).accessibilityHidden(true)
-            } message: {
+            } message: { scrolling in
                 Text("Switch Profile?").font(.headline)
                 Text(BrowserProfiles.host(prompt.url) ?? "New Tab")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(detailStyle(scrolling))
                     .fixedSize(horizontal: false, vertical: true)
             } answers: {
                 ProfilePromptActions(prompt: prompt)
@@ -102,7 +101,7 @@ struct PagePromptCard: View {
             let cancel = { tab.answerFormReload(id, send: false) }
             card(close: cancel) {
                 Image(systemName: "arrow.clockwise").font(.title2).accessibilityHidden(true)
-            } message: {
+            } message: { _ in
                 Text("Send this form again?").font(.headline).fixedSize(horizontal: false, vertical: true)
             } answers: {
                 Button("Cancel", role: .cancel, action: cancel)
@@ -113,12 +112,12 @@ struct PagePromptCard: View {
             let failed = prompt.failed, openOnce = "Open Once"
             card(close: { tab.linkPrompt = nil }) {
                 IconTile.app(app, isPrivate: tab.isPrivate, size: 48)
-            } message: {
+            } message: { scrolling in
                 question(prompt, app: app).fixedSize(horizontal: false, vertical: true)
                 if prompt.isScheme, !failed {
                     Text(verbatim: prompt.url.absoluteString)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(2).truncationMode(.middle).textSelection(.disabled)
+                        .font(.subheadline).foregroundStyle(detailStyle(scrolling))
+                        .lineLimit(scrolling ? nil : 2).truncationMode(.middle).textSelection(.disabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if prompt.apps.count > 1, !failed {
@@ -151,10 +150,10 @@ struct PagePromptCard: View {
         } else if let theme = tab.offeredTheme {
             card(close: { tab.offeredTheme = nil }) {
                 Image("XeIconPreview").resizable().frame(width: 48, height: 48).accessibilityHidden(true)
-            } message: {
+            } message: { scrolling in
                 Text("\(theme.rawValue) unlocked").font(.headline)
                 Text("Switch themes now? The Xe icon is available in Settings under App Icon.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline).foregroundStyle(detailStyle(scrolling)).fixedSize(horizontal: false, vertical: true)
             } answers: {
                 Button("Use Theme", action: tab.acceptThemeOffer).buttonStyle(.borderedProminent)
                 Button("Not Now") { tab.offeredTheme = nil }
@@ -162,31 +161,62 @@ struct PagePromptCard: View {
         }
     }
 
+    // Material vibrancy does not carry into the scrolling layer.
+    private func detailStyle(_ scrolling: Bool) -> AnyShapeStyle {
+        scrolling ? AnyShapeStyle(Color(uiColor: .secondaryLabel)) : AnyShapeStyle(.secondary)
+    }
+
     private func card(close: @escaping () -> Void, @ViewBuilder icon: () -> some View,
-                      @ViewBuilder message: () -> some View, @ViewBuilder answers: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                icon()
-                VStack(alignment: .leading, spacing: 2, content: message)
-                Spacer(minLength: 0)
-                BrowserControl(dismissing: "Close", action: close)
-                    .padding(-10)
+                      @ViewBuilder message: (Bool) -> some View, @ViewBuilder answers: () -> some View) -> some View {
+        let choices = answers()
+        let profile = browser.profilePrompt?.sourceID == tab.id
+        let showAnswers = profile || tab.formReload != nil || tab.linkPrompt?.failed != true
+
+        func panel(scrolling: Bool, column: Bool, answerSize: DynamicTypeSize = .accessibility5) -> some View {
+            let question = VStack(alignment: .leading, spacing: 2) { message(scrolling) }
+            return VStack(alignment: .leading, spacing: scrolling ? 8 : 14) {
+                HStack(alignment: .top, spacing: 12) {
+                    icon()
+                    if scrolling {
+                        ScrollView {
+                            question
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(idealHeight: 120)
+                    } else {
+                        question
+                        Spacer(minLength: 0)
+                    }
+                    BrowserControl(dismissing: "Close", action: close)
+                        .padding(-10)
+                }
+                if showAnswers {
+                    let layout = column ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                    layout { choices }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .lineLimit(column ? nil : 1)
+                        .dynamicTypeSize(...answerSize)
+                        .minimumScaleFactor(scrolling && !column ? 0.5 : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if browser.profilePrompt?.sourceID == tab.id || tab.formReload != nil || tab.linkPrompt?.failed != true {
-                // Keep the answers legible at accessibility sizes.
-                let large = typeSize.isAccessibilitySize || browser.profilePrompt?.sourceID == tab.id
-                let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                layout { answers() }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .lineLimit(large ? nil : 1)
-            }
+            .padding(scrolling ? 12 : 16)
+            .frame(maxWidth: scrolling ? 640 : 420)
+            .xenonPanel(material: .regularMaterial)
+            .shadow(color: .black.opacity(0.13), radius: 8, y: 2)
+            .padding(scrolling ? 8 : 12)
         }
-        .padding(16)
-        .frame(maxWidth: 420)
-        .xenonPanel(material: .regularMaterial)
-        .shadow(color: .black.opacity(0.13), radius: 8, y: 2)
-        .padding(12)
+
+        return ViewThatFits(in: .vertical) {
+            panel(scrolling: false, column: typeSize.isAccessibilitySize || profile)
+            // Leave room for two lines of the question. Above a keyboard the pane
+            // can still fit a smaller column, even when a row would truncate labels.
+            panel(scrolling: true, column: true)
+            panel(scrolling: true, column: true, answerSize: .accessibility1)
+            panel(scrolling: true, column: false, answerSize: .accessibility1)
+        }
     }
 
     private func question(_ prompt: LinkPrompt, app: LinkApp?) -> Text {

@@ -7,15 +7,34 @@ import XCTest
 
 final class BrowserFlowHostedTests: HostedView {
     func testSchemePromptExposesTheFullDestination() async throws {
-        let host = try await HostedBrowser(in: self)
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set("Bottom", forKey: AddressPosition.foldedKey)
+            fixture.defaults.set("Bottom", forKey: AddressPosition.openKey)
+        }
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
         let address = "maps://directions/central-station/to/museum-of-natural-history?entrance=west"
         let url = try XCTUnwrap(URL(string: address))
         tab.linkPrompt = LinkPrompt(url: url, key: "maps", isScheme: true, apps: [LinkApp(name: "Maps")])
-        let window = try hostWindow(PagePromptCard(tab: tab).environment(host.browser))
-        try await awaitElement("Open Once", in: window)
+        let window = try host.mount(.browser, variant: .init(size: CGSize(width: 667, height: 375),
+                                                            textSize: .accessibilityExtraExtraExtraLarge))
+        let bar = try await settledElement("Address", in: window) { $0 is UITextView }
+        var available = window.convert(window.bounds, to: window.screen.coordinateSpace)
+        available.size.height = bar.accessibilityFrame.minY - available.minY
+        for title in ["Open Once", "Always Open", "Never", "Close"] {
+            let button = try await settledElement(title, in: window)
+            XCTAssertTrue(available.contains(button.accessibilityFrame), "\(title) \(button.accessibilityFrame) outside \(available)")
+            XCTAssertTrue(isHittable(button, in: window), title)
+        }
+        let question = try await awaitElement("Open maps:// links in Maps?", in: window)
+        let scroll = try reader(for: question, in: window)
+        XCTAssertTrue(scroll.isScrollEnabled)
+        XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height)
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
         try await commitDisplay(of: window)
-        XCTAssertNotNil(accessible(address, in: window), "VoiceOver needs the full address before Open Once")
+        let destination = try await awaitElement(address, in: window)
+        XCTAssertTrue(scroll.bounds.intersects(scroll.convert(destination.accessibilityFrame, from: window.screen.coordinateSpace)))
+        try await press("Close", in: window)
+        try await awaitNoElement("Open Once", in: window)
     }
 
     func testOnlyRegularAppPromptsRequestAnIcon() async throws {

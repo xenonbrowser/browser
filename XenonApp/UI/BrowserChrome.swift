@@ -476,9 +476,12 @@ struct BrowserChrome: View {
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)
         .overlay {
-            // Classic Browser's row shares the address's edge, across the pane from a prompt.
-            let obstacle = hidden || buttonSlots == 0 || controls.trailing != nil ? nil : pill.offsetBy(dx: 0, dy: band)
-            PagePromptLayout(atBottom: atTop, toolbar: obstacle, bar: controls.bar) {
+            // The pane already ends at the keyboard. Reserve the visible address and
+            // horizontal toolbar before testing the card against the side rail.
+            let topInset = band + (hidden ? 0 : pageControls.insets.top)
+            let bottomInset = hidden ? max(0, bottom.obscured - safeBottom) : pageControls.insets.bottom
+            let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - topInset)
+            PagePromptLayout(atBottom: atTop, toolbar: rail) {
                 if !isEditing && hasPrompt {
                     PagePromptCard(tab: tab)
                         .id(tab.linkPrompt?.id)
@@ -488,6 +491,8 @@ struct BrowserChrome: View {
                         .transition(.move(edge: atTop ? .bottom : .top).combined(with: .opacity))
                 }
             }
+            .padding(.top, topInset)
+            .padding(.bottom, bottomInset)
             .animation(motion, value: profileQuestion)
             .animation(motion, value: tab.linkPrompt)
             .animation(motion, value: tab.offeredTheme)
@@ -502,7 +507,7 @@ struct BrowserChrome: View {
                 let topInset = above ? address.maxY + band : 0
                 let bottomInset = hidden ? max(0, bottom.obscured - safeBottom) : atTop ? 0 : size.height - address.minY
                 let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - topInset)
-                PagePromptLayout(atBottom: !above, toolbar: rail, bar: false,
+                PagePromptLayout(atBottom: !above, toolbar: rail,
                                  noticeCenter: hidden ? size.width / 2 : address.midX) {
                     if let downloads = tab.downloads {
                         BrowserNotices(tab: tab, downloads: downloads, openSettings: openSettings)
