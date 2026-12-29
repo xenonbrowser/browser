@@ -2,6 +2,7 @@ import SwiftUI
 import XenonCore
 
 struct ThemeSettings: View {
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
     @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
@@ -115,7 +116,7 @@ struct ThemeSettings: View {
                 }
                 if let matching {
                     Button {
-                        selection = nil
+                        choose(nil)
                     } label: {
                         HStack {
                             matching.swatch
@@ -141,6 +142,12 @@ struct ThemeSettings: View {
         .task { await store.loadTipIcons() }
     }
 
+    private func choose(_ item: XenonTheme.Collection?) {
+        let previous = selection
+        selection = item
+        if previous != item || showsBrowserOptions { browser.haptics.play(.tap) }
+    }
+
     private func choices(tips: Bool) -> some View {
         let available = store.availableThemes
         let items = XenonTheme.Collection.permanent.filter {
@@ -154,7 +161,7 @@ struct ThemeSettings: View {
                 AppearanceChoice(title: item.rawValue, selected: selected == item,
                                  locked: locked, tipTier: tier, choose: {
                     guard store.offers(item), !privateBrowsing || store.active else { return }
-                    selection = item
+                    choose(item)
                 }) {
                     (privateBrowsing ? item.privateVariant : item.palette).preview(markSize: 48).frame(height: 91)
                 }

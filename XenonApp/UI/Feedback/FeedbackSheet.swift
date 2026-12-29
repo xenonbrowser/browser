@@ -85,11 +85,11 @@ struct FeedbackModalView: View {
                 if let tab {
                     let symbol = tab.url == nil ? XenonFeedbackArea.startPageAndLibrary.symbol : ToolbarButton.siteSettings.symbol
                     let description = tab.url == nil ? "Start Page" : tab.isPrivate ? "Private Tab" : tab.displayHost
-                    theme.feedbackOption("This Page", symbol: symbol, detail: description ?? "Report a page problem") {
+                    theme.feedbackOption("This Page", haptics: browser.haptics, symbol: symbol, detail: description ?? "Report a page problem") {
                         open(.pageProblem)
                     }
                 }
-                theme.feedbackOption("Xenon in General", symbol: ToolbarButton.feedback.symbol, detail: "Share an idea or report a bug") {
+                theme.feedbackOption("Xenon in General", haptics: browser.haptics, symbol: ToolbarButton.feedback.symbol, detail: "Share an idea or report a bug") {
                     open(.general)
                 }
             }
@@ -98,17 +98,18 @@ struct FeedbackModalView: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
-    private func open(_ choice: XenonFeedbackMode) {
+    @discardableResult
+    private func open(_ choice: XenonFeedbackMode) -> Bool {
         if let stillHappening {
             store.open(stillHappening: stillHappening)
             // An earlier report may have to be finished first.
             mode = store.draft.mode
-            return
+            return true
         }
         let page = choice == .pageProblem ? tab : nil
         if let page, browser.privacy.isLocked(page) || !browser.tabManager.tabs.contains(where: { $0 === page }) {
             dismiss()
-            return
+            return false
         }
         // Choosing a topic is the first point at which the saved draft may change.
         if crashReport {
@@ -123,7 +124,7 @@ struct FeedbackModalView: View {
         }
         guard initialMode == nil, let motion else {
             mode = choice
-            return
+            return true
         }
         withAnimation(motion, completionCriteria: .removed) {
             expanding = true
@@ -131,6 +132,7 @@ struct FeedbackModalView: View {
         } completion: {
             expanding = false
         }
+        return true
     }
 }
 
@@ -270,8 +272,9 @@ struct FeedbackComposerView: View {
     private func send() {
         let snapshot = reviewedSnapshot
         Task {
+            guard store.confirmation == nil, store.canSend else { return }
             await store.send(snapshot: snapshot)
-            if store.followingConfirmation { browser.haptics.play(.tap) }
+            if store.confirmation != nil { browser.haptics.play(.tap) }
         }
     }
 
@@ -342,9 +345,11 @@ struct FeedbackComposerView: View {
             }
             if store.canResumePrivateReport {
                 Section {
-                    theme.feedbackOption("Resume Saved Private Report", symbol: "clock.arrow.circlepath",
+                    theme.feedbackOption("Resume Saved Private Report", haptics: browser.haptics, symbol: "clock.arrow.circlepath",
                                          detail: "This page’s address won’t be added.") {
+                        guard store.canResumePrivateReport else { return false }
                         store.resumePrivateReport()
+                        return store.error == nil
                     }
                 }
             }
@@ -660,7 +665,7 @@ struct FeedbackComposerView: View {
                         Task {
                             email = await store.supportEmail(snapshot: reviewedSnapshot)
                             preparingEmail = false
-                            browser.haptics.play(.tap)
+                            if email != nil { browser.haptics.play(.tap) }
                         }
                     }
                     .disabled(preparingEmail || (draft.includeDiagnostics && reviewedSnapshot == nil))
@@ -758,13 +763,13 @@ struct FeedbackComposerView: View {
         Form {
             if isPageMode {
                 ForEach(XenonPageProblem.allCases) { problem in
-                    theme.feedbackOption(problem.label, symbol: problem.symbol, selected: draft.picks(problem), motion: motion) {
+                    theme.feedbackOption(problem.label, haptics: browser.haptics, symbol: problem.symbol, selected: draft.picks(problem), motion: motion) {
                         store.edit { $0.toggle(problem) }
                     }
                 }
             } else {
                 ForEach(XenonFeedbackArea.allCases) { area in
-                    theme.feedbackOption(area.label, symbol: area.symbol, selected: draft.picks(area), motion: motion) {
+                    theme.feedbackOption(area.label, haptics: browser.haptics, symbol: area.symbol, selected: draft.picks(area), motion: motion) {
                         store.edit { $0.toggle(area) }
                     }
                 }
@@ -775,9 +780,11 @@ struct FeedbackComposerView: View {
 }
 
 private extension XenonTheme {
-    @MainActor func feedbackOption(_ title: String, symbol: String, detail: String? = nil, selected: Bool? = nil,
-                                   motion: Animation? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    @MainActor func feedbackOption(_ title: String, haptics: BrowserHaptics, symbol: String, detail: String? = nil,
+                                   selected: Bool? = nil, motion: Animation? = nil, action: @escaping () -> Bool) -> some View {
+        Button {
+            if action() { haptics.play(.tap) }
+        } label: {
             HStack {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {

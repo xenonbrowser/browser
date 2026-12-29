@@ -149,6 +149,7 @@ struct TabOptions: View {
             // shortcuts and rows in one presentation until it has finished closing.
             Button("Tab options", systemImage: page.isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol) {
                 presented = true
+                browser.haptics.play(.tap)
             }
             .foregroundStyle(.tint)
             .help("Tab options")
@@ -281,7 +282,11 @@ struct TabOptions: View {
                         let selected = layout.wrappedValue == style
                         let symbol = style == ToolbarOptions.tabLayouts[0] ? "rectangle.stack" : "square.grid.2x2"
                         Button(style, systemImage: selected ? symbol + ".fill" : symbol) {
-                            choose { layout.wrappedValue = style }
+                            choose {
+                                guard layout.wrappedValue != style else { return }
+                                layout.wrappedValue = style
+                                browser.haptics.play(.tap)
+                            }
                         }
                         .foregroundStyle(selected ? theme.tint : theme.ink)
                         .accessibilityAddTraits(selected ? .isSelected : [])

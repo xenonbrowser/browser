@@ -537,8 +537,11 @@ final class SettingsHostedTests: HostedView {
         let initial = try await awaitElement(reset, in: window)
         XCTAssertTrue(initial.accessibilityTraits.contains(.notEnabled))
         try await flip("Content Blockers", from: true, in: window)
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
         try await press(reset, in: window)
         try await control(reset, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        XCTAssertEqual(taps, 1, "Reset confirms once after removing the exception")
         try await toggle("Content Blockers", isOn: true, in: window)
         try await control("Protection details apply to all websites", in: window, prefix: true)
     }
