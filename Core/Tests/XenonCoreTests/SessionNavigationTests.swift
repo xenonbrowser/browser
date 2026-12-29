@@ -1195,29 +1195,22 @@ extension BrowserSessionTests {
         fixture.defaults.set(BrowserStore.version, forKey: "xenon.version")
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
-        let stop = try publishAccessibility()
-        defer { stop() }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
-        let view = tab.displayWebView()
-        // Drive the real navigation failure callback without a network or a competing load completion.
-        view.navigationDelegate = nil
-        let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
+        // Report the offline failure before any load starts. A blank page would race the next test.
         let page = try XCTUnwrap(URL(string: "https://offline.example/"))
-        tab.webView(view, didStartProvisionalNavigation: attempt)
-        tab.webView(view, didFailProvisionalNavigation: attempt,
+        tab.webView(tab.displayWebView(), didFailProvisionalNavigation: nil,
                     withError: URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: page]))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene), settings = SettingsView.Presentation()
-        window.rootViewController = UIHostingController(rootView:
-            BrowserRootView(windowScene: scene, settings: settings).environment(browser)
-                .environment(\.scenePhase, .active).defaultAppStorage(fixture.defaults))
-        window.isHidden = false
-        defer { window.isHidden = true; window.rootViewController = nil }
-        try await activate("IonDriftCue", in: window)
-        try await control("IonDriftScore", in: window)
-        settings.isPresented = true
-        try await rendered("Settings returned the running game to idle") {
-            self.accessible("IonDriftCue", in: window) != nil && self.accessible("IonDriftScore", in: window) == nil
+        let settings = SettingsView.Presentation()
+        let root = BrowserRootView(windowScene: scene, settings: settings)
+        try await withPublishedView(root, of: browser, fixture) { window in
+            try await activate("PageErrorStage", in: window)
+            try await control("IonDriftScore", in: window)
+            settings.isPresented = true
+            try await rendered("Settings returned the running game to idle") {
+                self.accessible("PageErrorStage", in: window)?.accessibilityLabel == "Ion Drift mini-game"
+                    && self.accessible("IonDriftScore", in: window) == nil
+            }
         }
     }
 

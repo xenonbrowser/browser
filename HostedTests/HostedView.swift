@@ -255,6 +255,11 @@ struct Stillness<Value: Equatable> {
 }
 
 extension BrowserSessionTestCase {
+    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
+        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
+        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
+    }
+
     /// Self-sizing rows and sliding controls can move after their first layout.
     @discardableResult
     func settledElement(_ name: String, in view: NSObject, matching matches: @escaping (NSObject) -> Bool = { _ in true },

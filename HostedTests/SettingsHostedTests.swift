@@ -16,11 +16,6 @@ extension HostedView {
         return try XCTUnwrap(body)
     }
 
-    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
-        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
-        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
-    }
-
     @discardableResult
     func navigationBar(_ title: String, in window: UIWindow) async throws -> UINavigationBar {
         var bar: UINavigationBar?
