@@ -17,7 +17,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onEvictionEligibilityChange: (() -> Void)?
     private var activeFrames = Set<String>()
     private var restoringInteraction = false
-    private lazy var websiteDataStore = isPrivate ? WKWebsiteDataStore.nonPersistent() : regularWebsiteDataStore
+    private var websiteDataStore: WKWebsiteDataStore?
 
     var canEvictPage: Bool {
         activeFrames.isEmpty && !submittingForm && !loadedFromForm && !holdsCallback &&
@@ -341,7 +341,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return loadedWebView
         }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = websiteDataStore
+        configuration.websiteDataStore = websiteDataStore ?? (isPrivate ? .nonPersistent() : regularWebsiteDataStore)
         configuration.preferences.isElementFullscreenEnabled = true
         // Off on iPhone unless asked for, and a video that may only play full screen never starts by itself.
         configuration.allowsInlineMediaPlayback = true
@@ -408,6 +408,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
+        // A private popup inherits its opener's ephemeral store from WebKit.
+        websiteDataStore = configuration.websiteDataStore
         // WebKit checks the actual user gesture before either policy or UI delegate callbacks.
         // This also covers script opens from frames and leaves tapped POST windows intact.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false

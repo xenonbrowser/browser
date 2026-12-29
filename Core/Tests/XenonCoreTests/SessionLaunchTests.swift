@@ -1195,6 +1195,9 @@ extension BrowserSessionTests {
         }
         XCTAssertNotNil(oldest.loadedWebView)
         tabs.newTab()
+        try await rendered("background eviction after playback checks") {
+            oldest.loadedWebView == nil || recent.loadedWebView == nil
+        }
         XCTAssertNotNil(recent.loadedWebView)
         XCTAssertNil(oldest.loadedWebView, "The ninth background page should give up its web view")
         guard oldest.loadedWebView == nil else { return }
@@ -1209,6 +1212,49 @@ extension BrowserSessionTests {
         await completedNavigation(of: oldest) { oldest.goBack() }
         XCTAssertEqual(restored.url, previous)
         XCTAssertEqual(restored.backForwardList.forwardItem?.url, current)
+    }
+
+    func testBackgroundLimitKeepsDetachedAudioAndAnEditedForm() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let tabs = browser.tabManager
+        // One second of unsigned 8-bit silence with a mono PCM header.
+        let header = try XCTUnwrap(Data(base64Encoded: "UklGRmQfAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAfAAA="))
+        let silence = (header + Data(repeating: 128, count: 8000)).base64EncodedString()
+        let site = try LocalPageFixture { _ in ("text/html", Data("<input>".utf8)) }
+        let player = tabs.newTab(url: try site.url("/audio"))
+        let view = player.displayWebView()
+        let window = try showing(view)
+        defer { view.pauseAllMediaPlayback(completionHandler: nil); window.isHidden = true }
+        try await rendered("audio document") { player.finished }
+        let detached = try await underHostCeiling("detached audio never started") {
+            try await view.callAsyncJavaScript("""
+                window.audio = new Audio('data:audio/wav;base64,' + silence);
+                audio.loop = true;
+                await audio.play();
+                return !audio.isConnected && !audio.paused;
+                """, arguments: ["silence": silence], contentWorld: .page) as? Bool == true
+        }
+        XCTAssertEqual(detached, true)
+        let draft = tabs.newTab(url: try site.url("/draft"))
+        await completedNavigation(of: draft) { _ = draft.displayWebView() }
+        let editor = try XCTUnwrap(draft.loadedWebView)
+        _ = try await editor.evaluateJavaScript("""
+            const field = document.querySelector('input');
+            field.value = 'draft';
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            """)
+        // Nine newer, idle views. Only the oldest of these should be reclaimed.
+        let idle = (0..<9).map { _ in tabs.newTab(select: false) }
+        for tab in idle { _ = tab.displayWebView() }
+        tabs.newTab()
+        let first = idle[0]
+        try await rendered("eviction of the oldest idle page") { first.loadedWebView == nil }
+        XCTAssertTrue(player.loadedWebView === view, "Detached audio must survive a tab switch")
+        XCTAssertTrue(draft.loadedWebView === editor)
+        XCTAssertEqual(idle.compactMap { $0.loadedWebView }.count, 8)
     }
 
     func testMemoryWarningReclaimsHiddenWindowsAndPreviewsButKeepsBothPanes() async throws {

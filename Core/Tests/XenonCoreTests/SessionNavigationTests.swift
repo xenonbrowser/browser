@@ -2228,7 +2228,16 @@ extension BrowserSessionTests {
         XCTAssertTrue(child.configuration.websiteDataStore === configuration.websiteDataStore)
         XCTAssertFalse(child.configuration.userContentController === source.loadedWebView?.configuration.userContentController)
         XCTAssertTrue(browser.tabManager.selectedTab === primary)
-        child.uiDelegate?.webViewDidClose?(child)
+        await completedNavigation(of: window) { window.load(page) }
+        browser.tabManager.openInSplitView(source)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        XCTAssertNil(window.loadedWebView)
+        browser.tabManager.openInSplitView(window)
+        await completedNavigation(of: window) { _ = window.displayWebView() }
+        let restored = try XCTUnwrap(window.loadedWebView)
+        XCTAssertTrue(restored.configuration.websiteDataStore === configuration.websiteDataStore,
+                      "Restoring a private popup must keep the opener's ephemeral store")
+        restored.uiDelegate?.webViewDidClose?(restored)
         XCTAssertTrue(browser.tabManager.splitTab === source)
         XCTAssertTrue(browser.tabManager.selectedTab === primary)
         let orphan = try XCTUnwrap(source.host?.openWindow(configuration, url: page, prompt: nil, from: source))

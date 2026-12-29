@@ -35,10 +35,12 @@ final class BrowserStore {
         }
 
         @ObservationIgnored private var memoryWarnings: AnyCancellable?
+        @ObservationIgnored private var trimGeneration = 0
 
         /// The profile owns every window, including workspaces parked by a profile switch
         /// and scenes retained for reconnection. Only a mounted pane needs its view.
         func trimBackgroundTabs(memoryWarning: Bool = false) {
+            trimGeneration += 1
             if memoryWarning { TabSnapshotController.removeAllPreviews() }
             var candidates: [BrowserTab] = []
             for window in windows.allObjects {
@@ -50,10 +52,32 @@ final class BrowserStore {
                     if memoryWarning || tab.canEvictPage { candidates.append(tab) }
                 }
             }
-            let limit = memoryWarning ? 0 : 8
+            if memoryWarning {
+                for tab in candidates { tab.evictPage() }
+                return
+            }
+            let limit = 8
             guard candidates.count > limit else { return }
-            candidates.sort { $0.lastSelectedAt < $1.lastSelectedAt }
-            for tab in candidates.dropLast(limit) { tab.evictPage() }
+
+            // Detached audio elements never send events through the document. Ask
+            // WebKit only on overflow. Each reply can free a view independently,
+            // so one stalled process neither blocks the controls nor pins the rest.
+            let idle = NSHashTable<BrowserTab>.weakObjects()
+            for tab in candidates {
+                guard let view = tab.loadedWebView else { continue }
+                view.requestMediaPlaybackState { [weak self, weak tab, weak view, trimGeneration] state in
+                    guard let self, self.trimGeneration == trimGeneration, state != .playing,
+                          let tab, let view, tab.loadedWebView === view, tab.canEvictPage else { return }
+                    idle.add(tab)
+                    let eligible = idle.allObjects.filter {
+                        $0.canEvictPage && (!$0.isDisplayedInWindow() || $0.isSceneBackgrounded())
+                    }
+                    guard eligible.count > limit, let oldest = eligible.min(by: { $0.lastSelectedAt < $1.lastSelectedAt })
+                    else { return }
+                    idle.remove(oldest)
+                    oldest.evictPage()
+                }
+            }
         }
 
         /// Parked windows still own their tabs. Discarded windows no longer count.
