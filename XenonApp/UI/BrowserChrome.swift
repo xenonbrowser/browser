@@ -303,25 +303,12 @@ struct BrowserChrome: View {
 
     /// The same, with the controls moved `aside` or resting in their own place.
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
-        let classic = style == .classic ? ToolbarButton.classic(addressAtTop: addressAtTop) : nil
-        // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
-        let order = toolbarButtons.order
         let actions = customizing ? [] : contextual.actions(reader: tab.reader.isReader, listening: speech.tabID == tab.id,
                                                             aside: aside, translated: tab.translator.isTranslated)
-        var layout = ToolbarButton.Layout.empty
-        // The layout asks last for the room of the place the buttons end up in.
-        let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
-                                              windowControls: windowControls, atBottom: atBottom, beside: beside,
-                                              onRight: onRight, fraction: fraction, handle: hasHandle, railTop: railTop,
-                                              aside: aside, classic: classic.map {
-                                                  ($0.leading.slots(forward: tab.canGoForward),
-                                                   $0.trailing.slots(forward: tab.canGoForward))
-                                              }) { room, bar in
-            layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                          overflow: order.moreValue, contextual: actions)
-            return layout.slots(forward: tab.canGoForward)
-        }
-        return (controls, classic?.leading ?? layout)
+        return toolbarButtons.placement(size: size, style: style, addressAtTop: addressAtTop,
+                                        beside: beside, onRight: onRight, fraction: fraction, lane: lane,
+                                        safeBottom: safeBottom, windowControls: windowControls, railTop: railTop,
+                                        aside: aside, forward: tab.canGoForward, actions: actions)
     }
 
     @Environment(\.browserTheme) private var theme

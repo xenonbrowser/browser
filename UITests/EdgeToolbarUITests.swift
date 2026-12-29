@@ -190,10 +190,18 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertFalse(share.exists)
 
         settings.tap()
-        let toolbars = app.navigationBars["Toolbars"]
+        let toolbars = app.navigationBars["Toolbars & Menus"]
         XCTAssertTrue(toolbars.appears())
+        // The inline demo has room for Back and the handle, so Search can move into More.
+        // Compare the saved order at the same window size as the live toolbar.
+        app.buttons["Expand toolbar demo"].tap()
+        let demo = app.navigationBars["Toolbar Demo"]
+        XCTAssertTrue(demo.appears())
         let preview = items["Toolbar preview"].firstMatch
-        XCTAssertTrue((preview.value as? String)?.contains("Search, Handle") == true)
+        let order = preview.value as? String ?? ""
+        XCTAssertTrue(order.contains("Search, Handle"), order)
+        demo.buttons["Done"].tap()
+        XCTAssertTrue(toolbars.appears())
         app.buttons["Toolbar Buttons"].tap()
         let reset = app.buttons["Reset Toolbar Buttons"]
         // Reset is the final row, so a fling cannot overshoot it.

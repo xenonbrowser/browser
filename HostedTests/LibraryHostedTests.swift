@@ -190,7 +190,8 @@ final class LibraryHostedTests: HostedView {
         try await awaitElement("No Tabs", in: window)
         try await press("Tab options", in: window)
         try await press("Settings", in: window)
-        try await openSettingsRow(name, in: window)
+        try await openSettingsRow("Library", in: window)
+        try await press(name, in: window)
         XCTAssertTrue(tabs.tabs.isEmpty)
         return window
     }

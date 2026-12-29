@@ -13,11 +13,12 @@ struct AboutSettings: View {
     @State private var diagCount = DiagnosticLog.count
     #endif
 
+    var fromPrivate = false
+
     var body: some View {
         Form {
+            Section { XenonPass(fromPrivate: fromPrivate) }
             Section {
-                LabeledContent("Engine", value: "Apple WebKit")
-                LabeledContent("Version", value: BrowserStore.version)
                 if !browser.profile.updates.replayHighlights.isEmpty {
                     Button { replaysHighlights = true } label: {
                         Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
@@ -31,25 +32,39 @@ struct AboutSettings: View {
                     Label(SettingsPage.Control.replayWalkthrough, systemImage: "play.circle")
                 }
                 .fullScreenCover(isPresented: $replaysWalkthrough) { OnboardingWalkthrough() }
+            }
+            Section {
                 Link(destination: XenonFeedbackStore.repositoryURL) {
                     Label {
-                        Text("Xenon Browser source code")
+                        HStack {
+                            Text(SettingsPage.Control.sourceCode)
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.footnote).accessibilityHidden(true)
+                        }
                     } icon: {
                         Image("GitHubMark").resizable().scaledToFit().frame(width: 20, height: 20)
                     }
                 }
                 // The licence asks an app for a plain way to its notices; this row is it.
-                NavigationLink(SettingsPage.Control.license) {
+                NavigationLink {
                     LicenseText(file: "LICENSE") {
                         Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
                             .font(.subheadline)
                             .foregroundStyle(.primary)
                     }
                     .settingsPage(SettingsPage.Control.license)
+                } label: {
+                    Label(SettingsPage.Control.license, systemImage: "doc.plaintext")
                 }
-                NavigationLink(SettingsPage.Control.acknowledgements) {
+                NavigationLink {
                     Acknowledgements().settingsPage(SettingsPage.Control.acknowledgements)
+                } label: {
+                    Label(SettingsPage.Control.acknowledgements, systemImage: "person.2")
                 }
+            } header: {
+                Text("Open Source")
+            } footer: {
+                Text("Xenon is based on helium-ios by exlon360. Thank you to everyone who contributes code, reports problems and helps improve the browser.")
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {

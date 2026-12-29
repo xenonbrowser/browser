@@ -40,6 +40,9 @@ struct BrowsingTotalsTests {
         totals.add(.page(host: "example.com"), at: morning, in: zone)
         await totals.finish()
 
+        let summary = await totals.summary()
+        #expect(summary.first == evening)
+        #expect(summary.days == 2 && summary.pages == 4 && summary.tabs == 2)
         let days = try days()
         #expect(files().map(\.lastPathComponent) == ["2027-01.json", "2027-02.json"])
         #expect(days["2027-01-31"]?.counts == ["pages": 3, "tabs": 2, "mostTabs": 7, "seconds.22": 20, "search.Kagi": 1,
@@ -82,6 +85,8 @@ struct BrowsingTotalsTests {
         let restored = BrowsingTotals(directory: directory)
         restored.add(.page(host: "example.com"), at: date, in: zone)
         await restored.finish()
+        let summary = await restored.summary()
+        #expect(summary.days == 1 && summary.pages == 2)
         #expect(files().count == 2)
         #expect(try Data(contentsOf: earlier) == saved)
 
@@ -91,6 +96,7 @@ struct BrowsingTotalsTests {
         #expect(try days().values.allSatisfy(\.sites.isEmpty))
         restored.eraseAll()
         await restored.finish()
+        #expect(await restored.summary().days == 0)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
 

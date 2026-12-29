@@ -488,13 +488,14 @@ final class LibraryStore {
         await profile.websiteDataStore.records()
     }
 
-    func clearWebsiteData(for records: [WKWebsiteDataRecord]? = nil) async {
+    func clearWebsiteData(for records: [WKWebsiteDataRecord], type: String? = nil) async {
         guard !browser.retired else { return }
-        if let records {
-            await profile.websiteDataStore.remove(records)
-        } else {
-            await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        }
+        await profile.websiteDataStore.remove(records, type: type)
+    }
+
+    func clearWebsiteData() async {
+        guard !browser.retired else { return }
+        await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 
     func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
@@ -816,8 +817,9 @@ extension WKWebsiteDataStore {
         await dataRecords(ofTypes: Self.allWebsiteDataTypes())
     }
 
-    /// Removes all of these sites' data, the one path Website Data and the Connection panel share.
-    func remove(_ records: [WKWebsiteDataRecord]) async {
-        await removeData(ofTypes: Self.allWebsiteDataTypes(), for: records)
+    /// Website Data can remove a single category. Connection clears the entire site.
+    func remove(_ records: [WKWebsiteDataRecord], type: String? = nil) async {
+        let types = type.map { Set([$0]) } ?? Self.allWebsiteDataTypes()
+        await removeData(ofTypes: types, for: records)
     }
 }

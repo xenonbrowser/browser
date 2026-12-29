@@ -19,9 +19,9 @@ struct ReaderAppearance: View {
             }
         }
 
-        func sample(motion: Animation?, article: Bool = false) -> some View {
-            let headline = Text("Along the winter tide").font(.system(.title2, design: .serif, weight: .bold))
-            let story = Text("Low tide leaves ribbons of silver in the sand.").font(.system(.body, design: .serif))
+        func sample(motion: Animation?, article: Bool = false, font: Font? = nil) -> some View {
+            let headline = Text("Along the winter tide").font(font?.bold() ?? .system(.title2, design: .serif, weight: .bold))
+            let story = Text("Low tide leaves ribbons of silver in the sand.").font(font ?? .system(.body, design: .serif))
             return Group {
                 if article { Text("\(headline)\n\(story)").lineSpacing(4) } else { headline }
             }
@@ -93,26 +93,65 @@ struct ReaderAppearance: View {
     @State private var choosingFont = false
     @AppStorage(scaleKey) private var scale = 100
     @Environment(\.browserAnimation) private var motion
-    let family: String?
-    let hide: () -> Void
+    @AppStorage(paperKey) private var paper = Paper.auto
+    @ScaledMetric(relativeTo: .body) private var sampleSize: CGFloat = 19
+    @State private var availableFamily: String?
+    private let articleFamily: String?
+    private let hide: (() -> Void)?
+
+    init(family: String? = nil, hide: (() -> Void)? = nil) {
+        articleFamily = family
+        self.hide = hide
+    }
+
+    private var family: String? { hide == nil ? availableFamily : articleFamily }
+
+    private var sampleFont: Font {
+        let size = sampleSize * CGFloat(scale) / 100
+        if let family { return .custom(family, fixedSize: size) }
+        switch preset {
+        case .serif: return .system(size: size, design: .serif)
+        case .sans: return .system(size: size)
+        case .mono: return .system(size: size, design: .monospaced)
+        case .georgia, .charter: return .custom(preset.rawValue, fixedSize: size)
+        }
+    }
 
     private var preset: Face { Face(rawValue: face) ?? .serif }
     private var fontName: String { family ?? preset.rawValue }
 
     var body: some View {
-        BrowserPopover { controls }
-            .sheet(isPresented: $choosingFont) {
-                InstalledFontPicker { name in
-                    let choice = Self.familyPrefix + name
-                    guard face != choice else { return }
-                    face = choice
-                    browser.haptics.play(.tap)
-                }
+        Group {
+            if hide != nil {
+                BrowserPopover { controls.padding(16) }
+            } else {
+                controls
+                    .buttonStyle(.borderless)
+                    .task(id: face) {
+                        availableFamily = nil
+                        guard let name = Self.installedFamily(in: browser.profile.defaults),
+                              await InstalledFontPicker.available(name), !Task.isCancelled else { return }
+                        availableFamily = name
+                    }
             }
+        }
+        .sheet(isPresented: $choosingFont) {
+            InstalledFontPicker { name in
+                let choice = Self.familyPrefix + name
+                guard face != choice else { return }
+                face = choice
+                browser.haptics.play(.tap)
+            }
+        }
     }
 
     private var controls: some View {
         VStack(spacing: 10) {
+            if hide == nil {
+                paper.sample(motion: motion, article: true, font: sampleFont)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
             HStack {
                 Menu {
                     Picker("Font", selection: Binding {
@@ -138,7 +177,9 @@ struct ReaderAppearance: View {
                     choosingFont = true
                 }
                 .accessibilityValue(family ?? "")
-                BrowserControl(title: "Hide Reader", symbol: "doc.plaintext", feedback: .actionOwned, action: hide)
+                if let hide {
+                    BrowserControl(title: "Hide Reader", symbol: "doc.plaintext", feedback: .actionOwned, action: hide)
+                }
             }
             Divider()
             PaperPicker()
@@ -154,7 +195,6 @@ struct ReaderAppearance: View {
                     .disabled(scale >= Self.sizes.upperBound)
             }
         }
-        .padding(16)
     }
 
     struct PaperPicker: View {

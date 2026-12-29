@@ -482,7 +482,7 @@ test("local affected preview names the fixture, blocks a whole class and leaves 
 
 test("local owner narrowing drops only recorded misses from an incidental UI suite", t => {
   const repo = makeTempRepo(t), cwd = simulatorFixture(t, repo);
-  const path = "XenonApp/UI/Settings/SyncGuide.swift", suite = "XenonUITests/SyncUITests";
+  const path = "XenonApp/UI/Settings/ProfilesData/Sync/SyncGuide.swift", suite = "XenonUITests/SyncUITests";
   const commit = repo.commit("base", {
     ".gitignore": "/*\n!/XenonApp\n!/UITests\n",
     [path]: "let page = 1\n",
@@ -1324,7 +1324,7 @@ test("each extension source runs the hosted tests of what it shares with the app
 });
 
 test("profile navigation follows the switcher and settings entry points", () => {
-  const paths = ["BrowserChrome", "TabMenus", "ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
+  const paths = ["BrowserChrome", "TabMenus", "Settings/ProfilesData/ProfileSettings", "Settings/SettingsView"].map(name => "XenonApp/UI/" + name + ".swift");
   const gear = "XenonTests/EdgeToolbarHostedTests/testProfileGearOpensProfileSettingsAndRemovalUsesTheToolbar";
   const manage = "XenonTests/ProfileHostedTests/testManageProfilesFromSettings";
   for (const path of paths) {

@@ -288,6 +288,32 @@ final class SettingsHostedTests: HostedView {
         try await value("Switch Profile", equals: "Default", in: window)
     }
 
+    func testAddingASavedWebsiteAppliesOnlyOnSave() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.savedWebsites), variant: .fastPadPortrait)
+        try await press("Add website", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("https://www.example.com/page")
+        try await flip("Request Desktop Website", from: false, in: window)
+        XCTAssertTrue(host.browser.profile.siteSettings.isEmpty)
+        try await press("Save website settings", in: window)
+        try await awaitCondition("Only the normalized host receives the saved override") {
+            host.browser.profile.siteSettings == ["example.com": SiteSettings(desktop: true)]
+        }
+    }
+
+    func testPassStopsOfferingShareWhenLocalStatsAreErased() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.about), variant: .fastPadPortrait)
+        let pass = try await control("Xenon Browser", in: window, prefix: true,
+                                     matching: { $0.accessibilityTraits.contains(.button) })
+        XCTAssertTrue(HostedAccessibility.activate(pass))
+        let share = "Share Xenon Pass image and website"
+        try await awaitElement(share, in: window)
+        host.browser.profile.setCountsTotals(false)
+        try await awaitNoElement(share, in: window)
+    }
+
     func testWebsiteSettingsExcludesTheCurrentSite() async throws {
         let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
         let page = try article()
@@ -297,14 +323,14 @@ final class SettingsHostedTests: HostedView {
         try await awaitNoElement("Website Settings", in: window)
         try await awaitCondition("Website panel dismissed") { window.rootViewController?.presentedViewController == nil }
         try await press("Settings", in: window)
-        try await openSettingsRow("Privacy & Security", in: window)
+        try await openSettingsRow("History & Website Data", in: window)
         try await press("Unrecorded Sites", in: window)
         try await awaitElement(XCTUnwrap(page.url().host), in: window)
     }
 
     func testTurningOffBrowsingTotalsAsksFirst() async throws {
         let host = try await HostedBrowser(in: self)
-        let window = try host.mount(.settings(.privacy))
+        let window = try host.mount(.settings(.historyData))
         var taps = 0
         host.browser.haptics.output = { _ in taps += 1 }
         _ = try await requireElementScrolling("Local Browsing Stats", in: window)
@@ -323,7 +349,7 @@ final class SettingsHostedTests: HostedView {
             $0.defaults.set(true, forKey: PrivacyController.unrecordedSitesLockKey)
             try $0.write(["example.org"], key: "browser.unrecordedSites.v1")
         }
-        let window = try host.mount(.settings(.privacy))
+        let window = try host.mount(.settings(.historyData))
         try await press("Unrecorded Sites", in: window)
         try await awaitElement("Unrecorded Sites Are Locked", in: window)
         XCTAssertNil(accessible("example.org", in: window))
@@ -335,9 +361,9 @@ final class SettingsHostedTests: HostedView {
         let window = try host.mount(.settings(.privateBrowsing), variant: .init(size: HostedSize.padPortrait))
         try await toggle("Always Open Private Tabs", isOn: false, in: window)
         try await toggle("Show Favorites in Private Search", isOn: true, in: window)
-        let name = "Dark Pages in Private Tabs"
+        let name = "Dark Pages"
         try await pick("Off", from: name, in: window)
-        try await pick("Use Website Settings", from: name, in: window)
+        try await pick("Default", from: name, in: window)
     }
 
     func testContextualButtonsShowReaderAndListeningControls() async throws {
@@ -354,7 +380,7 @@ final class SettingsHostedTests: HostedView {
     }
 
     func testListenVoiceCanFollowSystemSpeech() async throws {
-        let window = try await settings(.features)
+        let window = try await settings(.reading)
         defer { SpokenArticle.shared.stop() }
         try await pick("System Voice", from: "Reading Voice", in: window)
         try await press("Preview Voice", in: window)
@@ -390,7 +416,7 @@ final class SettingsHostedTests: HostedView {
         try await press("Clear search", in: window)
         let input = try await field(in: window) { $0.isFirstResponder && $0.text == "" }
         input.insertText("zoom")
-        try await awaitElement("Page Zoom, in Website Settings", in: window)
+        try await awaitElement("Page Zoom, in Website Defaults", in: window)
     }
 
     func testBackgroundLockClosesPrivateWebsiteSettings() async throws {
@@ -457,15 +483,15 @@ final class SettingsHostedTests: HostedView {
         XCTAssertEqual(first.accessibilityFrame.minY - done.accessibilityFrame.minY, inset, accuracy: 1)
         XCTAssertEqual(input.accessibilityFrame.midY, close.accessibilityFrame.midY, accuracy: 4)
         input.insertText("toolbar")
-        try await press("Toolbar Buttons, in Toolbars", in: window)
-        try await awaitElement("Toolbars", in: window)
+        try await press("Toolbar Buttons, in Toolbars & Menus", in: window)
+        try await awaitElement("Toolbars & Menus", in: window)
         try await control("Unfolded", in: window, matching: { $0.accessibilityTraits.contains(.selected) })
         try await awaitElement("Contextual Buttons", in: window)
         try await awaitElement("Folded", in: window)
         let preview = try await awaitElement("Toolbar preview", in: window)
         XCTAssertNil(accessible("In More:", in: window, prefix: true))
         XCTAssertTrue(preview.accessibilityValue?.contains("Downloads") == true)
-        try await back(from: "Toolbars", in: window)
+        try await back(from: "Toolbars & Menus", in: window)
         try await press("Close search", in: window)
         try await awaitElement("Search Settings", in: window)
     }
@@ -564,10 +590,10 @@ final class SettingsHostedTests: HostedView {
         try await arrives("Support Xenon", on: "Settings", in: window, before: before)
     }
 
-    func testFeaturesOpensAndReturnsWithoutMoving() async throws {
-        let (window, before) = try await visit("Features")
-        try await arrives("Link Previews", on: "Features", in: window)
-        try await back(from: "Features", in: window)
-        try await arrives("Features", on: "Settings", in: window, before: before)
+    func testWebsiteDefaultsOpensAndReturnsWithoutMoving() async throws {
+        let (window, before) = try await visit("Website Defaults")
+        try await arrives("Link Previews", on: "Website Defaults", in: window)
+        try await back(from: "Website Defaults", in: window)
+        try await arrives("Website Defaults", on: "Settings", in: window, before: before)
     }
 }

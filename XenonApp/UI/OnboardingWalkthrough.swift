@@ -58,7 +58,7 @@ struct OnboardingWalkthrough: View {
         case .finish: "You can replay this tour in Settings under About."
         case .moveButtons:
             style == .classic ? "In Classic Browser, your buttons stay beside the address."
-                : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
+                : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars & Menus."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
             "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
@@ -68,13 +68,13 @@ struct OnboardingWalkthrough: View {
         case .tabLayout:
             "Choose Stack to flip through tabs one at a time or Tiles to see them in a grid."
         case .website:
-            "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon for Page Tools and blocked pop-ups. Find stricter protections in Settings → Privacy & Security."
+            "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon for Page Tools and blocked pop-ups. Find stricter protections in Settings → Site Protections."
         case .lock:
             "Keep existing private tabs hidden until you unlock them each time you return to Xenon. Starting a new private search stays immediate."
         case .links:
             "Links stay in Xenon unless you allow them to open in an app. Xenon asks once per site and remembers your choice in Settings → Open Links in Apps."
         case .customize:
-            "Choose buttons for the toolbar and its More menu in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks over with Import & Export."
+            "Choose buttons for the toolbar and its More menu in Settings → Toolbars & Menus. Try Browser Theme and App Icon, or bring bookmarks over with Import & Export Bookmarks."
         }
     }
 
@@ -177,7 +177,7 @@ struct OnboardingWalkthrough: View {
                      : "Suggestions send what you type to \(engine.displayName). They’re always off in private tabs.")
                     .font(.footnote)
                 if browser.profile.preferences.searchEngine == .kagi {
-                    Text("Kagi requires a paid account. Sign in from Settings → Search.").font(.footnote)
+                    Text("Kagi requires a paid account. Sign in from Settings → Search & Address Bar.").font(.footnote)
                 }
             case .privacy:
                 VStack(spacing: 12) {
@@ -216,7 +216,7 @@ struct OnboardingWalkthrough: View {
                     }
                 }
                 .font(.body.weight(.medium))
-                Text("Settings → Search").font(.footnote)
+                Text("Settings → Search & Address Bar").font(.footnote)
             case .groups:
                 Text("Settings → Tab Groups").font(.footnote)
             case .tabLayout:

@@ -28,11 +28,44 @@ A compact page should need only the standard surface. For example, inside a navi
 or shared style at its owner. Do not paste a theme into every row. Keep native system pickers, keyboards, permission
 prompts and purchase dialogs under system control.
 
+### Adding a setting
+
+Use `pnpm settings find "tab previews"` or `pnpm settings list` after project setup. The command reads the
+same Swift entries as the app. A draft such as `pnpm settings add tabs profile showTabTitles "Show Tab Titles"`
+prints the proposed declaration and binding without editing files. Check the matches first.
+
+1. Name the task and its scope (profile, device, private, site, layout or record). Use the nearest existing page.
+   Personalization owns how controls look and feel. Browsing owns tabs, search and page behavior.
+   Privacy & Security owns protection, retention and private overrides. Profiles & Data owns profiles,
+   library shortcuts and transfers. Xenon owns app notifications, feedback, support and About.
+   A banner belongs to Notifications even if a website triggered it. A site override stays in the site panel.
+2. Start in [the catalog](../Core/Sources/XenonCore/Settings/SettingsPage.swift) and the matching folder under
+   [Settings](UI/Settings). Give each preference one primary location. Use a link to that location from other
+   pages. Distinct overrides keep distinct IDs. Add aliases for former names. Keep private values out of search.
+   Extend an existing family first. For example, a banner belongs in `NoticeKind` with its group and defaults.
+3. Add the label to `SettingsPage.Control` and use it in the section entry and SwiftUI binding. Preserve storage
+   ownership. Use the same visibility conditions in the view and search. Only a new page needs a route, an entry
+   in its section and a case in [SettingsDestination](UI/Settings/SettingsDestination.swift). Give a child its
+   parent in the entry. A shortcut does not need a second entry. Keep response work out of view updates.
+4. Keep the parent page useful when a list grows. Show the current selection or count and put the list
+   on a child page, as in Search Engine and Saved Website Settings. When people need to compare exceptions
+   with defaults, keep the defaults visible and let the exceptions expand below them, as in Open Links in Apps.
+   Keep previews inside the section they illustrate so they scroll away with its controls.
+   For expanding search, reuse [settingsSearchRow](UI/Settings/Shared/SettingsSurface.swift) and keep the
+   search and keyboard focus state on the page. A pushed page with a full search header keeps that row in
+   the destination, as in `websiteSearch`, so it moves with the page during a back swipe. Compare opening and
+   closing against the released animation. Check first-tap focus and both completed and cancelled back swipes
+   with search open and closed.
+5. Record the task and path in the PR. Explain why an existing page cannot fit a new root row.
+   Update affected help and walkthrough paths, `scripts/test-ownership.json` and the owner proof for menu,
+   search and any conditions. Follow [the focused workflow](../Docs/testing.md#native-test-workflow).
+   The catalog command rejects missing or duplicate pages, parent cycles and duplicate control labels.
+
 ### Settings explanations
 
 - Add ⓘ only when the name and current value leave a consequence, privacy choice or tradeoff unclear.
   Global Privacy Control needs an explanation. Tab Previews and Page Zoom stand on their own.
-- Use `settingToggle` or `settingHelp` in [SettingsSurface.swift](UI/Settings/SettingsSurface.swift). Place ⓘ immediately
+- Use `settingToggle` or `settingHelp` in [SettingsSurface.swift](UI/Settings/Shared/SettingsSurface.swift). Place ⓘ immediately
   after the name, **before** the switch or picker. Keep switches aligned at the trailing edge as names wrap.
   Tapping the same ⓘ again closes help. Tapping a different ⓘ switches explanations in one tap.
   Opening or closing help must leave the value unchanged.

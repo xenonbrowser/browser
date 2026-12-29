@@ -177,7 +177,7 @@ final class BrowserFlowHostedTests: HostedView {
         host.browser.navigate(input, in: tab)
         try await awaitElement("Address not opened. Allow sign-in details in Settings.", in: window)
         try await press("Search Settings", in: window)
-        try await navigationBar("Search", in: window)
+        try await navigationBar("Search & Address Bar", in: window)
         XCTAssertNil(tab.url)
     }
 

@@ -299,3 +299,93 @@ func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) 
         ForEach(options, id: \.self) { Text($0).tag($0) }
     }
 }
+
+/// Build the original Settings row directly inside the toolbar item. Each page owns its
+/// search and focus state so presentation of the field stays in the tap's animation.
+@MainActor
+func settingsSearchRow<Heading: View, Actions: View>(
+    _ prompt: String, query: Binding<String>, searching: Bool, focus: FocusState<Bool>.Binding,
+    theme: XenonTheme, motion: Animation?, toggle: @escaping () -> Void,
+    @ViewBuilder heading: () -> Heading, @ViewBuilder actions: () -> Actions
+) -> some View {
+    HStack(spacing: 8) {
+        if searching {
+            SheetSearchField(prompt: prompt, query: query, focus: focus)
+                .transition(.scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
+        } else {
+            heading()
+        }
+        HStack(spacing: 4) {
+            BrowserControl(title: searching ? "Close search" : prompt,
+                           symbol: searching ? "xmark" : "magnifyingglass",
+                           feedback: searching ? .silent : .automatic) {
+                withAnimation(motion) {
+                    toggle()
+                    if searching { query.wrappedValue = "" }
+                }
+            }
+            actions()
+        }
+        .padding(.horizontal, 4)
+        .foregroundStyle(theme.ink)
+        .floatingBrowserControl()
+        .geometryGroup()
+    }
+}
+
+extension View {
+    func websiteSearch<Actions: View>(
+        _ page: SettingsPage, query: Binding<String>, searching: Binding<Bool>, focus: FocusState<Bool>.Binding,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        modifier(WebsiteSearch(page: page, query: query, searching: searching, focus: focus, actions: actions()))
+    }
+}
+
+/// The navigation bar holds trailing items still during an interactive pop. Put the entire
+/// header in the destination so it follows the list on the way out and on cancellation.
+private struct WebsiteSearch<Actions: View>: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    let page: SettingsPage
+    @Binding var query: String
+    @Binding var searching: Bool
+    let focus: FocusState<Bool>.Binding
+    let actions: Actions
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                BrowserControl(dismissing: "Back", symbol: "chevron.backward") { dismiss() }
+                    .foregroundStyle(theme.ink)
+                    .floatingBrowserControl(in: Circle())
+                settingsSearchRow("Search websites", query: $query, searching: searching, focus: focus,
+                                  theme: theme, motion: motion, toggle: { searching.toggle() }) {
+                    let title = Text(page.title).font(.headline).lineLimit(1)
+                    ViewThatFits(in: .horizontal) {
+                        // Balance the two trailing actions against the single back button.
+                        title.padding(.leading, 52)
+                        title.minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                } actions: {
+                    actions
+                }
+            }
+            .frame(minHeight: 46)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            content
+        }
+        // Keep the stack's bar installed, as on Support. Hiding it changes the
+        // preceding page's top inset during both the push and the return swipe.
+        .ignoresSafeArea(.container, edges: .top)
+        .barOverSky()
+        .toolbar(removing: .title)
+        .navigationBarBackButtonHidden()
+        .background { SettingsBackSwipe().allowsHitTesting(false) }
+    }
+}

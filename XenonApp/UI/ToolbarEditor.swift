@@ -30,6 +30,29 @@ import XenonCore
         nonmutating set { preferences.order = newValue }
     }
 
+    /// Use the same button fit, overflow and Classic layout on a live page and in Settings.
+    func placement(size: CGSize, style: BrowserStyle, addressAtTop: Bool, beside: Bool, onRight: Bool,
+                   fraction: Double, lane: CGRect? = nil, safeBottom: CGFloat = 0, windowControls: CGFloat = 0, railTop: CGFloat = 0,
+                   aside: Bool = false, forward: Bool = false, actions: [ContextualButton] = [])
+        -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
+        let classic = style == .classic ? ToolbarButton.classic(addressAtTop: addressAtTop) : nil
+        let order = self.order
+        var layout = ToolbarButton.Layout.empty
+        // The layout asks last for the room of the place the buttons end up in.
+        let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
+                                              windowControls: windowControls, atBottom: bottom, beside: beside,
+                                              onRight: onRight, fraction: fraction, handle: order.pinned.contains(.handle), railTop: railTop,
+                                              aside: aside, classic: classic.map {
+                                                  ($0.leading.slots(forward: forward),
+                                                   $0.trailing.slots(forward: forward))
+                                              }) { room, bar in
+            layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                          overflow: order.moreValue, contextual: actions)
+            return layout.slots(forward: forward)
+        }
+        return (controls, classic?.leading ?? layout)
+    }
+
     var binding: Binding<ToolbarButton.Order> {
         Binding { order } set: { order = $0 }
     }
