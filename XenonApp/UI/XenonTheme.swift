@@ -120,9 +120,26 @@ extension XenonTheme {
     }
 
     static let window = Color(uiColor: .systemGroupedBackground)
-    func badgeGradient(isPrivate: Bool) -> LinearGradient {
-        LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    /// Resolve dynamic Settings tints in the same environment as their white symbols.
+    struct GlyphGradient: ShapeStyle {
+        let start: Color
+        var end: Color?
+
+        func resolve(in environment: EnvironmentValues) -> LinearGradient {
+            func fill(_ color: Color) -> Color {
+                let source = color.resolve(in: environment)
+                let rgb = Collection.glyphFill(SIMD3(source.linearRed, source.linearGreen, source.linearBlue))
+                return Color(.sRGBLinear, red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+            }
+            let first = fill(start)
+            return LinearGradient(colors: [first, end.map(fill) ?? first.mix(with: .black, by: 0.12, in: .device)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    func badgeGradient(isPrivate: Bool) -> GlyphGradient {
+        GlyphGradient(start: isPrivate ? accents.tertiary : accents.primary, end: accents.secondary)
     }
 
     /// Controls and notices rise from their resting edge and settle as one piece.

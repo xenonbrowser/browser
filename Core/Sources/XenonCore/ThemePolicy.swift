@@ -9,6 +9,33 @@ public enum ThemeCollection: String, CaseIterable, Sendable {
     case t3 = "T3 Code"
     case opal = "Opal", alloy = "Alloy", gold = "Gold", diamond = "Diamond"
 
+    /// Source sRGB accents for badges and artwork. Default artwork follows the system colors.
+    public static let privateAccents = (0x975be8, 0x6230ac, 0xba5adb)
+
+    public var accents: (Int, Int, Int) {
+        switch self {
+        case .standard: (0x007aff, 0x5856d6, 0xaf52de)
+        case .aurora: (0x00a88f, 0x086387, 0x6163d4)
+        case .christmas: (0x4080ce, 0x315aa3, 0x6168b6)
+        case .ember: (0xfa6329, 0xc22447, 0x94296b)
+        case .t3: (0x346bf1, 0x1b4ed8, 0x606d86)
+        case .rewind: (0xf47329, 0xc43446, 0x098375)
+        case .ripple: (0x00acc5, 0x0462a2, 0x3763ce)
+        case .orbit: (0xe1742d, 0x6235b9, 0xab4dc5)
+        case .opal: (0xda4898, 0x7251ba, 0x228db9)
+        case .alloy: (0x8a97ab, 0x455066, 0x596e92)
+        case .gold: (0xd79918, 0x925009, 0xb26020)
+        case .diamond: (0x3f9cd5, 0x325abe, 0x656eda)
+        }
+    }
+
+    /// In linear sRGB a white foreground needs luminance <= 1.05 / 4.5 - 0.05.
+    /// Leave a little room for 8-bit rounding and preserve the hue by scaling all three channels together.
+    public static func glyphFill(_ rgb: SIMD3<Float>) -> SIMD3<Float> {
+        let luminance = 0.2126 * rgb.x + 0.7152 * rgb.y + 0.0722 * rgb.z
+        return luminance > 0.18 ? rgb * (0.18 / luminance) : rgb
+    }
+
     public static let themeKey = "xenon.support.theme"
     public static let privateKey = "xenon.support.privateTheme"
     public static let groundKey = "xenon.support.background"

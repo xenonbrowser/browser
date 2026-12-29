@@ -7,7 +7,7 @@ extension XenonTheme {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium)).imageScale(.medium).foregroundStyle(.white)
                 .frame(width: 31, height: 31)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                .background(GlyphGradient(start: color), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
         } else {
             Image(systemName: symbol)
