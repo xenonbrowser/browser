@@ -329,11 +329,11 @@ class HostedView: BrowserSessionTestCase {
         }
     }
 
-    private func windowImage(_ window: UIWindow) throws -> CGImage {
+    func windowImage(_ window: UIWindow, in region: CGRect? = nil) throws -> CGImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+        let image = UIGraphicsImageRenderer(bounds: region ?? window.bounds, format: format).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: false))
         }
         return try XCTUnwrap(image.cgImage)

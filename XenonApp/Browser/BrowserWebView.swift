@@ -370,11 +370,16 @@ struct BrowserWebView: UIViewRepresentable {
                 if page.frame != frame { page.frame = frame }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
                 let scroll = page.scrollView
+                // Restoring the entire camera inset during a scroll makes WebKit drag fixed
+                // content down with the document. Without a pinned header, let the page scroll
+                // under it until the gesture and its coast finish. A sticky header still follows band.
+                let covered = page.obscuredContentInsets.top
+                let moving = scroll.isDragging || scroll.isDecelerating
+                let restore = !moving || seating || covered >= scroll.contentInset.top
                 let top = BrowserLayout.obscuredTop(
                     band: band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
-                    previous: page.obscuredContentInsets.top, shown: controlsShown || seating || sliding,
-                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop)
-                let covered = page.obscuredContentInsets.top
+                    previous: covered, shown: controlsShown || seating || sliding,
+                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop && restore)
                 if covered != top {
                     page.obscuredContentInsets.top = top
                     // A script that scrolls a page resting below the band is placed by WebKit against that
