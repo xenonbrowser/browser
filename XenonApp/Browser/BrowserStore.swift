@@ -279,6 +279,7 @@ final class BrowserStore {
         }
 
         func endForegroundSession() {
+            snapshots.flushLibrary()
             defaults.removeObject(forKey: Keys.activeSession)
         }
 
@@ -347,7 +348,28 @@ final class BrowserStore {
             get { favorites.links }
             set { favorites = Favorites(newValue) }
         }
-        var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
+
+        private(set) var historyIndex = HistoryIndex() {
+            didSet { cachedHistory = nil; invalidateSuggestions() }
+        }
+        @ObservationIgnored private var cachedHistory: [HistoryEntry]?
+        var history: [HistoryEntry] {
+            get {
+                // Register the observation even when the ordered projection is already cached.
+                let index = historyIndex
+                if let cachedHistory { return cachedHistory }
+                let entries = index.entries
+                cachedHistory = entries
+                return entries
+            }
+            set { historyIndex = HistoryIndex(newValue) }
+        }
+
+        func recordVisit(_ entry: HistoryEntry) {
+            historyIndex.record(entry)
+            save(historyIndex, key: Keys.history)
+        }
+
         var readingList: [Bookmark] { didSet { readingAddresses = nil } }
         @ObservationIgnored var readingAddresses: Set<String>?
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
@@ -470,8 +492,7 @@ final class BrowserStore {
             filterLists: FilterLists? = nil,
             systemLibrary: SystemLibrary? = nil,
             downloads: DownloadStore = DownloadStore(),
-            readingDirectory: URL = URL.applicationSupportDirectory.appending(path: "Reading"),
-            totalsDirectory: URL = URL.applicationSupportDirectory.appending(path: "Totals"),
+            supportDirectory: URL = .applicationSupportDirectory,
             requestPlaybackState: @escaping PlaybackRequest = Profile.webKitPlaybackState,
             scanApps: @escaping @MainActor () async -> Set<String> = LinkApp.installed,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
@@ -481,8 +502,8 @@ final class BrowserStore {
             self.id = id
             self.systemLibrary = id == nil ? systemLibrary : nil
             self.downloads = downloads
-            articles = OfflineArticleStore(directory: readingDirectory)
-            totals = BrowsingTotals(directory: totalsDirectory)
+            articles = OfflineArticleStore(directory: supportDirectory.appending(path: "Reading"))
+            totals = BrowsingTotals(directory: supportDirectory.appending(path: "Totals"))
             self.supportsMultipleScenes = supportsMultipleScenes
             self.kagiSession = kagiSession
             self.clock = clock
@@ -502,7 +523,7 @@ final class BrowserStore {
             PrivacySettings.registerDefaults(in: defaults)
             self.cachesDirectory = cachesDirectory
             sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
-            snapshots = BrowserSnapshots(defaults: defaults)
+            snapshots = BrowserSnapshots(defaults: defaults, supportDirectory: supportDirectory)
             #if XENON_DEV
             let eligible = false
             #else
@@ -522,7 +543,6 @@ final class BrowserStore {
             folders = []
             bookmarks = []
             readingList = []
-            history = []
             unrecordedSites = []
             shieldExceptions = []
             siteSettings = [:]
@@ -707,7 +727,8 @@ final class BrowserStore {
         // A damaged list cannot be filtered reliably when the user asks to forget activity.
         func forgetBackup(for key: String) {
             let backup = SnapshotReader.backupKey(key)
-            if defaults.object(forKey: backup) != nil { defaults.removeObject(forKey: backup) }
+            if Keys.library.contains(key) { snapshots.removeLibrary(backup) }
+            else if defaults.object(forKey: backup) != nil { defaults.removeObject(forKey: backup) }
         }
 
         // A rule can reach disk before a window's cleanup. Enforce it at restore too.
@@ -1688,12 +1709,17 @@ final class BrowserStore {
     /// on main before restoration can save over an unreadable list.
     struct SnapshotReader: @unchecked Sendable {
         let defaults: UserDefaults
+        var migrations: [String: Data] = [:]
         private var damage: [(key: String, skipped: Int, unreadable: Data?)] = []
 
         init(defaults: UserDefaults) { self.defaults = defaults }
 
         mutating func read<Element: Decodable>(_ type: [Element].Type, key: String) -> [Element]? {
             guard let data = defaults.data(forKey: key) else { return nil }
+            return decode(type, from: data, key: key)
+        }
+
+        mutating func decode<Element: Decodable>(_ type: [Element].Type, from data: Data, key: String) -> [Element]? {
             let list = try? JSONDecoder().decode(SavedList<Element>.self, from: data)
             if let list, list.skipped == 0 { return list.values }
             let recovered = list.flatMap { $0.values.isEmpty ? nil : $0.values }
@@ -1705,7 +1731,7 @@ final class BrowserStore {
 
         static func backupKey(_ key: String) -> String { key + ".unreadable" }
 
-        @MainActor func reportDamage(excluding excludedKey: String? = nil) {
+        @MainActor func reportDamage(excluding excludedKey: String? = nil, snapshots: BrowserSnapshots? = nil) {
             for issue in damage {
                 if issue.skipped > 0 {
                     DiagnosticLog.record("Skipped \(issue.skipped) unreadable entries in a saved list")
@@ -1714,7 +1740,11 @@ final class BrowserStore {
                 }
                 guard let data = issue.unreadable, issue.key != excludedKey else { continue }
                 let backup = Self.backupKey(issue.key)
-                if defaults.object(forKey: backup) == nil { defaults.set(data, forKey: backup) }
+                if let snapshots, Keys.library.contains(issue.key) {
+                    snapshots.preserveLibraryCopy(data, key: backup)
+                } else if defaults.object(forKey: backup) == nil {
+                    defaults.set(data, forKey: backup)
+                }
             }
         }
 
@@ -1769,6 +1799,7 @@ final class BrowserStore {
         static let session = "browser.session.v1"
         static let launchPicture = "browser.launchPicture.v1"
         static let readingList = "browser.readingList.v1"
+        static let library: Set<String> = [bookmarks, history, readingList, shortcuts]
         static let recentlyClosed = "browser.recentlyClosed.v1"
         static let groups = "browser.groups.v1"
         static let searches = "browser.searches.v1"

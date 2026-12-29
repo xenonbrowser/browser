@@ -259,6 +259,26 @@ final class SnapshotOrderingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(String.self, from: XCTUnwrap(saved)), "replacement")
     }
 
+    func testLibraryFlushTakesOnlyTheLatestValuesAndOrdersErasureAfterEncoding() async throws {
+        let writer = BrowserSnapshots(defaults: makeIsolatedDefaults(), supportDirectory: makeTemporaryDirectory())
+        let started = expectation(description: "History encoding started")
+        let release = DispatchSemaphore(value: 0)
+        writer.saveLibrary(key: "history") { HeldValue(started: started, release: release) }
+        writer.flushLibrary()
+        await fulfillment(of: [started], timeout: 15)
+        writer.removeLibrary("history")
+        writer.saveLibrary(key: "bookmarks") {
+            XCTFail("An obsolete collection was requested")
+            return ["old"]
+        }
+        writer.saveLibrary(key: "bookmarks") { ["latest"] }
+        release.signal()
+        await writer.finish(includingPictures: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: writer.libraryFile("history").path))
+        let data = try Data(contentsOf: writer.libraryFile("bookmarks"))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: data), ["latest"])
+    }
+
     func testClearAndReplacementWinWhileAnOlderBatchIsEncoding() async throws {
         let defaults = makeIsolatedDefaults()
         let writer = BrowserSnapshots(defaults: defaults)

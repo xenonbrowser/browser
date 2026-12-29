@@ -65,11 +65,31 @@ public struct QuickLink: Codable, Hashable, Identifiable, Sendable {
 public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     public var title: String
-    public var url: URL
+    public var url: URL { didSet { historyKey = Self.key(url) } }
+    public private(set) var historyKey: String
     public var lastVisitedAt: Date
     public var visitCount: Int
     // Legacy counts belong to the last known day. Keep one timestamp and count per older day.
     private var previousDays: [Date: Int]?
+
+    // Fragments identify a position within the same page. Never trust a persisted derived key.
+    private static func key(_ url: URL) -> String {
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.fragment = nil
+        return components?.string ?? url.absoluteString
+    }
+
+    private enum CodingKeys: CodingKey {
+        case id, title, url, lastVisitedAt, visitCount, previousDays
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: data.decode(UUID.self, forKey: .id), title: data.decode(String.self, forKey: .title),
+                      url: data.decode(URL.self, forKey: .url), lastVisitedAt: data.decode(Date.self, forKey: .lastVisitedAt),
+                      visitCount: data.decode(Int.self, forKey: .visitCount))
+        previousDays = try data.decodeIfPresent([Date: Int].self, forKey: .previousDays)
+    }
 
     public var days: [Date: Int] {
         var visits = previousDays ?? [:]
@@ -100,6 +120,7 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         self.id = id
         self.title = title
         self.url = url
+        historyKey = Self.key(url)
         self.lastVisitedAt = lastVisitedAt
         self.visitCount = max(1, visitCount)
     }
@@ -130,6 +151,70 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         if let title, !title.isEmpty {
             self.title = title
         }
+    }
+}
+
+/// Recency links keep promotion and eviction independent of the number of visits.
+/// Only readers and the debounced writer need an ordered array.
+public struct HistoryIndex: Sendable, Encodable {
+    private struct Link: Sendable {
+        let entry: HistoryEntry
+        var newer: UUID?
+        var older: UUID?
+    }
+
+    private static let limit = 1_000
+    private var byPage: [String: UUID] = [:]
+    private var links: [UUID: Link] = [:]
+    private var newest: UUID?
+    private var oldest: UUID?
+
+    public init(_ entries: [HistoryEntry] = []) {
+        for entry in entries.prefix(Self.limit).reversed() {
+            prepend(entry)
+        }
+    }
+
+    public var entries: [HistoryEntry] {
+        var result: [HistoryEntry] = []
+        result.reserveCapacity(links.count)
+        var next = newest
+        while let id = next, let link = links[id] {
+            result.append(link.entry)
+            next = link.older
+        }
+        return result
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try entries.encode(to: encoder)
+    }
+
+    public mutating func record(_ visit: HistoryEntry) {
+        if let id = byPage[visit.historyKey], var entry = unlink(id) {
+            entry.recordVisit(at: visit.lastVisitedAt, title: visit.title)
+            prepend(entry, id: id)
+        } else {
+            prepend(visit)
+            if links.count > Self.limit, let oldest { _ = unlink(oldest) }
+        }
+    }
+
+    private mutating func prepend(_ entry: HistoryEntry, id existing: UUID? = nil) {
+        // Legacy lists can repeat an ID. Keep both rows and match the first as before.
+        let id = existing ?? (links[entry.id] == nil ? entry.id : UUID())
+        if let newest { links[newest]?.newer = id } else { oldest = id }
+        links[id] = Link(entry: entry, newer: nil, older: newest)
+        byPage[entry.historyKey] = id
+        newest = id
+    }
+
+    private mutating func unlink(_ id: UUID) -> HistoryEntry? {
+        guard let link = links.removeValue(forKey: id) else { return nil }
+        if let newer = link.newer { links[newer]?.older = link.older } else { newest = link.older }
+        if let older = link.older { links[older]?.newer = link.newer } else { oldest = link.newer }
+        if byPage[link.entry.historyKey] == id { byPage[link.entry.historyKey] = nil }
+        return link.entry
     }
 }
 
@@ -286,7 +371,7 @@ public enum BookmarkFile {
 }
 
 /// Only the main actor touches pending values or notifies defaults observers. Workers receive
-/// immutable inputs. A second save replaces a waiting value and invalidates any encoding in flight.
+/// immutable inputs. Defaults discard obsolete encodings. Library files replace each other in order.
 @MainActor
 public final class BrowserSnapshots {
     private let defaults: UserDefaults
@@ -296,7 +381,107 @@ public final class BrowserSnapshots {
     private var writer: Task<Void, Never>?
     private var picture: Task<Void, Never>?
 
-    public init(defaults: UserDefaults) { self.defaults = defaults }
+    public nonisolated let libraryDirectory: URL
+    private var libraryWriter: Task<Void, Never>?
+    private var legacyKeys: Set<String> = []
+
+    public init(defaults: UserDefaults, supportDirectory: URL = .applicationSupportDirectory) {
+        self.defaults = defaults
+        libraryDirectory = supportDirectory.appending(path: "Library", directoryHint: .isDirectory)
+    }
+
+    public nonisolated func libraryFile(_ key: String) -> URL {
+        libraryDirectory.appending(path: key + ".json")
+    }
+
+    // Serialize migrations, edits and erasure, independently of session and picture I/O.
+    private func enqueue(_ work: @escaping @Sendable () async -> Void) {
+        libraryWriter = Task.detached(priority: .utility) { [previous = libraryWriter] in
+            await previous?.value
+            await work()
+        }
+    }
+
+    private nonisolated func writeLibrary(_ data: Data, key: String, verify: Bool) throws {
+        var directory = libraryDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        let file = libraryFile(key)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        if verify, try Data(contentsOf: file) != data { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    public func migrateLibrary(_ values: [String: Data]) async {
+        guard !values.isEmpty else { return }
+        legacyKeys.formUnion(values.keys)
+        for (key, data) in values {
+            enqueue { [self] in
+                do {
+                    try writeLibrary(data, key: key, verify: true)
+                    await retireLegacy(key)
+                } catch {
+                    // The original is still authoritative. Retry on the next load or edit.
+                }
+            }
+        }
+        await libraryWriter?.value
+    }
+
+    private func retireLegacy(_ key: String) {
+        if legacyKeys.remove(key) != nil { defaults.removeObject(forKey: key) }
+    }
+
+    public func preserveLibraryCopy(_ data: Data, key: String) {
+        enqueue { [self] in
+            guard !FileManager.default.fileExists(atPath: libraryFile(key).path) else { return }
+            try? writeLibrary(data, key: key, verify: false)
+        }
+    }
+
+    public func removeLibrary(_ key: String) {
+        libraryPending[key] = nil
+        legacyKeys.remove(key)
+        if defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }
+        let file = libraryFile(key)
+        enqueue { try? FileManager.default.removeItem(at: file) }
+    }
+
+    // Take immutable inputs only when the burst ends. Retaining an index on every visit
+    // would force the next mutation to copy its dictionaries.
+    private var libraryPending: [String: @MainActor () -> any Encodable & Sendable] = [:]
+    private var debounce: Task<Void, Never>?
+
+    public func saveLibrary<T: Encodable & Sendable>(key: String, value: @escaping @MainActor () -> T) {
+        libraryPending[key] = value
+        debounce?.cancel()
+        debounce = Task {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            flushLibrary()
+        }
+    }
+
+    public func flushLibrary() {
+        debounce?.cancel()
+        debounce = nil
+        let pending = libraryPending
+        libraryPending.removeAll()
+        for (key, current) in pending {
+            let value = current()
+            let verify = legacyKeys.contains(key)
+            enqueue { [self] in
+                do {
+                    let data = try JSONEncoder().encode(value)
+                    try writeLibrary(data, key: key, verify: verify)
+                    if verify { await retireLegacy(key) }
+                } catch {
+                    // Keep the previous atomic file or original defaults on failure.
+                }
+            }
+        }
+    }
 
     public func pendingValue<T>(forKey key: String) -> T? { uncommitted[key] as? T }
 
@@ -335,12 +520,16 @@ public final class BrowserSnapshots {
 
     public func finish(includingPictures: Bool = true) async {
         while true {
+            flushLibrary()
+            let lastLibrary = libraryWriter
             let lastPicture = includingPictures ? picture : nil
+            await lastLibrary?.value
             await lastPicture?.value
             await writer?.value
             // Pictures can queue new pictures and metadata during either wait.
             // A drained writer clears itself, while the last picture stays as the chain's tail.
-            if writer == nil, !includingPictures || picture == lastPicture { return }
+            if writer == nil, libraryPending.isEmpty, libraryWriter == lastLibrary,
+               !includingPictures || picture == lastPicture { return }
         }
     }
 }

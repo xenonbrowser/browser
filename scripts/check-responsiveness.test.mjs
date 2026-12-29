@@ -64,6 +64,22 @@ test("a window that reads its saved tabs or prepares its picture before controls
   assert.deepEqual(findings("_ = UIImage(contentsOfFile: path)"), [message]);
 });
 
+test("navigation cannot materialize or scan the ordered history", () => {
+  const file = "XenonApp/Browser/LibraryStore.swift";
+  const findings = body => check({ [file]: `final class LibraryStore {
+    func recordNavigation() { ${body} }
+  }` })
+    .filter(finding => finding.startsWith(file)).map(finding => finding.replace(/^\S+ /, ""));
+  assert.deepEqual(findings("profile.recordVisit(entry)"), []);
+  assert.deepEqual(findings("let saved = profile.history"), ["Use the history index during navigation."]);
+  const core = "Core/Sources/XenonCore/LibraryModels.swift";
+  const record = body => check({ [core]: `struct HistoryIndex {
+    mutating func record(_ visit: HistoryEntry) { ${body} }
+  }` }).filter(finding => finding.startsWith(core)).map(finding => finding.replace(/^\S+ /, ""));
+  assert.deepEqual(record("let id = byPage[visit.historyKey]"), []);
+  assert.deepEqual(record("for row in links.values { use(row) }"), ["Keep history promotion and eviction constant time."]);
+});
+
 test("a loop over the bang table fails", () => {
   const file = "Core/Sources/XenonCore/BangTable.swift";
   const source = readFileSync(join(root, file), "utf8");

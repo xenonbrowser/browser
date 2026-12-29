@@ -81,8 +81,7 @@ struct BrowserFixture {
                                                      bundled: [:], store: ruleStore,
                                                      // Removing the fixture clears the check date that holds back downloads.
                                                      fetch: { _ in throw URLError(.notConnectedToInternet) }),
-            systemLibrary: systemLibrary, downloads: downloads, readingDirectory: directory.appending(path: "Reading"),
-            totalsDirectory: directory.appending(path: "Totals"),
+            systemLibrary: systemLibrary, downloads: downloads, supportDirectory: directory,
             requestPlaybackState: { [playingMedia] view, reply in
                 if playingMedia.count == 0 {
                     BrowserStore.Profile.webKitPlaybackState(view, reply)
@@ -113,7 +112,11 @@ struct BrowserFixture {
     }
 
     func read<T: Decodable>(_ type: T.Type, key: String) throws -> T {
-        try JSONDecoder().decode(type, from: XCTUnwrap(defaults.data(forKey: key)))
+        if BrowserStore.Keys.library.contains(key) {
+            let file = directory.appending(path: "Library/\(key).json")
+            return try JSONDecoder().decode(type, from: Data(contentsOf: file))
+        }
+        return try JSONDecoder().decode(type, from: XCTUnwrap(defaults.data(forKey: key)))
     }
 
     /// Routing alone needs a catalog entry, without creating or erasing another WebKit store.

@@ -793,10 +793,10 @@ final class TabManager {
     func cancelLaunchPicture() { launchPictureRequest = UUID() }
 
     /// Expiration and normal completion share one claim on the task. Never call UIKit under the lock.
-    nonisolated static func beginSessionSave(
-        begin: (@escaping @Sendable () -> Void) -> UIBackgroundTaskIdentifier,
+    @concurrent static func beginSessionSave(
+        begin: @Sendable (@escaping @Sendable () -> Void) -> UIBackgroundTaskIdentifier,
         end: @escaping @Sendable (UIBackgroundTaskIdentifier) -> Void
-    ) -> @Sendable () -> Void {
+    ) async -> @Sendable () -> Void {
         // nil while registering, .invalid once finished (including expiration during registration).
         let identifier = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier?>(initialState: nil)
         let finish: @Sendable () -> Void = {
@@ -819,17 +819,18 @@ final class TabManager {
     @discardableResult
     func protectChanges() -> Task<Void, Never> {
         let application = UIApplication.shared
-        let finish = Self.beginSessionSave(
-            begin: { application.beginBackgroundTask(withName: "Save browsing session", expirationHandler: $0) },
-            end: { application.endBackgroundTask($0) }
-        )
         return Task { [restoreSession, profile] in
+            // UIKit can stall registering the assertion. Start it alongside the save, off the scene callback.
+            async let finish = Self.beginSessionSave(
+                begin: { application.beginBackgroundTask(withName: "Save browsing session", expirationHandler: $0) },
+                end: { application.endBackgroundTask($0) }
+            )
             await restoreSession?.value
             await profile.hydrateLibrary?.value
             await profile.closedCleanup?.value
             await profile.snapshots.finish()
             await profile.saveTotals()
-            finish()
+            await finish()
         }
     }
 
