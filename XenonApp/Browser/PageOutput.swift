@@ -1,3 +1,4 @@
+import Combine
 import ImageIO
 import os
 import QuickLook
@@ -179,7 +180,7 @@ extension BrowserTab {
         func drawDocument(drawn: () async -> Void = {}) async throws -> Output {
             // WebKit draws in document coordinates, so the page's scroll position and zoom stay out of it.
             let size = view.documentSize
-            guard Self.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
+            guard PageDocument.canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
             let config = WKPDFConfiguration()
             config.rect = CGRect(origin: .zero, size: size)
             let pdf = try await view.pdf(configuration: config)
@@ -203,6 +204,33 @@ extension BrowserTab {
         drawn.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
         _ = try await view.takeSnapshot(configuration: drawn)
         guard current() else { throw CancellationError() }
+        /// A snapshot acknowledges the new viewport even if an inner scroller disappeared
+        /// without reporting a size. Coalesce late layout and zoom changes, bounded independently
+        /// of the page process so cancellation can uncover a stalled page.
+        func waitForPanelLayout(_ views: [UIScrollView]) async {
+            let (events, signal) = AsyncStream<Void>.makeStream()
+            let changed = PassthroughSubject<Void, Never>()
+            var observations = Set<AnyCancellable>()
+            for scroller in views {
+                scroller.publisher(for: \.bounds, options: [.new]).removeDuplicates()
+                    .sink { _ in changed.send() }.store(in: &observations)
+                scroller.publisher(for: \.contentSize, options: [.new]).removeDuplicates()
+                    .sink { _ in changed.send() }.store(in: &observations)
+            }
+            changed.debounce(for: .milliseconds(350), scheduler: RunLoop.main)
+                .sink { signal.finish() }.store(in: &observations)
+            view.takeSnapshot(with: drawn) { _, _ in changed.send() }
+            let deadline = Task {
+                try await Task.sleep(for: .seconds(2))
+                signal.finish()
+            }
+            defer {
+                deadline.cancel()
+                observations.removeAll()
+            }
+            for await _ in events {}
+        }
+
         let panels = view.scrollingPanels
         guard !panels.isEmpty, let host else {
             return (try await drawDocument(), !panels.isEmpty)
@@ -211,52 +239,49 @@ extension BrowserTab {
         let document = documents
         let places = panels.map { (frame: view.frame(ofPanel: $0), offset: $0.contentOffset) }
         // Ends once WebKit has drawn the page, or at once when the capture is cancelled, however long WebKit takes.
-        let lengthened = Task { while current() { try? await Task.sleep(for: .milliseconds(50)) } }
+        let (drawing, end) = AsyncStream<Void>.makeStream()
+        screenshotDrawn = end
         let restored = Task {
-            await lengthened.value
+            for await _ in drawing {}
+            defer {
+                host.uncoverPage()
+                screenshotRestore = nil
+                screenshotDrawn = nil
+            }
             host.restorePageHeight()
-            // WebKit drops the scroll view of a panel with nothing left to scroll, and makes a new one now.
-            var restored: [UIScrollView?] = []
-            await Self.poll {
-                let found = view.panelsHidingContent
-                restored = places.map { place in
-                    found.first {
-                        let frame = view.frame(ofPanel: $0)
-                        // Within a point, as the zoom may differ.
-                        return frame.insetBy(dx: -1, dy: -1).contains(place.frame) &&
-                            place.frame.insetBy(dx: -1, dy: -1).contains(frame)
-                    }
+            // WebKit can replace every inner scroll view. Wait for the new frame before
+            // finding them once. A held renderer must never trap the cover on screen.
+            await waitForPanelLayout([scroll])
+            guard documents == document else { return }
+            let found = view.panelsHidingContent
+            let restored = places.compactMap { place -> (UIScrollView, CGPoint)? in
+                let panel = found.first {
+                    let frame = view.frame(ofPanel: $0)
+                    return frame.insetBy(dx: -1, dy: -1).contains(place.frame) &&
+                        place.frame.insetBy(dx: -1, dy: -1).contains(frame)
                 }
-                return documents != document || !restored.contains(nil)
+                return panel.map { ($0, place.offset) }
             }
-            // A new height also undoes a pinch, and a layout still on its way from the page can undo these.
-            // Lists that keep only the rows on screen use the quiet time to draw them again.
-            var quiet = 0
-            await Self.poll {
-                guard documents == document else { return true }
-                quiet += 1
-                if scroll.zoomScale != zoom {
-                    // WebKit drops a zoom set in one step when the page redraws before it hears of it.
-                    scroll.setZoomScale(zoom, animated: true)
-                    quiet = 0
+            func restorePosition() {
+                guard documents == document else { return }
+                if scroll.zoomScale != zoom { scroll.setZoomScale(zoom, animated: true) }
+                if scroll.contentOffset != offset { scroll.contentOffset = offset }
+                for (panel, position) in restored where panel.contentOffset != position {
+                    panel.contentOffset = position
                 }
-                if scroll.contentOffset != offset { (scroll.contentOffset, quiet) = (offset, 0) }
-                for case let (panel?, place) in zip(restored, places) where panel.contentOffset != place.offset {
-                    (panel.contentOffset, quiet) = (place.offset, 0)
-                }
-                return quiet == 8
             }
-            host.uncoverPage()
-            screenshotRestore = nil
+            restorePosition()
+            await waitForPanelLayout([scroll] + restored.map { $0.0 })
+            restorePosition()
         }
         screenshotRestore = restored
         func restore() async {
-            lengthened.cancel()
+            end.finish()
             await restored.value
         }
         return try await withTaskCancellationHandler {
             do {
-                if try await fit(panels, in: view, host: host, current: current) {
+                if try await fit(panels, in: view, host: host, current: current, settle: waitForPanelLayout) {
                     return (try await drawDocument(drawn: restore), false)
                 }
                 await restore()
@@ -267,40 +292,28 @@ extension BrowserTab {
             guard current() else { throw CancellationError() }
             return (try await drawDocument(), true)
         } onCancel: {
-            lengthened.cancel()
+            end.finish()
         }
     }
 
     /// Lengthens the page until the panels show what they held when the capture began. A feed may load more
     /// as it grows, so stop after three rounds. False for a panel whose size ignores the screen's.
     private func fit(_ panels: [UIScrollView], in view: WKWebView, host: BrowserWebView.PageHost,
-                     current: () -> Bool) async throws -> Bool {
+                     current: () -> Bool, settle: ([UIScrollView]) async -> Void) async throws -> Bool {
         let loaded = panels.map(\.contentSize.height)
         let heights = panels.map(\.bounds.height)
         let document = view.documentSize
         // The page lays out for its unzoomed width, whatever it is pinched to now.
         let scale = view.scrollView.minimumZoomScale
         var extra = zip(loaded, heights).map { $0 - $1 }.max() ?? 0
-        guard Self.canDraw(CGSize(width: document.width, height: document.height + extra)) else {
+        guard PageDocument.canDraw(CGSize(width: document.width, height: document.height + extra)) else {
             throw CocoaError(.fileReadTooLarge)
         }
         // A panel with nothing left to scroll loses its scroll view.
         func isOpen(_ panel: UIScrollView) -> Bool { panel.window == nil || !panel.hidesContent }
         for _ in 0..<3 {
-            func shape() -> [CGFloat] {
-                [view.scrollView.contentSize.height] +
-                    panels.flatMap { $0.window == nil ? [0] : [$0.bounds.height, $0.contentSize.height] }
-            }
-            let before = shape()
             guard host.lengthenPage(by: extra * scale) else { return false }
-            var last = before
-            var quiet = 0
-            await Self.poll {
-                let now = shape()
-                quiet = now == last && now != before ? quiet + 1 : 0
-                last = now
-                return quiet == 6 || !current()
-            }
+            await settle([view.scrollView] + panels)
             guard current() else { throw CancellationError() }
             guard let short = panels.indices.filter({ !isOpen(panels[$0]) }).max(by: {
                 panels[$0].contentSize.height - panels[$0].bounds.height < panels[$1].contentSize.height - panels[$1].bounds.height
@@ -309,23 +322,9 @@ extension BrowserTab {
             let gained = panels[short].bounds.height - heights[short]
             guard gained > 1 else { break }
             extra *= (panels[short].contentSize.height - heights[short]) / gained
-            guard Self.canDraw(CGSize(width: document.width, height: document.height + extra)) else { break }
+            guard PageDocument.canDraw(CGSize(width: document.width, height: document.height + extra)) else { break }
         }
         return zip(panels, loaded).allSatisfy { isOpen($0) || $0.bounds.height + UIScrollView.panelSlack >= $1 }
-    }
-
-    /// Checks every 50 ms, for at most two seconds. WebKit reports a panel's new size from the page's own process.
-    private static func poll(_ done: () -> Bool) async {
-        for _ in 0..<40 {
-            if done() { return }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-    }
-
-    /// At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
-    private static func canDraw(_ size: CGSize) -> Bool {
-        size.width > 0 && size.height > 0 && size.width <= 14_400 && size.height <= 32_768 &&
-            size.width * size.height <= 16 * 1024 * 1024
     }
 
     func present(_ document: PageDocument, markup: Bool) {
@@ -383,13 +382,14 @@ private extension WKWebView {
     }
 
     var panelsHidingContent: [UIScrollView] {
-        func panels(in view: UIView) -> [UIScrollView] {
-            view.subviews.filter { !$0.isHidden }.flatMap { child in
-                if let panel = child as? UIScrollView, panel.hidesContent { return [panel] }
-                return panels(in: child)
-            }
+        var pending = scrollView.subviews
+        var found: [UIScrollView] = []
+        while let child = pending.popLast() {
+            guard !child.isHidden else { continue }
+            if let panel = child as? UIScrollView, panel.hidesContent { found.append(panel) }
+            else { pending.append(contentsOf: child.subviews) }
         }
-        return panels(in: scrollView)
+        return found
     }
 
     /// Where the panel is in the document, whatever the page is pinched to.
@@ -470,6 +470,14 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         }
     }
 
+    // Leave room for the PDF, image copy and PNG encoder. The bitmap gets at most a
+    // quarter of the remaining process budget and never more than 64 MiB.
+    nonisolated static func canDraw(_ size: CGSize, available: Int = os_proc_available_memory()) -> Bool {
+        let pixels = min(16 * 1024 * 1024, available / 16)
+        return size.width >= 1 && size.height >= 1 && size.width <= 14_400 && size.height <= 32_768 &&
+            size.width * size.height <= CGFloat(pixels)
+    }
+
     // A tab can invalidate its request immediately. Only the worker finishing can free the bitmap budget.
     @MainActor private static var convertingScreenshot = false
 
@@ -489,6 +497,7 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         output: @Sendable (Data) throws -> Output
     ) async throws -> Output {
         try Task.checkCancellation()
+        guard canDraw(size) else { throw CocoaError(.fileReadTooLarge) }
         let invalid = CocoaError(.fileReadCorruptFile)
         guard let provider = CGDataProvider(data: pdf as CFData), let pages = CGPDFDocument(provider),
               pages.numberOfPages > 0,

@@ -10,6 +10,13 @@ final class OfflineArticleStore {
     private(set) var parsed: Set<UUID> = []
     private(set) var failed: Set<UUID> = []
     private let files: OfflineArticles
+    // One inert document per profile. Calls use local templates, never page navigation or
+    // shared DOM state, so concurrent saves cannot replace each other's article.
+    @ObservationIgnored private lazy var parser: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        return WKWebView(frame: .zero, configuration: config)
+    }()
 
     init(directory: URL) { files = OfflineArticles(directory: directory) }
 
@@ -35,15 +42,11 @@ final class OfflineArticleStore {
             let html = try await files.fetch(page.url)
             // A detached template never loads the page's images or executes its scripts.
             // Only plain article text goes to disk and to the offline viewer.
-            let config = WKWebViewConfiguration()
-            config.websiteDataStore = .nonPersistent()
-            let parser = WKWebView(frame: .zero, configuration: config)
             await PageScripts.load()
             let result = try await parser.callAsyncJavaScript("return " + PageScripts.app.call("OfflineArticle", "html"),
                                                                 arguments: ["html": html], in: nil, contentWorld: .defaultClient)
             guard let text = result as? String, !text.isEmpty else { throw URLError(.cannotDecodeContentData) }
-            // The parser's page process launches cold, and it is still starting up after a first trivial call
-            // answers, so the extraction carries that cost. UI tests time it apart from the write and row update.
+            // The first extraction may launch the parser process. Track it separately from the write.
             parsed.insert(page.id)
             let copy = try await files.write(text)
             guard !browser.retired, let index = browser.profile.readingList.firstIndex(where: { $0.id == page.id }) else {

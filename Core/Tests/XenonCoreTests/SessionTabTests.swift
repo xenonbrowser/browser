@@ -191,6 +191,20 @@ extension BrowserSessionTests {
         }
     }
 
+    func testScreenshotRefusesAnOversizedBitmapBeforeConversion() async throws {
+        // The PDF may arrive after the preflight budget has changed. Exercise the
+        // conversion boundary directly with a wide but cheap one-row document.
+        let box = CGRect(x: 0, y: 0, width: 14_401, height: 1)
+        let pdf = UIGraphicsPDFRenderer(bounds: box).pdfData {
+            $0.beginPage()
+            $0.cgContext.fill(box)
+        }
+        do {
+            _ = try await PageDocument.screenshot(pdf: pdf, size: box.size)
+            XCTFail("Allocated a bitmap beyond the capture limit")
+        } catch CocoaError.fileReadTooLarge {}
+    }
+
     func testScreenshotAllowsOnlyOnePixelOfPageSizeRounding() async throws {
         let box = CGRect(x: 0, y: 0, width: 8, height: 8)
         let pdf = UIGraphicsPDFRenderer(bounds: box).pdfData {

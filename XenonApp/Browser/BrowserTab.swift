@@ -156,7 +156,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var documents = 0
     /// How often the tab set out for another page, so that a late answer about an earlier link is let go.
     private(set) var departures = 0
-    var screenshotID: UUID?
+    var screenshotID: UUID? {
+        didSet { if screenshotID == nil { screenshotDrawn?.finish() } }
+    }
+    var screenshotDrawn: AsyncStream<Void>.Continuation?
     var screenshotRestore: Task<Void, Never>?
     let pageShare = PagePresentation()
     weak var presentedDocument: PageDocument?
