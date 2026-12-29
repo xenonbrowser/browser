@@ -138,7 +138,8 @@ public struct BrowserLayout {
 
     /// Keep a help bubble attached to the icon. Prefer above, then below.
     /// When stacked buttons block both, use the wider side for one-tap switching.
-    public static func infoPopover(in pane: CGSize, button: CGRect, avoiding buttons: [CGRect], height: CGFloat)
+    public static func infoPopover(in pane: CGSize, button: CGRect, avoiding buttons: [CGRect],
+                                   height: CGFloat, sideHeight: CGFloat? = nil)
         -> (frame: CGRect, vertical: Bool) {
         let margin: CGFloat = 8
         let bounds = CGRect(origin: .zero, size: pane).insetBy(dx: margin, dy: margin)
@@ -163,11 +164,20 @@ public struct BrowserLayout {
         let sideWidth = min(popoverWidth, room - 12)
         if sideWidth == popoverWidth {
             let sideX = left ? button.minX - 12 - sideWidth : button.maxX + 12
-            let h = min(height, bounds.height)
-            let y = min(max(bounds.minY, button.midY - h / 2), bounds.maxY - h)
-            let side = CGRect(x: sideX, y: y, width: sideWidth, height: h)
-            if !neighbors.contains(where: { side.contains(CGPoint(x: $0.midX, y: $0.midY)) }) {
-                return (side, false)
+            // Choose the gap beside the anchor independently of how the narrower text wraps.
+            // A longer explanation can scroll within that gap without covering another button.
+            var top = bounds.minY, bottom = bounds.maxY
+            for neighbor in neighbors where neighbor.maxX > sideX && neighbor.minX < sideX + sideWidth {
+                if neighbor.midY < button.midY {
+                    top = max(top, neighbor.maxY)
+                } else {
+                    bottom = min(bottom, neighbor.minY)
+                }
+            }
+            if top <= button.minY, bottom >= button.maxY, bottom - top >= 50 {
+                let h = min(sideHeight ?? height, bottom - top)
+                let y = min(max(top, button.midY - h / 2), bottom - h)
+                return (CGRect(x: sideX, y: y, width: sideWidth, height: h), false)
             }
         }
         return (vertical(preferUp), true)

@@ -25,6 +25,17 @@ struct BrowserLayoutTests {
         let crowded = BrowserLayout.infoPopover(in: CGSize(width: 720, height: 640), button: button,
             avoiding: [button.offsetBy(dx: 0, dy: -48), button.offsetBy(dx: 0, dy: 48)], height: 112)
         #expect(!crowded.vertical && crowded.frame.minX > button.maxX)
+
+        // Wrapping at the side width makes the text taller and reaches the next column's button.
+        let neighbor = button.offsetBy(dx: 160, dy: 80)
+        let targets = [button.offsetBy(dx: 0, dy: -48), button.offsetBy(dx: 0, dy: 48), neighbor]
+        for height: CGFloat in [112, 200] {
+            let panel = BrowserLayout.infoPopover(in: CGSize(width: 720, height: 640), button: button,
+                                                  avoiding: targets, height: height)
+            #expect(panel.frame.width == BrowserLayout.popoverWidth)
+            #expect(panel.frame.maxY <= neighbor.minY)
+            #expect(panel.frame.minY < button.midY && panel.frame.maxY > button.midY)
+        }
     }
 
     @Test func aStartPagePreviewBuildsOnlyTheFavoritesItsCardCanShow() {

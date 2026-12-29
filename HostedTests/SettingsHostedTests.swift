@@ -189,6 +189,10 @@ final class SettingsHostedTests: HostedView {
         try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY))
         let explanation = try await help("sell or share", in: window)
         let text = try XCTUnwrap(explanation.accessibilityLabel)
+        try await settledElement("Close help", in: window)
+        let modal = elements(in: window) { $0.accessibilityViewIsModal }
+        XCTAssertTrue(modal.contains { accessible(text, in: $0) != nil && accessible("Close help", in: $0) != nil },
+                      "VoiceOver must enter a modal containing the explanation and Close help")
         try await press("About " + privacy, in: window)
         try await awaitNoElement(text, in: window)
         try await value(privacy, equals: original, in: window)
