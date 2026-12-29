@@ -32,17 +32,18 @@
   // ponytail: resting for four times what a check took leaves the page most of its time. Under constant
   // changes a site's own theme switch waits that long.
   let frame = null, rested = 0;
+  const check = () => {
+    cancelAnimationFrame(frame);
+    frame = null;
+    const start = performance.now();
+    apply(!authorDark());
+    const end = performance.now();
+    rested = end + 4 * (end - start);
+  };
   const refresh = () => {
-    frame ??= requestAnimationFrame(function check() {
-      const start = performance.now();
-      if (start < rested) {
-        frame = requestAnimationFrame(check);
-        return;
-      }
-      frame = null;
-      apply(!authorDark());
-      const end = performance.now();
-      rested = end + 4 * (end - start);
+    frame ??= requestAnimationFrame(function wait() {
+      if (performance.now() < rested) frame = requestAnimationFrame(wait);
+      else check();
     });
   };
   const source = node => node?.matches?.('style:not(.darkreader), link[rel~="stylesheet" i], meta[name="color-scheme" i]');
@@ -92,6 +93,8 @@
   }
   // Whether the page is dark on its own. Other scripts in this world ask here.
   setDark.authorDark = authorDark;
+  // Runs a waiting check now, for a script about to say that the page is ready to show.
+  setDark.settle = () => { if (frame !== null) check(); };
   return globalThis.__xenonSetDark = setDark;
 })(function transform(enabled) {
   if (!enabled) {

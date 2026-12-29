@@ -173,7 +173,11 @@
     // keeps the dark page it left on screen until then. Watching ends when the document is ready.
     const reportThemed = () => {
       if (document.readyState === 'loading') return;
-      if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
+      const loading = () => globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent;
+      if (loading()) return;
+      // A check still waiting can turn Dark Reader on, which then has its own styles to load.
+      __xenonSetDark.settle();
+      if (loading()) return;
       themed.disconnect();
       document.removeEventListener('readystatechange', reportThemed);
       // A page using its own dark scheme is already ready without a fallback.
@@ -207,6 +211,7 @@
         return box.top < innerHeight && box.bottom > 0 && box.left < innerWidth && box.right > 0;
       });
       await Promise.all(inView.map(image => image.decode().catch(() => {})));
+      __xenonSetDark.settle();
       await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
       bridge.postMessage('pictured');
     })();

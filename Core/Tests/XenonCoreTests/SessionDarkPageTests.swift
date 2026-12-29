@@ -511,6 +511,42 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         tab.snapshots.releaseHeldPage()
     }
 
+    /// The picture of the previous page lifts on these reports, so a check still resting must run before each.
+    func testAWaitingSchemeCheckRunsBeforeThePageIsReportedReady() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let bridge = DarkPages(configuration: configuration, network: .ephemeral)
+        bridge.heldHeight = { 1 }
+        await bridge.prepare()
+        // The clock runs backwards, so a rest never ends on its own.
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+            let clock = -1;
+            performance.now = () => clock *= 10;
+            const handler = webkit.messageHandlers.darkPages, post = handler.postMessage.bind(handler);
+            globalThis.reports = [];
+            handler.postMessage = message => {
+              if (['themed', 'pictured'].includes(message)) reports.push(message, getComputedStyle(document.body).backgroundColor);
+              return post(message);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        bridge.install(on: configuration.userContentController, enabled: true)
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        // Dark at first, light once its style arrives, then dark again after it has loaded.
+        view.loadHTMLString("""
+            <!doctype html><html style="color-scheme:dark">
+            <style>:root { color-scheme:light !important } body { background:white }</style><body>Article
+            <script>addEventListener('load', () => document.documentElement.style.setProperty('color-scheme', 'dark', 'important'))</script>
+            """, baseURL: nil)
+        try await rendered("Page loaded", timeout: 5) { !view.isLoading }
+        let reports = try await view.callAsyncJavaScript("""
+            for (let frames = 0; frames < 300 && reports.length < 4; frames++) await new Promise(requestAnimationFrame);
+            return reports;
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(reports as? [String], ["themed", "rgb(24, 26, 27)", "pictured", "rgb(255, 255, 255)"])
+    }
+
     func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
