@@ -924,7 +924,7 @@
       "@browserLayout",
       "@coveredPage",
       "@reportFromTabs",
-      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
+      "XenonTests/BrowserSessionTests/testSettingsReturnsTheRunningErrorPageGameToIdle"
     ],
     "UI/BrowserChrome": [
       "@handlePress",
@@ -1162,12 +1162,13 @@
       "XenonTests/SiteIconLifecycleTests/testOnlyTheCurrentFavoritePhotoCanFinishEditing"
     ],
     "UI/PageErrorView": [
+      "XenonTests/AddressHostedTests/testIdleErrorPageSchedulesNoIonDriftFrames",
       "XenonTests/AddressHostedTests/testSharePresentsTheShareSheetOnAFailedPage",
       "XenonTests/SupportStoreTests/testErrorPagesTakeThePanesThemeAndCertificateWarningsStayAmber",
       "XenonTests/SupportStoreTests/testIonDriftObstaclesStandOutInEveryTheme",
       "XenonTests/SupportStoreTests/testErrorPageActionsCoverCloseTabFallbackAndDistinctPrimaryControls",
       "@failedAddress",
-      "XenonTests/BrowserSessionTests/testTheErrorPageStopsDrawingWhileSettingsCoverIt"
+      "XenonTests/BrowserSessionTests/testSettingsReturnsTheRunningErrorPageGameToIdle"
     ],
     "UI/ConnectionPanel": [
       "@blockedPopUps",

@@ -287,6 +287,16 @@ final class AddressHostedTests: HostedView {
         try await dismissShareSheet(in: window)
     }
 
+    func testIdleErrorPageSchedulesNoIonDriftFrames() {
+        func frames(_ phase: IonDriftGame.Phase, covered: Bool = false) -> [Date] {
+            let schedule = PageErrorView.stageSchedule(for: phase, active: true, covered: covered)
+            return Array(schedule.entries(from: Date(timeIntervalSinceReferenceDate: 0), mode: .normal).prefix(2))
+        }
+        XCTAssertEqual(frames(.playing).count, 2)
+        XCTAssertEqual(frames(.playing, covered: true), [])
+        XCTAssertEqual(frames(.idle), [])
+    }
+
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() async throws {
         let (window, url) = try await failedPage()
         try await press("PageErrorDetailsToggle", in: window)

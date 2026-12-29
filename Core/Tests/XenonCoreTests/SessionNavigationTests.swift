@@ -1181,7 +1181,7 @@ extension BrowserSessionTests {
         }
     }
 
-    func testTheErrorPageStopsDrawingWhileSettingsCoverIt() async throws {
+    func testSettingsReturnsTheRunningErrorPageGameToIdle() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         // Neither the walkthrough nor What's New may cover the page first.
@@ -1189,8 +1189,17 @@ extension BrowserSessionTests {
         fixture.defaults.set(BrowserStore.version, forKey: "xenon.version")
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
-        let local = try pagesWithABrokenLink(), broken = try local.url("/broken")
+        let stop = try publishAccessibility()
+        defer { stop() }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        // Drive the real navigation failure callback without a network or a competing load completion.
+        view.navigationDelegate = nil
+        let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
+        let page = try XCTUnwrap(URL(string: "https://offline.example/"))
+        tab.webView(view, didStartProvisionalNavigation: attempt)
+        tab.webView(view, didFailProvisionalNavigation: attempt,
+                    withError: URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: page]))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene), settings = SettingsView.Presentation()
         window.rootViewController = UIHostingController(rootView:
@@ -1198,30 +1207,12 @@ extension BrowserSessionTests {
                 .environment(\.scenePhase, .active).defaultAppStorage(fixture.defaults))
         window.isHidden = false
         defer { window.isHidden = true; window.rootViewController = nil }
-        await failing(tab) { tab.load(broken) }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        /// How many of the next pictures of the pane differ from the one before.
-        func changes() async -> Int {
-            var changed = 0, last: Data?
-            for _ in 0..<6 {
-                await ScreenRefreshes.wait(9)
-                let frame = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-                    // Asking for a new layout would draw a paused scene again.
-                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-                }.pngData()
-                if last != nil, frame != last { changed += 1 }
-                last = frame
-            }
-            return changed
+        try await activate("IonDriftCue", in: window)
+        try await control("IonDriftScore", in: window)
+        settings.isPresented = true
+        try await rendered("Settings returned the running game to idle") {
+            self.accessible("IonDriftCue", in: window) != nil && self.accessible("IonDriftScore", in: window) == nil
         }
-        for covered in [false, true, false] {
-            settings.isPresented = covered
-            _ = await changes() // The change itself may still be drawing.
-            let count = await changes()
-            if covered { XCTAssertEqual(count, 0) } else { XCTAssertGreaterThan(count, 0) }
-        }
-        withExtendedLifetime(local) {}
     }
 
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
