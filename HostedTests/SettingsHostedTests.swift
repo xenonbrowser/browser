@@ -84,6 +84,16 @@ final class SettingsHostedTests: HostedView {
         XCTAssertNil(accessible("Hide Status Bar", in: window))
     }
 
+    func testToolbarPreviewShowsTheButtonsBeforeTheWindowHasASize() async throws {
+        let host = try await toolbarBrowser("tabs,handle,share")
+        let view = ToolbarSettings().environment(\.browserWindow, BrowserWindow(size: .zero, folds: false))
+        let window = try host.mount(view)
+        let preview = try await settledElement("Toolbar preview", in: window)
+        let summary = try XCTUnwrap(preview.accessibilityValue)
+        XCTAssertTrue(summary.contains("Tabs") && summary.contains("Share"), summary)
+        XCTAssertFalse(summary.contains("More, "), summary)
+    }
+
     /// SwiftUI can redraw while it is being told of the change, and is not told a second time.
     func testSettingsIsAlreadyOpenWhenItsPresenterHearsOfTheChange() {
         let settings = SettingsView.Presentation()

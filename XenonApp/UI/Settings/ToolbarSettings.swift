@@ -85,7 +85,7 @@ struct ToolbarSettings: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
+                ToolbarPreview(window: window.previewSize(for: layout),
                                layout: layout, style: style,
                                storedTop: layouts.addressAtTop(layout),
                                hidden: canHide ? recall.style : nil, size: recall.size,

@@ -1,0 +1,6 @@
+{"entries": [
+  {"category": "Fixed", "summary": "The address stays readable in narrow windows, and you can pull it toward the center to open tabs after using Move Aside."},
+  {"category": "Fixed", "summary": "The Start Page keeps its spacing when you edit an address and no longer shows a connection button without a website."},
+  {"category": "Fixed", "summary": "Toolbar and More fit in the toolbar editor at larger text sizes and in narrow windows. The Bottom Bar’s edge tab stays at the same height when you drag it."},
+  {"category": "Fixed", "summary": "The toolbar preview appears when Settings opens, and Hide Status Bar appears only in layouts that support it."}
+]}

@@ -857,6 +857,11 @@ struct BrowserWindow: Equatable {
     var display: ToolbarLayout
     var layout: ToolbarLayout { ToolbarLayout(window: size) }
 
+    func previewSize(for layout: ToolbarLayout) -> CGSize {
+        guard layout == self.layout, size.width > 0, size.height > 0 else { return layout.sample(folds: folds) }
+        return size
+    }
+
     /// The display whose Browser Layout a sample of `layout` shows: the other one of a foldable, or this one.
     func display(sampling layout: ToolbarLayout) -> ToolbarLayout {
         folds && layout != self.layout ? layout : display
