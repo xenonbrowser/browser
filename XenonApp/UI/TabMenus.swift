@@ -519,7 +519,7 @@ struct ProfileMenu: View {
                     if next.id != current.id || profiles.focus != nil {
                         LabeledContent("New Browsing", value: next.name)
                             .font(.subheadline)
-                            .foregroundStyle(theme.secondary)
+                            .foregroundStyle(theme.detailInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(profiles.choices) { item in

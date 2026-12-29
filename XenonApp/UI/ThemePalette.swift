@@ -22,6 +22,7 @@ struct XenonTheme {
     private(set) var collection: Collection
     let tint: Color
     let ink: Color
+    var detailInk: Color { ink.opacity(0.72) }
     let paper: Color
     let mist: Color
     let panel: Color
