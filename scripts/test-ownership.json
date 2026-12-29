@@ -1120,6 +1120,7 @@
       "@savedSettings"
     ],
     "UI/Settings/Shared/ShownItemsEditor": [
+      "XenonTests/SettingsHostedTests/testAddingToolbarButtonKeepsNearbyChoicesInView",
       "@lockedFeedback",
       "@overflow",
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections"
