@@ -1174,7 +1174,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
             cookieAnswers = answersCookies ? cookieAnswers ?? source.map {
                 WKUserScript(source: $0, injectionTime: .atDocumentEnd,
-                             forMainFrameOnly: false, in: PageTools.consentWorld)
+                             forMainFrameOnly: true, in: PageTools.consentWorld)
             } : nil
             installScripts(in: view, dark: dark)
         } else {
@@ -1478,7 +1478,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)
         if let readerEngine { controller.addUserScript(readerEngine) }
-        if answersCookies, let cookieAnswers { controller.addUserScript(cookieAnswers) }
+        if answersCookies, let cookieAnswers {
+            controller.addUserScript(cookieAnswers)
+            controller.addUserScript(PageTools.consentFrameProbe)
+        }
+    }
+
+    func answerCookies(in frame: WKFrameInfo) {
+        guard !frame.isMainFrame, answersCookies, let cookieAnswers else { return }
+        loadedWebView?.evaluateJavaScript(cookieAnswers.source, in: frame, in: PageTools.consentWorld, completionHandler: nil)
     }
 
     private func observeWebView(_ webView: WKWebView) {

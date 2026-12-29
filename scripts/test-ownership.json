@@ -649,6 +649,7 @@
       "XenonTests/BrowserSessionTests/testBannerWithOnlyACurrentRuleSavesOnlyRequiredCookies",
       "XenonTests/BrowserSessionTests/testBannerWithACategoryItsRuleDoesNotKnowIsLeftOpen",
       "XenonTests/BrowserSessionTests/testOneTrustSavesOnlyRequiredCookies",
+      "XenonTests/BrowserSessionTests/testOneTrustInCrossOriginFrameOfPrivateTab",
       "XenonTests/BrowserSessionTests/testOneTrustRejectsOptionalCookiesWithoutASettingsButton",
       "XenonTests/BrowserSessionTests/testOneTrustLeavesAnUnconfirmedChoiceOpenWithoutAVisibleRejection",
       "XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff",
