@@ -370,6 +370,7 @@
       "XenonTests/SessionDarkPageTests/testOffOnlySamplesMainFrameEdgesOncePerPaint",
       "XenonTests/SessionDarkPageTests/testToggleReachesAFrameStillLoadingAnImage",
       "XenonTests/SessionDarkPageTests/testBackRestoresTheCurrentDarkPagePreference",
+      "XenonTests/SessionDarkPageTests/testBackThemesFramesCachedWithDarkPagesOff",
       "XenonTests/SessionDarkPageTests/testAWaitingSchemeCheckRunsBeforeThePageIsReportedReady",
       "XenonTests/SessionDarkPageTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
       "XenonTests/SessionDarkPageTests/testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt",

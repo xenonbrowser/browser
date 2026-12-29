@@ -189,9 +189,7 @@ authorDark => {
   addEventListener('pageshow', async event => {
     hidden = false;
     if (event.persisted) {
-      const active = await bridge.postMessage('restored');
-      if (typeof globalThis.__xenonSetDark === 'function') __xenonSetDark(active);
-      else if (active) await bridge.postMessage('enable');
+      await bridge.postMessage({restored: typeof globalThis.__xenonSetDark === 'function'});
       bridge.postMessage('pictured');
     }
     refreshEdge();

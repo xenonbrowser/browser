@@ -531,6 +531,36 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertFalse(tab.isDarkPage)
     }
 
+    func testBackThemesFramesCachedWithDarkPagesOff() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            let frame = path == "/first" ? "<iframe src='/child'></iframe>" : ""
+            return ("text/html", Data("<body style='background:white'>Article\(frame)</body>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let first = try local.url("/first"), second = try local.url("/second")
+        await completedNavigation(of: tab) { tab.load(first) }
+        _ = try await view.evaluateJavaScript("frames[0].cached = true")
+        await completedNavigation(of: tab) { tab.load(second) }
+        tab.toggleDarkPage()
+        await completedNavigation(of: tab) { tab.goBack() }
+        let colours = try await underHostCeiling("Cached main frame did not darken") {
+            try await view.callAsyncJavaScript("""
+                const background = w => w.getComputedStyle(w.document.body).backgroundColor;
+                while (background(window) === 'rgb(255, 255, 255)') await new Promise(requestAnimationFrame);
+                return [background(window), frames[0].cached ? background(frames[0]) : 'reloaded'];
+                """, contentWorld: .page) as? [String] ?? []
+        }
+        XCTAssertEqual(colours, ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
+    }
+
     func testLightNavigationOnlyCapturesThePageForReload() async throws {
         final class CountingView: WKWebView {
             var captures = 0

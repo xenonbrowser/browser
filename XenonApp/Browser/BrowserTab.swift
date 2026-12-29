@@ -1607,7 +1607,7 @@ extension BrowserTab: WKNavigationDelegate {
         displayedScheme = webView.url?.scheme?.lowercased()
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
-        darkPages?.committed()
+        darkPages?.committed(item: item)
         lastDarkPreference = wantsDarkPage(url, in: webView)
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)

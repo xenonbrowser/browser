@@ -37,6 +37,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private static let frameLimit = 64
     private var frames: [(id: String, info: WKFrameInfo)] = []
     private var unthemedFrames: [WKFrameInfo] = []
+    private weak var historyItem: WKBackForwardListItem?
+    private let cachedFrames = NSMapTable<WKBackForwardListItem, NSArray>.weakToStrongObjects()
     private var hasTheme = false
     // All frames share one document budget. Never queue excess work. Reserve bytes in
     // bounded chunks as they arrive so pending requests don't starve another frame.
@@ -94,7 +96,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         unthemedFrames.append(frame)
     }
 
-    func committed() {
+    func committed(item: WKBackForwardListItem? = nil) {
+        // Unthemed frames have no pageshow listener to register them again. Don't
+        // keep history items alive, or use their targets for an ordinary reload.
+        if let historyItem, !unthemedFrames.isEmpty {
+            cachedFrames.setObject(unthemedFrames as NSArray, forKey: historyItem)
+        }
+        historyItem = item
         enabled = installed ?? false
         hasTheme = enabled
         policyTransition = false
@@ -141,9 +149,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
                 view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
             }
-            if !hasTheme { start(in: nil) }
             for frame in unthemedFrames { start(in: frame) }
             unthemedFrames.removeAll()
+            if !hasTheme { start(in: nil) }
         }
         evaluate("globalThis.__xenonSetDark?.(\(enabled)); globalThis.__xenonReportBackground?.()", in: view,
                  includeMain: hasTheme)
@@ -189,11 +197,15 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             return replyHandler(nil, nil)
         }
         if message.frameInfo.isMainFrame, message.body as? String == "rebuilding" { return replyHandler(heldHeight?(), nil) }
-        // A page-cache restore reports its pictures once it has the current theme again.
-        if message.body as? String == "restored" { return replyHandler(enabled, nil) }
-        if message.frameInfo.isMainFrame, message.body as? String == "enable", enabled, let view = message.webView {
-            hasTheme = false
-            apply(to: view, enabled: true)
+        // Only a persisted pageshow means WebKit reused the original scripts and frames.
+        if message.frameInfo.isMainFrame, let restored = (message.body as? [String: Bool])?["restored"],
+           let view = message.webView {
+            hasTheme = restored
+            if let historyItem, let cached = cachedFrames.object(forKey: historyItem) as? [WKFrameInfo] {
+                unthemedFrames = cached
+                cachedFrames.removeObject(forKey: historyItem)
+            }
+            if enabled || hasTheme { apply(to: view, enabled: enabled) }
             return replyHandler(nil, nil)
         }
         let child = message.body as? [String: String]
