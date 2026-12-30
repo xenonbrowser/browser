@@ -433,17 +433,10 @@ struct TabOverview: View {
                            menuAction: menuAction, feedback: .actionOwned) {
                 openTab(in: page ?? regular, shape)
             }
-            // With no tab in front there is no page menu to carry the keyboard's New Tab and New Private Tab.
-            .keyboardShortcut(browser.tabManager.selectedTab == nil ? KeyboardShortcut("t") : nil)
-            .background {
-                if browser.tabManager.selectedTab == nil {
-                    Button("New Private Tab") {
-                        openTab(in: pages[0], shape)
-                    }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .opacity(0)
-                    .accessibilityHidden(true)
-                }
+            .onChange(of: browser.screenCommand) { _, command in
+                guard command == .newTab || command == .newPrivateTab else { return }
+                browser.screenCommand = nil
+                openTab(in: command == .newPrivateTab ? pages[0] : page ?? regular, shape)
             }
             .frame(width: side, height: side)
             .foregroundStyle(Color.white)

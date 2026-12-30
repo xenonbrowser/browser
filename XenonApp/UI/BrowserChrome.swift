@@ -167,20 +167,6 @@ func browserShortcuts<Actions: View>(haptics: BrowserHaptics, openSettings: @esc
     actions()
     Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol,
            action: haptics.toolbarAction(.settings, perform: openSettings))
-        .keyboardShortcut(",")
-}
-
-/// The lock removes the page menu, but its tab shortcuts must still reach this window.
-@MainActor @ViewBuilder
-func tabShortcuts(in tabs: TabManager, for tab: BrowserTab, @ViewBuilder newWindow: () -> some View) -> some View {
-    // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
-    Button(ToolbarButton.newTab.title, systemImage: ToolbarButton.newTab.symbol) { tabs.newTab() }
-        .keyboardShortcut("t")
-    Button(ToolbarButton.newPrivateTab.title, systemImage: ToolbarButton.newPrivateTab.symbol) { tabs.newTab(isPrivate: true) }
-        .keyboardShortcut("n", modifiers: [.command, .shift])
-    newWindow()
-    Button(ToolbarButton.closeTab.title, systemImage: ToolbarButton.closeTab.symbol) { tabs.close(tab) }
-        .keyboardShortcut("w")
 }
 
 extension EnvironmentValues {
@@ -577,7 +563,13 @@ struct BrowserChrome: View {
         .onChange(of: ownsTopRow) { updateReaderInsets(pageControls.insets) }
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
         .onChange(of: recallTop, initial: true) { tab.recallTop = recallTop }
-        .onChange(of: tab.id) {
+        .onChange(of: tab.id) { old, _ in
+            // The pane outlives its tab, but an address edit ends with it. A new tab that wants the address
+            // starts its own.
+            if isEditing {
+                browser.tabManager.tabs.first { $0.id == old }?.editingAddress = false
+                isEditing = false
+            }
             tab.pageBottom = bottom
             tab.recallTop = recallTop
             updateReaderInsets(pageControls.insets)
@@ -1039,13 +1031,14 @@ struct BrowserChrome: View {
             actionButton(.moveAside, title: asideTitle)
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
-                tabShortcuts(in: browser.tabManager, for: tab) {
-                    if supportsMultipleWindows {
-                        Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
-                            openWindow(id: XenonApp.windowID)
-                        }
+                command(.newTab, symbol: ToolbarButton.newTab.symbol)
+                command(.newPrivateTab, symbol: ToolbarButton.newPrivateTab.symbol)
+                if supportsMultipleWindows {
+                    Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
+                        openWindow(id: XenonApp.windowID)
                     }
                 }
+                command(.closeTab, symbol: ToolbarButton.closeTab.symbol)
                 if !tab.isPrivate, !browser.tabManager.undoTabs.isEmpty || !browser.tabManager.recentlyClosed.isEmpty {
                     command(.reopenClosedTab, symbol: "arrow.uturn.backward")
                 }

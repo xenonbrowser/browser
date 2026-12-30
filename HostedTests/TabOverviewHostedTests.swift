@@ -168,4 +168,21 @@ final class TabOverviewHostedTests: HostedView {
         try await awaitElement("Address", in: window)
         XCTAssertEqual(tabs.tabs.count, 1)
     }
+
+    func testKeyboardCommandsWorkWithNoTabInFront() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let window = try host.mount(.browser)
+        try await awaitElement("Tabs", in: window)
+        tabs.close(try XCTUnwrap(tabs.selectedTab))
+        try await awaitElement("No Tabs", in: window)
+        tabs.perform(.settings, in: nil)
+        try await awaitElement("Browser Theme", in: window)
+        try await closeSettings(in: window)
+        try await awaitElement("No Tabs", in: window)
+        tabs.perform(.newPrivateTab, in: nil)
+        try await awaitCondition("the private tab") { !tabs.tabs.isEmpty }
+        XCTAssertEqual(tabs.tabs.map(\.isPrivate), [true])
+        try await awaitNoElement("No Tabs", in: window)
+    }
 }

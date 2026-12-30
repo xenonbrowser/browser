@@ -1391,6 +1391,8 @@ final class BrowserStore {
     }
 
     var handoffTab: UUID?
+    /// A keyboard command for the screen in front: Settings, or a new tab on the page the tab overview shows.
+    var screenCommand: BrowserCommand?
     var requestedReportFix: UUID?
     /// A followed report whose fix didn’t work, waiting for the window to open a new one like it.
     var stillHappeningReport: FollowedReport?

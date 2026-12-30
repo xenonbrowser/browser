@@ -72,10 +72,17 @@ struct BrowserRootView: View {
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
     private var browserScene: some View {
-        let acceptsCommands = !browser.showsWalkthrough && !showsTabOverview && !showsSettings && sheet == nil
+        let acceptsCommands = !browser.showsWalkthrough && !showsSettings && sheet == nil
         return NavigationStack { workspace.statusClusterInCorner() }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(\.browserTab, acceptsCommands ? browser.tabManager.activeTab : nil)
+        .focusedSceneValue(acceptsCommands ? browser : nil)
+        .focusedSceneValue(\.browserTab, acceptsCommands && !showsTabOverview ? browser.tabManager.activeTab : nil)
+        .onChange(of: browser.screenCommand) { _, command in
+            // The overview answers for itself.
+            guard command == .settings, !showsTabOverview, let tab = browser.tabManager.activeTab else { return }
+            browser.screenCommand = nil
+            openSettings(isPrivate: tab.isPrivate, tab: tab)
+        }
         .onChange(of: focusedTab?.id) { _, _ in
             if let focusedTab { browser.tabManager.activatePane(focusedTab) }
         }
@@ -83,17 +90,6 @@ struct BrowserRootView: View {
             if scenePhase == .active, !showsTabOverview, !showsSettings, sheet == nil,
                let tab = browser.tabManager.activeTab {
                 PageActivity(tab: tab)
-                if acceptsCommands, browser.privacy.isLocked(tab) {
-                    // Like the empty tab overview, the lock has no page menu to carry the shortcuts.
-                    browserShortcuts(haptics: browser.haptics, openSettings: {
-                        openSettings(isPrivate: true, tab: tab)
-                    }) {
-                        tabShortcuts(in: browser.tabManager, for: tab) {}
-                    }
-                    .opacity(0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
             }
         }
     }
@@ -669,7 +665,8 @@ struct BrowserRootView: View {
     }
 
     private func overviewHeaderPadding(in proxy: GeometryProxy) -> CGFloat {
-        guard let windowScene else { return 0 }
+        // A window being closed has no coordinate space, whatever its type says, and reading it crashes.
+        guard let windowScene, windowScene.activationState != .unattached else { return 0 }
         let size: CGSize
         if #available(iOS 26, *) {
             size = windowScene.effectiveGeometry.coordinateSpace.bounds.size

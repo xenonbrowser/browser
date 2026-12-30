@@ -190,6 +190,28 @@ final class AddressHostedTests: HostedView {
         XCTAssertNotNil(accessible(address, in: window), "The window kept the unfocused regular page")
     }
 
+    /// The pane keeps one address field for every tab it shows, so a tab taking the pane must not inherit the edit.
+    func testAnAddressEditEndsWithItsTab() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let first = try XCTUnwrap(tabs.selectedTab)
+        let window = try host.mount(.browser)
+        let field = try await edit(first, in: window)
+        field.insertText("draft")
+        try await awaitElement("draft, Search", in: window)
+        tabs.perform(.newTab, in: first)
+        let second = try XCTUnwrap(tabs.selectedTab)
+        try await awaitCondition("An empty address in the new tab") {
+            second.editingAddress && !first.editingAddress && self.elements(in: window, firstOnly: true) {
+                ($0 as? UITextView).map { $0.isFirstResponder && $0.text.isEmpty } == true
+            }.first != nil
+        }
+        tabs.perform(.closeTab, in: second)
+        try await awaitNoElement("Cancel", in: window)
+        XCTAssertIdentical(tabs.selectedTab, first)
+        XCTAssertFalse(first.editingAddress)
+    }
+
     func testTypingReplacesOnlyTheCompletedAddressSuffix() async throws {
         let host = try await HostedBrowser(in: self)
         let tab = host.browser.tabManager.newTab(isPrivate: true)

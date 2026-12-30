@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Command-W closes the tab in front, not the whole window. Shift-Command-W closes the window."},
+  {"category": "Fixed", "summary": "Command-T, Shift-Command-N and Command-comma work without opening the menu first."}
+]}

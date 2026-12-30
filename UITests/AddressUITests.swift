@@ -164,11 +164,19 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.disappears())
         app.typeKey("[", modifierFlags: [.command, .shift])
         XCTAssertTrue(saved.appears())
-        openPageMenu()
-        chooseMenuItem("Tab Actions", "Close Tab")
+        // Close Tab closes only this one. The system's own Command-W closes the window, with every tab in it.
+        app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(saved.disappears())
+        XCTAssertTrue(tabs.exists, "Command-W must leave the window open")
         awaitFixtureResponse(for: "/saved", createsPage: true) { app.typeKey("t", modifierFlags: [.command, .shift]) }
         XCTAssertTrue(saved.appears())
         XCTAssertEqual(tabs.value as? String, count)
+        // With every tab closed, one more Command-W still leaves the window open. A tap shows it: before one, XCTest
+        // waits for the system to finish closing a window, and a key would launch Xenon again.
+        for _ in 0..<(Int(count) ?? 0) { app.typeKey("w", modifierFlags: .command) }
+        XCTAssertTrue(app.staticTexts["No Tabs"].appears())
+        app.typeKey("w", modifierFlags: .command)
+        app.buttons["New tab"].firstMatch.tap()
+        XCTAssertTrue(app.textFields.firstMatch.appears(), "Command-W must leave an empty window open")
     }
 }
