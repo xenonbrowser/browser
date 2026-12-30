@@ -291,6 +291,7 @@ final class ViewportUITests: BrowserUITests {
     }
 
     func testSafeAreaPaddingDoesNotMoveTheArticleWhenToolbarsHideAndReturn() throws {
+        configure(["-xenon.pill.buttons": Self.standardButtons])
         let page = try openReadingFixture(path: "safe-area")
         let article = page.staticTexts["Long article"]
         let scroll = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll position '")).firstMatch
@@ -317,7 +318,7 @@ final class ViewportUITests: BrowserUITests {
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
         // Unfolded defaults Move Buttons Clear of Camera off; enable it to exercise the sliding top band.
-        configure(["-xenon.toolbars.clearCamera.open": "YES"])
+        configure(["-xenon.toolbars.clearCamera.open": "YES", "-xenon.pill.buttons": Self.standardButtons])
         let page = try openReadingFixture(path: "pinned")
         let tabs = app.buttons["Tabs"].firstMatch
         // WebKit can keep the web view full-height while moving its fixed
