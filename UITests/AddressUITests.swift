@@ -156,6 +156,38 @@ final class AddressUITests: BrowserUITests {
         withExtendedLifetime(silent) {}
     }
 
+    /// Command-L attaches the hardware keyboard before an on-screen one can rise.
+    private func typeAddress(_ text: String, overPageAt url: URL) {
+        launchOntoRestoredPage(url, title: "Keyboard article")
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+        app.typeKey("l", modifierFlags: .command)
+        XCTAssertTrue(settles { app.textFields.firstMatch.value(forKey: "hasKeyboardFocus") as? Bool == true })
+        app.typeText(text)
+    }
+
+    func testArrowKeysAndReturnOpenASuggestion() throws {
+        let url = try readingFixture(title: "Keyboard article")
+        seedLibrary("-browser.bookmarks.v1", Data("""
+            [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Chapter two","createdAt":720014400,
+              "url":"\(url.appendingPathComponent("saved").absoluteString)"}]
+            """.utf8))
+        typeAddress("chapter two", overPageAt: url)
+        let search = app.buttons["chapter two, Search"]
+        let bookmark = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter two, 127.0.0.1'")).firstMatch
+        XCTAssertTrue(bookmark.appears())
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(settles { search.isSelected }, "Down did not move to the first suggestion")
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(settles { bookmark.isSelected && !search.isSelected })
+        app.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertTrue(settles { search.isSelected && !bookmark.isSelected })
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(settles { bookmark.isSelected })
+        attachScreenshot(named: "Suggestion chosen with the keyboard")
+        awaitFixtureResponse(for: "/saved") { app.typeText("\n") }
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
+    }
+
     /// Xenon's controls are not focused on the restored page, so the tab shortcuts must not depend on them having focus.
     func testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus() throws {
         // Both tabs are restored at launch. Making the second through the page menu and the address cost 13 s of a

@@ -309,6 +309,108 @@ final class AddressHostedTests: HostedView {
         withExtendedLifetime(host) {}
     }
 
+    /// A hardware key as UIKit hands it to the focused field. XCTest's own Escape never reaches the app: the simulator
+    /// swaps the on-screen keyboard for it instead.
+    private func press(_ code: UIKeyboardHIDUsage, _ character: String, on field: UITextView) {
+        final class Key: UIKey {
+            var code = UIKeyboardHIDUsage.keyboardErrorUndefined, text = ""
+            override var keyCode: UIKeyboardHIDUsage { code }
+            override var characters: String { text }
+            override var charactersIgnoringModifiers: String { text }
+            override var modifierFlags: UIKeyModifierFlags { [] }
+        }
+        final class Press: UIPress {
+            var made: Key?
+            override var key: UIKey? { made }
+            override var phase: UIPress.Phase { .began }
+        }
+        let key = Key(), press = Press()
+        key.code = code
+        key.text = character
+        press.made = key
+        field.pressesBegan([press], with: UIPressesEvent())
+    }
+
+    private func isChosen(_ label: String, in window: UIWindow) -> Bool {
+        accessible(label, in: window)?.accessibilityTraits.contains(.selected) == true
+    }
+
+    func testAnUnfinishedWordKeepsTheKeysThatChooseSuggestions() async throws {
+        let (host, window, field) = try await editPrivateTab()
+        let site = "Wikipedia, wikipedia.org"
+        field.setMarkedText("wikip", selectedRange: NSRange(location: 5, length: 0))
+        try await awaitElement(site, in: window)
+        press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+        press(.keyboardEscape, UIKeyCommand.inputEscape, on: field)
+        try await commitDisplay(of: window)
+        XCTAssertFalse(isChosen(site, in: window))
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertNotNil(field.markedTextRange)
+        field.unmarkText()
+        press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+        try await awaitCondition("The confirmed word gives Down to the suggestions") { self.isChosen(site, in: window) }
+        field.insertText("e")
+        try await awaitCondition("Typing went back to the text") { !self.isChosen(site, in: window) }
+        withExtendedLifetime(host) {}
+    }
+
+    func testEscapeClearsTheSuggestionThenLeavesTheAddress() async throws {
+        let host = try await HostedBrowser(in: self)
+        try await host.load(article())
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab), page = tab.url, site = "Wikipedia, wikipedia.org"
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        field.insertText("wikip")
+        try await awaitCondition("The address was completed") { field.text == "wikipedia.org" }
+        press(.keyboardEscape, UIKeyCommand.inputEscape, on: field)
+        try await awaitCondition("Escape removed the ending") { field.text == "wikip" }
+        press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+        try await awaitCondition("Down chose the site") { self.isChosen(site, in: window) }
+        press(.keyboardEscape, UIKeyCommand.inputEscape, on: field)
+        try await awaitCondition("Escape removed the choice") { !self.isChosen(site, in: window) }
+        XCTAssertTrue(tab.editingAddress)
+        XCTAssertEqual(field.text, "wikip")
+        press(.keyboardEscape, UIKeyCommand.inputEscape, on: field)
+        try await awaitCondition("Escape brought back the page's address") {
+            !tab.editingAddress && !field.isFirstResponder && field.text == "127.0.0.1"
+        }
+        XCTAssertEqual(tab.url, page)
+    }
+
+    func testDownLeavesAWrappedAddressFromItsLastLine() async throws {
+        let (host, window, field) = try await editPrivateTab()
+        let query = String(repeating: "paper lanterns ", count: 12) + "end"
+        field.insertText(query)
+        let search = query + ", Search"
+        try await awaitElement(search, in: window)
+        field.selectedRange = NSRange(location: 0, length: 0)
+        press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+        try await commitDisplay(of: window)
+        XCTAssertFalse(isChosen(search, in: window), "Down left the first line of a wrapped address")
+        field.selectedRange = NSRange(location: query.utf16.count, length: 0)
+        press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+        try await awaitCondition("Down left the last line") { self.isChosen(search, in: window) }
+        withExtendedLifetime(host) {}
+    }
+
+    func testReturnFillsInAChosenBangAndKeepsTheKeyboard() async throws {
+        await BangTable.loading.value
+        let (host, window, field) = try await editPrivateTab()
+        field.insertText("!git")
+        let bang = "Fill in !ghr, GitHub Repo"
+        try await awaitElement(bang, in: window)
+        for _ in 0..<12 where !isChosen(bang, in: window) {
+            press(.keyboardDownArrow, UIKeyCommand.inputDownArrow, on: field)
+            try await commitDisplay(of: window)
+        }
+        XCTAssertTrue(isChosen(bang, in: window))
+        field.insertText("\n")
+        try await awaitCondition("Ready to enter a repository") {
+            field.text == "!ghr " && field.isFirstResponder && field.selectedRange == NSRange(location: 5, length: 0)
+        }
+        XCTAssertNil(host.browser.tabManager.selectedTab?.url)
+    }
+
     func testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt() async throws {
         let host = try await HostedBrowser(in: self)
         let tab = host.browser.tabManager.newTab(isPrivate: true)

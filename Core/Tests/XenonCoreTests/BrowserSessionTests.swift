@@ -986,7 +986,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = .light
         let host = UIHostingController(rootView:
-            AddressField(tab: tab, isEditing: .constant(false), typed: .constant(""), refill: .constant(nil),
+            AddressField(tab: tab, isEditing: .constant(false), typed: .constant(""), refill: .constant(nil), choice: SuggestionChoice(),
                          handoffInset: .constant(nil), safeBottom: 0, restingWidth: 244, profileSettings: {}, pageTools: {}) {}
                 .frame(width: 244, height: 46)
                 .frame(maxHeight: .infinity, alignment: .top)

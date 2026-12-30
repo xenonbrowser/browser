@@ -276,6 +276,8 @@ struct BrowserChrome: View {
     @State private var typed = ""
     /// A suggestion to put in the address field, to be typed on to.
     @State private var refill: String?
+    /// The suggestion a hardware keyboard has moved to.
+    @State private var choice = SuggestionChoice()
 
     private var onRight: Bool { pinnedRight ?? storedRight }
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
@@ -375,7 +377,7 @@ struct BrowserChrome: View {
                             .accessibilityHidden(true)
                     }
                     if !typed.isEmpty {
-                        AddressSuggestionsPage(tab: tab, typed: $typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
+                        AddressSuggestionsPage(tab: tab, typed: $typed, choice: choice, onStartPage: showStartPage, controlsEdge: controlsEdge,
                                                controlsHeight: controlsHeight, statusLane: lane, margins: margins,
                                                fill: { refill = $0 }) { isEditing = false }
                             .id(tab.id)
@@ -628,7 +630,7 @@ struct BrowserChrome: View {
     }
 
     private func addressPill(_ controls: BrowserLayout.Controls) -> some View {
-        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill,
+        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill, choice: choice,
                      handoffInset: $handoffInset, safeBottom: safeBottom, restingWidth: controls.address.width,
                      profileSettings: { openSettings(.profiles) },
                      pageTools: { connectionTools }) {

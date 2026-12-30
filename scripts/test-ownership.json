@@ -503,6 +503,13 @@
     "typing": "XenonTests/AddressHostedTests/testTypingReplacesOnlyTheCompletedAddressSuffix",
     "filledSearch": "XenonTests/AddressHostedTests/testFillingInASearchContinuesTypingAtItsEnd",
     "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
+    "addressKeys": [
+      "XenonTests/AddressHostedTests/testAnUnfinishedWordKeepsTheKeysThatChooseSuggestions",
+      "XenonTests/AddressHostedTests/testDownLeavesAWrappedAddressFromItsLastLine",
+      "XenonTests/AddressHostedTests/testReturnFillsInAChosenBangAndKeepsTheKeyboard",
+      "XenonTests/AddressHostedTests/testEscapeClearsTheSuggestionThenLeavesTheAddress",
+      "XenonUITests/AddressUITests/testArrowKeysAndReturnOpenASuggestion"
+    ],
     "coveredPage": [
       "XenonTests/AddressHostedTests/testSuggestionsTakeTheCoveredPagesPlaceForVoiceOver",
       "XenonTests/AddressHostedTests/testSuggestionsLeaveTheOtherSplitPageReadable"
@@ -1023,6 +1030,7 @@
     ],
     "UI/AddressField": [
       "@address",
+      "@addressKeys",
       "XenonTests/AddressHostedTests/testAutofillWaitsUntilAnUnfinishedWordIsConfirmed",
       "XenonTests/AddressHostedTests/testAutofillCompletesAWordThatConfirmingShortened",
       "XenonTests/AddressHostedTests/testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt",
@@ -1291,6 +1299,7 @@
       "@connectionShare"
     ],
     "UI/AddressSuggestionsPage": [
+      "@addressKeys",
       "@bangSuggestions",
       "XenonTests/BrowserSessionTests/testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite",
       "@suggestions",

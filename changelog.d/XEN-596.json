@@ -1,3 +1,4 @@
 {"entries": [
-  {"category": "Fixed", "summary": "Typing Chinese, Japanese or Korean in the address field is no longer interrupted by autofill."}
+  {"category": "Fixed", "summary": "Typing Chinese, Japanese or Korean in the address field is no longer interrupted by autofill."},
+  {"category": "Added", "summary": "With a hardware keyboard, choose an address suggestion with the arrow keys and Return. Escape clears the choice, then leaves the address field."}
 ]}
