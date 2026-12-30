@@ -62,10 +62,10 @@ final class StartPageUITests: BrowserUITests {
             tile.press(forDuration: 1)
             let move = menu.buttons[direction]
             XCTAssertTrue(move.appears())
-            XCTAssertTrue(menu.buttons["Add Bookmark"].isHittable)
-            XCTAssertTrue(menu.buttons["Add to Reading List"].isHittable)
-            XCTAssertTrue(move.isHittable)
-            XCTAssertTrue(remove.exists && remove.isHittable, "Removal must be available without scrolling")
+            // The system can report a drawn row untappable while its menu is still opening. A clipped row stays so.
+            for row in [menu.buttons["Add Bookmark"], menu.buttons["Add to Reading List"], move, remove] {
+                XCTAssertTrue(settles { row.exists && row.isHittable }, "\(row) must be available without scrolling")
+            }
             let visible = menu.frame.intersection(app.frame)
             XCTAssertLessThanOrEqual(remove.frame.maxY, visible.maxY - move.frame.height,
                                      "Leave a full row clear below Remove from Favorites")
@@ -79,7 +79,7 @@ final class StartPageUITests: BrowserUITests {
                 remove.tap()
                 XCTAssertTrue(tile.disappears())
                 first.press(forDuration: 1)
-                XCTAssertTrue(remove.appears() && remove.isHittable)
+                XCTAssertTrue(settles { remove.exists && remove.isHittable })
                 XCTAssertFalse(menu.buttons["Move Earlier"].exists || menu.buttons["Move Later"].exists)
             }
         }

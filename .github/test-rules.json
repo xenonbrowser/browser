@@ -864,6 +864,12 @@
       "patterns": ["\\.typeKey\\(\"v\", modifierFlags: \\.command\\)"],
       "message": "test-audit ready: paste with the edit menu, which runs the same paste(_:). XCTest attaches a hardware keyboard with the key it sends, and a Command-V sent while the on-screen keyboard gives way is lost."
     },
+    "ready-row-after-long-press": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\.press\\(forDuration:[^,\\n]*\\)[^\\n]*\\n(?:(?!\\n    \\}|\\.tap\\(|\\.press\\()[\\s\\S])*?XCTAssertTrue\\((?!\\s*settles\\b)[^\\n]*\\.isHittable"],
+      "message": "test-audit ready: check a row of a long-press menu with settles { row.exists && row.isHittable }. The system can report a drawn row untappable while its menu is still opening. A clipped row stays untappable, so the check still fails for it."
+    },
     "ready-relaunch-fixture-response": {
       "paths": ["UITests"],
       "multiline": true,
