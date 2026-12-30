@@ -300,8 +300,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
     }
     private(set) var finished = false
-    /// The address history last heard from this document. Nil until the document finishes loading.
+    /// The address history last heard from this document. Nil until the document appears.
     private var recordedPage: URL?
+    /// The visit history took when a page appeared, with the page's step in the tab, until the page finishes.
+    private var openVisit: (page: URL, step: WKBackForwardListItem?, date: Date)?
     /// The visit waiting for a changed address to stay put.
     private var addressVisit: Task<Void, Never>?
     private(set) var hasRenderedDocument = false
@@ -527,7 +529,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 let state = view.backForwardList.currentItem.map { Self.publicURL($0.url) } == url
                     ? view.interactionState : nil
                 pendingLoad = PendingLoad(url: url, prefersBundled: displayedScheme == ReleaseNotes.bundledScheme,
-                                          countsAsVisit: !finished && reconstruction == nil,
+                                          countsAsVisit: !committed && reconstruction == nil,
                                           deferredUntilForeground: true, interactionState: state)
             }
         }
@@ -983,15 +985,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    /// A page is a visit once it appears, even when it is left or stopped before it finishes.
+    private func pageAppeared(_ page: URL, in webView: WKWebView) {
+        // Loading an unfinished page again is still the same visit.
+        let again = openVisit.map { HistoryEntry.key($0.page) } == HistoryEntry.key(page)
+        let date = again ? openVisit?.date : Date()
+        let recorded = recordVisit(to: page, title: name(of: page, in: webView), countsAsVisit: !again && reconstruction == nil)
+        openVisit = again || recorded ? date.map { (page, webView.backForwardList.currentItem, $0) } : nil
+    }
+
     /// Clearing history covers the page on screen, even one whose visit is still waiting.
     func dropWaitingVisit() {
         addressVisit?.cancel()
         if recordedPage != nil { recordedPage = displayedPage }
     }
 
-    private func recordVisit(to page: URL, title: String, countsAsVisit: Bool) {
+    @discardableResult
+    private func recordVisit(to page: URL, title: String, countsAsVisit: Bool) -> Bool {
+        addressVisit?.cancel()
         recordedPage = page
-        host?.recordNavigation(of: self, to: page, title: title, countsAsVisit: countsAsVisit)
+        return host?.recordNavigation(of: self, to: page, title: title, countsAsVisit: countsAsVisit) == true
     }
 
     private func name(of page: URL, in webView: WKWebView) -> String {
@@ -1096,15 +1109,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         performReload(countsAsVisit: true)
     }
 
-    /// A commit makes the document visible, but only didFinish records its visit.
-    private var hasPendingVisit: Bool {
-        currentNavigation != nil && !finished && reconstruction == nil
-    }
-
     /// Let WebKit replay its own entry. Xenon never copies the form data.
     private func performReload(countsAsVisit: Bool) {
         guard let webView = loadedWebView else { return }
-        let countsAsVisit = countsAsVisit || (committed && hasPendingVisit)
         if failedNavigation != nil {
             retryFailedNavigation(countsAsVisit: countsAsVisit)
             return
@@ -1502,6 +1509,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = true
         allowedResponse = true
         finished = true
+        openVisit = nil
         // The load that ended here may have cut short the wait of an address the page had just moved to.
         if let loadedWebView { noteDisplayedPage(in: loadedWebView) }
     }
@@ -1573,6 +1581,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             explicitSearchQuery: pendingSearchQuery,
             canKeepPage: canKeepPage
         )
+        // An error takes the place of the page that appeared. A retry counts the visit again, unless it recovers one.
+        if committed, !recovering, let visit = openVisit {
+            openVisit = nil
+            host?.withdrawVisit(of: self, to: visit.page, since: visit.date)
+        }
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
         retireNavigation()
         pickedAddress = nil
@@ -1685,6 +1698,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     self.title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                         ?? webView.url.map(Self.publicURL)?.host ?? self.url?.host
                         ?? BrowserTab.startTitle
+                    // A page that corrects its own address keeps its step. Another page of the site takes a new one.
+                    if let visit = self.openVisit, visit.step === webView.backForwardList.currentItem, webView.title?.nilIfEmpty != nil {
+                        self.host?.retitleVisit(to: visit.page, title: self.name(of: visit.page, in: webView))
+                    }
                 }
             },
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
@@ -1822,6 +1839,7 @@ extension BrowserTab: WKNavigationDelegate {
         snapshots.uncoverFirstPage(in: webView)
         applyZoom()
         historyDestination = nil
+        if let url { pageAppeared(url, in: webView) }
         if let request = historyReload {
             historyReload = nil
             if !isPrivateLocked(), !holdsCallback { applySettingsReload(request) }
@@ -1850,7 +1868,18 @@ extension BrowserTab: WKNavigationDelegate {
         noteDisplayedPage(in: webView)
         if title != resolvedTitle { title = resolvedTitle }
         if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
-        recordVisit(to: url, title: resolvedTitle, countsAsVisit: countsAsVisit)
+        // Its visit counted when it appeared. A page that has changed its address since is one visit, to the new one.
+        let moved = recordedPage.map(HistoryEntry.key) != HistoryEntry.key(url)
+        var countsAgain = moved && countsAsVisit
+        if let visit = openVisit {
+            openVisit = nil
+            if moved || !canKeepPage {
+                if host?.withdrawVisit(of: self, to: visit.page, since: visit.date) == true { countsAgain = moved }
+            } else {
+                host?.retitleVisit(to: visit.page, title: resolvedTitle)
+            }
+        }
+        recordVisit(to: url, title: resolvedTitle, countsAsVisit: countsAgain)
         if !isDisplayedInWindow() {
             onEvictionEligibilityChange?()
             guard loadedWebView === webView else { return }
@@ -1910,7 +1939,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard let destination else { return }
         let hadPage = hasRenderedDocument || navigationSuspendedInBackground
         // A provisional link over an older document does not own that document's visit.
-        let countsAsVisit = hasPendingVisit && (committed || !hasRenderedDocument)
+        let countsAsVisit = currentNavigation != nil && !committed && reconstruction == nil && !hasRenderedDocument
         let wasForm = loadedFromForm || submittingForm
         let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
         hasRenderedDocument = false
@@ -1986,7 +2015,7 @@ extension BrowserTab: WKNavigationDelegate {
               let scheme = destination.scheme?.lowercased(),
               ["http", "https", ReleaseNotes.bundledScheme].contains(scheme)
         else { return false }
-        let countsAsVisit = !restoring && !recovering
+        let countsAsVisit = !restoring && !recovering && !committed
         if isSceneBackgrounded() {
             retireNavigation()
             pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,

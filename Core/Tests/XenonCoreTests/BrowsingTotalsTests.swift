@@ -38,6 +38,9 @@ struct BrowsingTotalsTests {
             totals.add(event, at: evening, in: zone)
         }
         totals.add(.page(host: "example.com"), at: morning, in: zone)
+        // A visit taken back leaves no trace of its site.
+        totals.add(.page(host: "redirect.example"), at: morning, in: zone)
+        totals.add(.page(host: "redirect.example", -1), at: morning, in: zone)
         await totals.finish()
 
         let summary = await totals.summary()

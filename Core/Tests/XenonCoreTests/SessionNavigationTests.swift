@@ -584,8 +584,98 @@ extension BrowserSessionTests {
         _ = try await view.evaluateJavaScript("location.href = '/empty'; 0")
         await fulfillment(of: [sent], timeout: 15)
         try await rendered("WebKit returned to the article after a 204") { !view.isLoading && tab.url == page }
+        XCTAssertEqual(browser.profile.history.map(\.url), [page])
         try await assertPageTools(tab, for: page)
         withExtendedLifetime(local) {}
+    }
+
+    /// `pages` by path, each with a picture that holds up its finish until `pictures` is signalled.
+    private func pagesStillLoading(_ pages: [String: String] = [:]) async throws
+        -> (browser: BrowserStore, tab: BrowserTab, local: LocalPageFixture, pictures: DispatchSemaphore) {
+        let fixture = try BrowserFixture()
+        addTeardownBlock { @MainActor in fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let pictures = DispatchSemaphore(value: 0)
+        // Its own server, because one that waits answers nothing else.
+        let held = try LocalPageFixture { _ in
+            XCTAssertEqual(pictures.wait(timeout: .now() + 30), .success, "The test never let its picture go")
+            pictures.signal()
+            return nil
+        }
+        let picture = try held.url("/picture").absoluteString
+        let local = try LocalPageFixture { path in
+            let slow = pages[path] ?? (path.hasPrefix("/slow") ? "<title>Slow</title><p>Readable</p>" : nil)
+            return ("text/html", Data((slow.map { $0 + "<img src='\(picture)'>" } ?? "<p>Read</p>").utf8))
+        }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let window = try showing(view)
+        addTeardownBlock { @MainActor in
+            tab.loadedWebView?.stopLoading()
+            window.isHidden = true
+            pictures.signal()
+            withExtendedLifetime((held, local)) {}
+        }
+        return (browser, tab, local, pictures)
+    }
+
+    private func visits(_ browser: BrowserStore) -> [String] {
+        browser.profile.history.map { "\($0.url.path) \($0.title) \($0.visitCount)" }
+    }
+
+    func testAPageLeftBeforeItFinishesIsRecorded() async throws {
+        let (browser, tab, local, _) = try await pagesStillLoading()
+        tab.load(try local.url("/slow"))
+        try await rendered("The page that is still loading in history") { self.visits(browser) == ["/slow Slow 1"] }
+        XCTAssertFalse(tab.finished)
+        // The link goes through a redirect, which never appears.
+        let redirector = try LocalPageFixture(redirects: ["/hop": local.url("/next")]) { _ in ("text/html", Data()) }
+        let view = try XCTUnwrap(tab.loadedWebView), hop = try redirector.url("/hop")
+        await completedNavigation(of: tab) { view.evaluateJavaScript("location.href = '\(hop)'") }
+        withExtendedLifetime(redirector) {}
+        XCTAssertEqual(visits(browser), ["/next 127.0.0.1 1", "/slow Slow 1"])
+
+        // An address the person enters leaves the unfinished page the same way.
+        tab.load(try local.url("/slow-too"))
+        try await rendered("The second unfinished page in history") { self.visits(browser).first == "/slow-too Slow 1" }
+        let last = try local.url("/last")
+        await completedNavigation(of: tab) { tab.load(last) }
+        XCTAssertEqual(visits(browser), ["/last 127.0.0.1 1", "/slow-too Slow 1", "/next 127.0.0.1 1", "/slow Slow 1"])
+    }
+
+    func testAPageStoppedAndReloadedBeforeItFinishesIsOneVisit() async throws {
+        let (browser, tab, local, _) = try await pagesStillLoading()
+        tab.load(try local.url("/slow"))
+        try await rendered("The page is on screen") { tab.snapshots.hasDrawn && tab.title == "Slow" }
+        tab.reloadOrStop()
+        try await rendered("The page stopped") { !tab.isLoading }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(visits(browser), ["/slow Slow 1"])
+
+        tab.reload()
+        try await rendered("The page appeared again") { local.count("/slow") == 2 && tab.committed && tab.title == "Slow" }
+        XCTAssertEqual(visits(browser), ["/slow Slow 1"])
+        // Its page gives up its web view and comes back.
+        tab.evictPage()
+        _ = tab.displayWebView()
+        browser.returnToForeground()
+        try await rendered("The reclaimed page appeared") { local.count("/slow") == 3 && tab.committed }
+        XCTAssertEqual(visits(browser), ["/slow Slow 1"])
+    }
+
+    func testAPageThatChangesItsAddressWhileItLoadsIsOneVisit() async throws {
+        for (change, page) in [("replaceState({}, '', '/slow')", "/slow?from=mail"), ("pushState({}, '', '/slow')", "/slow-first")] {
+            let (browser, tab, local, pictures) = try await pagesStillLoading([
+                page: "<title>Slow</title><script>history.\(change); document.title = 'Final'</script>"
+            ])
+            tab.load(try local.url(page))
+            try await rendered("The page changed its address") { tab.title == "Final" }
+            XCTAssertEqual(browser.profile.history.map(\.visitCount), [1], page)
+            XCTAssertEqual(browser.profile.history.first?.title == "Final", change.hasPrefix("replace"), "Another page's title belongs to its own visit")
+            await completedNavigation(of: tab) { pictures.signal() }
+            XCTAssertEqual(visits(browser), ["/slow Final 1"], page)
+            XCTAssertEqual(browser.profile.history.first?.url, try local.url("/slow"))
+        }
     }
 
     func testAPageTheSiteOpensWithoutLoadingItIsRecorded() async throws {
@@ -1214,8 +1304,11 @@ extension BrowserSessionTests {
         // Enough of a document for WebKit to commit it: with nothing in it to draw, then with a body its page still hides.
         for body in ["<!--" + String(repeating: "x", count: 40_000) + "-->",
                      "<body style='display:none'>" + String(repeating: "<p>Hidden text</p>", count: 2000)] {
-            let tab = BrowserTab(websiteDataStore: .nonPersistent()).hosted()
-            tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let browser = await fixture.browser()
+            await browser.privacy.prepareContentRules()
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
             let window = try showing(tab.displayWebView())
             defer { window.isHidden = true }
             let page = try LocalPageFixture(truncateFirst: "/") { _ in ("text/html", Data("<!doctype html><title>Empty</title>\(body)".utf8)) }
@@ -1224,7 +1317,9 @@ extension BrowserSessionTests {
             defer { observer.cancel() }
             try await failing(tab) { tab.load(try page.url()) }
             await fulfillment(of: [committed], timeout: 0)
-            withExtendedLifetime(page) {}
+            XCTAssertEqual(browser.profile.history, [], "A page with nothing to show was never visited")
+            await completedNavigation(of: tab) { tab.retryFailedNavigation() }
+            XCTAssertEqual(browser.profile.history.map(\.visitCount), [1])
         }
     }
 

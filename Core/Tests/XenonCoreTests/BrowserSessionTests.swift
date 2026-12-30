@@ -1204,7 +1204,6 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         tab.load(page)
         _ = tab.displayWebView()
         await fulfillment(of: [requested], timeout: 15)
-        XCTAssertTrue(first.profile.history.isEmpty)
         await completedNavigation(of: tab) {
             first.privacy.updateSite(for: page) { $0.desktop = true }
             release.leave()

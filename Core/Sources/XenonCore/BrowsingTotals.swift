@@ -7,7 +7,8 @@ import Foundation
 /// files and starts new ones beside them, so no two devices ever write the same file.
 public final class BrowsingTotals: @unchecked Sendable {
     public enum Event: Sendable {
-        case page(host: String)
+        /// A page visited, or with -1 a visit taken back.
+        case page(host: String, Int = 1)
         case time(seconds: Int)
         case search(engine: String)
         /// A new tab, with how many are now open.
@@ -41,11 +42,15 @@ public final class BrowsingTotals: @unchecked Sendable {
         var last: Date
 
         mutating func add(_ event: Event, at date: Date, hour: Int) {
-            func count(_ key: String, _ amount: Int = 1) { counts[key, default: 0] += amount }
+            func added(_ amount: Int, to total: Int?) -> Int? {
+                let sum = (total ?? 0) + amount
+                return sum > 0 ? sum : nil
+            }
+            func count(_ key: String, _ amount: Int = 1) { counts[key] = added(amount, to: counts[key]) }
             switch event {
-            case .page(let host):
-                count("pages")
-                sites[host, default: 0] += 1
+            case .page(let host, let amount):
+                count("pages", amount)
+                sites[host] = added(amount, to: sites[host])
             case .time(let seconds): count("seconds.\(hour)", seconds)
             case .search(let engine): count("search.\(engine)")
             case .tab(let open):
