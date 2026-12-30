@@ -250,6 +250,11 @@
       "XenonTests/AddressHostedTests/testLockedTabIgnoresPageCommandsUntilUnlock",
       "XenonUITests/AddressUITests/testKeyboardCanLeaveALockedPrivateTab"
     ],
+    "keyboardCommands": [
+      "@lockedCommands",
+      "XenonTests/TabOverviewHostedTests/testKeyboardCommandsWorkWithNoTabInFront",
+      "XenonUITests/AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus"
+    ],
     "connectionZoom": "XenonTests/ViewportHostedTests/testConnectionZoomReplacesTheTabsOwnZoom",
     "lockedFeedback": "XenonTests/EdgeToolbarHostedTests/testTestFlightFeedbackStaysLockedInBothToolbarEditors",
     "rail": "XenonUITests/EdgeToolbarUITests/testCustomizeToolbarFromTheHandle",
@@ -650,6 +655,7 @@
   },
   "app": {
     "XenonApp": [
+      "@keyboardCommands",
       "XenonTests/SettingsHostedTests/testKeyboardChecksEachWindowOnceWithThreeSettingsPages",
       "@lockedProfileLinks",
       "XenonTests/ProfileHostedTests/testLeavingALockedProfileShowsTheOtherProfilesTheme",
@@ -764,7 +770,7 @@
       "XenonTests/BrowserSessionTests/testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory",
       "XenonTests/BrowserSessionTests/testLaunchBringsInTheKeptIconsOfALibraryListsFirstRows",
       "XenonTests/BrowserSessionTests/testOpeningALibraryListBringsInTheKeptIconsOfItsLaterRows",
-      "@lockedCommands",
+      "@keyboardCommands",
       "XenonTests/BrowserSessionTests/testSceneChangeReturnsBeforeSnapshotObserversRun",
       "XenonTests/BrowserSessionTests/testSessionSaveEndsOnceWhenExpirationOverlapsCompletion",
       "@undoArticle",
@@ -949,7 +955,7 @@
     "UI/BrowserRootView": [
       "XenonTests/SettingsHostedTests/testALinkFromOutsideWaitsForTheOpenReport",
       "@duoLayoutNames",
-      "@lockedCommands",
+      "@keyboardCommands",
       "XenonTests/BrowserSessionTests/testExistingTesterSeesTheTipOverTheRestoredWebsite",
       "@startReport",
       "@chrome",
@@ -962,7 +968,7 @@
       "XenonTests/BrowserFlowHostedTests/testSchemePromptExposesTheFullDestination",
       "XenonTests/EdgeToolbarHostedTests/testBottomBarEdgeTabLeavesTheSideToolbarHeightAlone",
       "@handlePress",
-      "@lockedCommands",
+      "@keyboardCommands",
       "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/ViewportHostedTests/testTappingTheButtonPillsHandleHidesTheToolbars",
@@ -1235,6 +1241,7 @@
       "XenonTests/BrowserSessionTests/testPrivateAddressSuggestionsOmitRegularVisits"
     ],
     "UI/TabOverview": [
+      "@keyboardCommands",
       "XenonTests/TabOverviewHostedTests/testResizingTilesReflowsWithoutRebuildingAnUnchangedCard",
       "XenonTests/TabOverviewHostedTests/testBookTilesLeaveTheFoldBetweenEqualColumns",
       "XenonTests/TabOverviewHostedTests/testLaptopTilesLeaveTheFoldBetweenRows",
@@ -1249,6 +1256,7 @@
       "@address"
     ],
     "UI/TabMenus": [
+      "@keyboardCommands",
       "XenonTests/EdgeToolbarHostedTests/testNewBrowsingHasAnOpaqueReadingSurface",
       "XenonTests/TabOverviewHostedTests/testTabOptionsConfirmOpeningAndChangingLayoutOnce",
       "@manageProfiles",
@@ -1536,6 +1544,7 @@
       "@browserLayout"
     ],
     "BrowserMenus": [
+      "@keyboardCommands",
       "@settings",
       "@search",
       "@rail",

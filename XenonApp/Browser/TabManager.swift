@@ -437,11 +437,22 @@ final class TabManager {
         close([tab.id], includingPinned: false, returningTo: source.id)
     }
 
-    /// Run a command the page menu and a hardware keyboard share, on `tab`.
-    func perform(_ command: BrowserCommand, in tab: BrowserTab) {
+    /// Run a command the page menu and a hardware keyboard share, on `tab`. The tab overview has none in front.
+    func perform(_ command: BrowserCommand, in tab: BrowserTab?) {
+        guard let tab else {
+            if !command.needsTab { browser.screenCommand = command }
+            return
+        }
         guard tabs.contains(where: { $0 === tab }) else { return }
-        guard command == .nextTab || command == .previousTab || !tab.isPrivateLocked() else { return }
+        // A locked tab accepts only the commands that leave it.
+        let leaves: [BrowserCommand] = [.newTab, .newPrivateTab, .closeTab, .settings, .nextTab, .previousTab]
+        guard leaves.contains(command) || !tab.isPrivateLocked() else { return }
         switch command {
+        // Unlike the toolbar's New Tab, which stays in private browsing, this one is always regular.
+        case .newTab: newTab()
+        case .newPrivateTab: newTab(isPrivate: true)
+        case .closeTab: close(tab)
+        case .settings: browser.screenCommand = command
         case .focusAddress: tab.wantsAddressFocus = true
         case .find: if tab.url != nil { tab.findOnPage() }
         case .reload: if tab.url != nil { tab.reloadOrStop() }

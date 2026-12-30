@@ -144,6 +144,15 @@ struct TabOptions: View {
     private var unlocked: Bool { !page.isPrivate || !browser.privacy.privateIsLocked }
 
     var body: some View {
+        button
+            .onChange(of: browser.screenCommand) { _, command in
+                guard command == .settings, let openSettings else { return }
+                browser.screenCommand = nil
+                choose(openSettings)
+            }
+    }
+
+    @ViewBuilder private var button: some View {
         if let openSettings, let layout, tools.selection == nil {
             // A native Menu detaches its ControlGroup during dismissal. Keep the
             // shortcuts and rows in one presentation until it has finished closing.
@@ -153,14 +162,6 @@ struct TabOptions: View {
             }
             .foregroundStyle(.tint)
             .help("Tab options")
-            .background {
-                if !presented {
-                    Button("Settings", action: openSettings)
-                        .keyboardShortcut(",")
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                }
-            }
             .popover(isPresented: $presented) {
                 BrowserPopover(width: typeSize.isAccessibilitySize ? 300 : 260) {
                     options(layout: layout, openSettings: openSettings)

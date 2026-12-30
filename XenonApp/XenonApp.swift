@@ -249,15 +249,19 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
     static var deferredEntries: [(URL, BrowserProfiles.Identity?)] = []
     private static let entryLimit = 16
 
+    /// The window the keyboard is in.
+    static var frontScene: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundActive }
+    }
+
     static func route(_ url: URL, target identity: BrowserProfiles.Identity? = nil) {
         // Keep recent requests if the system keeps sending intents without a window.
         if deferredEntries.count == entryLimit { deferredEntries.removeFirst() }
         deferredEntries.append((url, identity))
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
-            ?? scenes.first { $0.activationState == .foregroundActive }
         // SwiftUI owns the scene's delegate, so find Xenon's scene by its window scene.
-        if let target, let scene = BrowserScene.activeScenes.allObjects.first(where: { $0.windowScene === target }) {
+        if let target = frontScene, let scene = BrowserScene.activeScenes.allObjects.first(where: { $0.windowScene === target }) {
             scene.drainEntries()
         }
     }
@@ -764,7 +768,6 @@ struct ProfileScene<Content: View>: View {
                     .environment(\.browserWindow, settings.window)
                     .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)
             }
-            .focusedSceneValue(browser)
             .preferredColorScheme(appearance.colorScheme)
             .browserPalette(preview ?? regular.palette)
             .environment(\.profileThemePreview, $themePreview)
@@ -804,14 +807,31 @@ private struct BrowserCommands: Commands {
     @FocusedValue(\.browserTab) private var tab
 
     var body: some Commands {
-        CommandMenu("Browse") {
-            ForEach(BrowserCommand.allCases) { command in
-                Button(command.title) { if let tab { browser?.tabManager.perform(command, in: tab) } }
-                    .keyboardShortcut(KeyEquivalent(command.shortcut.key),
-                                      modifiers: command.shortcut.shift ? [.command, .shift] : .command)
-                    .disabled(browser == nil || tab == nil)
-            }
+        CommandGroup(replacing: .appSettings) { button(.settings) }
+        CommandGroup(after: .newItem) {
+            button(.newTab)
+            button(.newPrivateTab)
         }
+        // Replaces the system's Close Window, which has Command-W.
+        CommandGroup(replacing: .saveItem) {
+            button(.closeTab)
+            Button("Close Window") {
+                guard let scene = BrowserApplication.frontScene else { return }
+                UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil)
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+        CommandMenu("Browse") {
+            ForEach(BrowserCommand.allCases.filter { ![.newTab, .newPrivateTab, .closeTab, .settings].contains($0) }) { button($0) }
+        }
+    }
+
+    private func button(_ command: BrowserCommand) -> some View {
+        Button(command.title) { browser?.tabManager.perform(command, in: tab) }
+            .keyboardShortcut(KeyEquivalent(command.shortcut.key),
+                              modifiers: command.shortcut.shift ? [.command, .shift] : .command)
+            // Close Tab stays enabled: disabled, it leaves Command-W to the system, which closes the window.
+            .disabled(command != .closeTab && (browser == nil || command.needsTab && tab == nil))
     }
 }
 

@@ -134,12 +134,17 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 
 /// A browser action a menu and a hardware keyboard share, so both run the same code.
 public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
+    case newTab, newPrivateTab, closeTab, settings
     case focusAddress, find, reload, reopenClosedTab, nextTab, previousTab, back, forward
 
     public var id: Self { self }
 
     public var title: String {
         switch self {
+        case .newTab: ToolbarButton.newTab.title
+        case .newPrivateTab: ToolbarButton.newPrivateTab.title
+        case .closeTab: ToolbarButton.closeTab.title
+        case .settings: ToolbarButton.settings.title
         case .focusAddress: "Open Location"
         case .find: "Find on Page"
         case .reload: "Reload Page"
@@ -154,6 +159,10 @@ public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
     /// The key pressed with Command, and whether Shift goes with it.
     public var shortcut: (key: Character, shift: Bool) {
         switch self {
+        case .newTab: ("t", false)
+        case .newPrivateTab: ("n", true)
+        case .closeTab: ("w", false)
+        case .settings: (",", false)
         case .focusAddress: ("l", false)
         case .find: ("f", false)
         case .reload: ("r", false)
@@ -162,6 +171,14 @@ public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
         case .previousTab: ("[", true)
         case .back: ("[", false)
         case .forward: ("]", false)
+        }
+    }
+
+    /// Whether the command acts on the tab in front. The others also work from the tab overview.
+    public var needsTab: Bool {
+        switch self {
+        case .newTab, .newPrivateTab, .settings: false
+        default: true
         }
     }
 
