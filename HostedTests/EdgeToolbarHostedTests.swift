@@ -132,7 +132,7 @@ final class EdgeToolbarHostedTests: HostedView {
         try await press("Profile settings", in: window)
         try await press("Edit Work", in: window)
         let row = try await settledElement("Choose symbol", in: window)
-        let form = try reader(for: row, in: window)
+        let form = try await reader(for: row, in: window)
         let remove = try XCTUnwrap(accessible("Remove Profile", in: form), "Removal belongs in the editor form")
         XCTAssertTrue(HostedAccessibility.activate(remove))
         try await answer("Remove from This Device", in: window)
@@ -217,7 +217,7 @@ final class EdgeToolbarHostedTests: HostedView {
         let last = "toolbar.slot.more"
         let more = try await settledElement(last, in: window)
         if !isHittable(more, in: window) {
-            let rail = try reader(for: middle, in: window)
+            let rail = try await reader(for: middle, in: window)
             XCTAssertTrue(rail.isScrollEnabled)
             XCTAssertGreaterThan(rail.contentSize.height, rail.bounds.height)
             rail.scrollRectToVisible(rail.convert(more.accessibilityFrame, from: window.screen.coordinateSpace), animated: false)

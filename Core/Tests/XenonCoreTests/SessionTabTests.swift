@@ -771,7 +771,7 @@ extension BrowserSessionTests {
             // SwiftUI can omit the pager's identifier while exposing its cards.
             let name = "Private tab, Reading fixture"
             let card = try await settledElement(name, in: window)
-            let grid = try reader(for: card, in: window)
+            let grid = try await reader(for: card, in: window)
             XCTAssertGreaterThanOrEqual(grid.bounds.width, width - 2)
             XCTAssertNil(accessible("Close tab overview", in: window))
             try await control("browser.pagePreview", in: window)

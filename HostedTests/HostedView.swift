@@ -255,9 +255,17 @@ struct Stillness<Value: Equatable> {
 }
 
 extension BrowserSessionTestCase {
-    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
-        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
-        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
+    /// The scroll view around `body`, at rest. Text can have its frame before the scroll view has a size.
+    func reader(for body: NSObject, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> UIScrollView {
+        var match: UIScrollView?
+        var stillness = Stillness<CGRect>()
+        try await rendered("scroll view around \(body.accessibilityLabel ?? "the element")", file: file, line: line) {
+            match = self.elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
+                .first { scroll in !self.elements(in: scroll, firstOnly: true) { $0 === body }.isEmpty }
+            guard let match, !match.bounds.isEmpty else { return false }
+            return stillness.settles(at: match.convert(match.bounds, to: window.screen.coordinateSpace))
+        }
+        return try XCTUnwrap(match, file: file, line: line)
     }
 
     /// Self-sizing rows and sliding controls can move after their first layout.

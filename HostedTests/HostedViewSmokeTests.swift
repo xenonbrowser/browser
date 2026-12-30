@@ -103,6 +103,25 @@ final class HostedViewSmokeTests: HostedView {
         try await navigationBar(row, in: window)
     }
 
+    /// Text can have its frame before the scroll view around it does.
+    func testReaderWaitsForItsScrollViewToHaveASize() async throws {
+        let window = try hostWindow(EmptyView())
+        let scroll = UIScrollView(frame: .zero)
+        let text = UILabel(frame: CGRect(x: 16, y: 10, width: 200, height: 40))
+        text.text = "Explanation"
+        scroll.addSubview(text)
+        try XCTUnwrap(window.rootViewController?.view).addSubview(scroll)
+        let laidOut = CGRect(x: 8, y: 300, width: 300, height: 60)
+        let layout = Task { @MainActor in
+            await ScreenRefreshes.wait(3)
+            scroll.frame = laidOut
+        }
+        defer { layout.cancel() }
+        let found = try await reader(for: text, in: window)
+        XCTAssertIdentical(found, scroll)
+        XCTAssertEqual(found.frame, laidOut)
+    }
+
     func testToolbarSettingsPresentsTheProfilesSettings() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("handle,settings", forKey: ToolbarButton.key)
