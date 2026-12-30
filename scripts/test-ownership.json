@@ -438,6 +438,7 @@
       "@formSignIn",
       "XenonTests/SessionDarkPageTests/testOffOnlySamplesMainFrameEdgesOncePerPaint",
       "XenonTests/SessionDarkPageTests/testToggleReachesAFrameStillLoadingAnImage",
+      "XenonTests/SessionDarkPageTests/testLiveDarkPageKeepsEmbeddedTextReadable",
       "XenonTests/SessionDarkPageTests/testBackRestoresTheCurrentDarkPagePreference",
       "XenonTests/SessionDarkPageTests/testBackThemesFramesCachedWithDarkPagesOff",
       "XenonTests/SessionDarkPageTests/testAWaitingSchemeCheckRunsBeforeThePageIsReportedReady",

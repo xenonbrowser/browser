@@ -186,7 +186,9 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
             };
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         bridge.install(on: controller, enabled: false)
-        XCTAssertTrue(controller.userScripts.allSatisfy(\.isForMainFrameOnly), "Off installed scripts in subframes")
+        let subframes = controller.userScripts.filter { !$0.isForMainFrameOnly }
+        XCTAssertEqual(subframes.map(\.source), [PageScripts.app.call("DarkPageFrame")],
+                       "Off only tracks frame lifetime, without the theme engine, scheme hook or edge sampler")
         let view = WKWebView(frame: .zero, configuration: configuration)
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -747,6 +749,80 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")
         XCTAssertEqual(tab.bandColour, band, "The band takes the rebuilt page's colour, not the empty page's")
         XCTAssertTrue(bands.allSatisfy { $0 == band }, "The band flashed another colour as the rebuilt page showed: \(bands)")
+    }
+
+    func testLiveDarkPageKeepsEmbeddedTextReadable() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width">
+                <body style="background:white;height:300vh;padding-top:180px">
+                <iframe style="border:none" srcdoc="
+                  <style>
+                    body { background: white }
+                    @media (prefers-color-scheme: dark) { body { background: #181a1b } }
+                    label { color: black; font: 24px system-ui }
+                  </style>
+                  <label>Account<br><input></label>"></iframe>
+                """.utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        func paint(_ stage: String) async throws -> [String] {
+            let result = try await view.callAsyncJavaScript("""
+                await new Promise(requestAnimationFrame);
+                const frame = frames[0], body = frame.document.body;
+                return [getComputedStyle(document.body).backgroundColor,
+                        frame.getComputedStyle(body).backgroundColor,
+                        frame.getComputedStyle(body.querySelector('label')).color];
+                """, contentWorld: .page)
+            if stage == "Live" || stage == "Reload" {
+                let shot = XCTAttachment(image: try await view.takeSnapshot(configuration: nil))
+                shot.name = stage
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            return try XCTUnwrap(result as? [String])
+        }
+        // Short-lived embeds can outnumber the frame targets the tab keeps for a live toggle.
+        let ready = try await underHostCeiling("Temporary frames did not finish loading") {
+            try await view.callAsyncJavaScript("""
+                scrollTo(0, 100);
+                frames[0].document.querySelector('input').value = 'Draft';
+                await Promise.all(Array.from({length: 65}, () => new Promise(resolve => {
+                  const child = document.createElement('iframe');
+                  child.hidden = true;
+                  child.srcdoc = '<p>Temporary</p>';
+                  child.onload = () => { child.remove(); resolve(); };
+                  document.body.append(child);
+                })));
+                return frames.length;
+                """, contentWorld: .page) as? Int ?? 0
+        }
+        XCTAssertEqual(ready, 1)
+        let original = try await paint("Original")
+        XCTAssertEqual(original, ["rgb(255, 255, 255)", "rgb(255, 255, 255)", "rgb(0, 0, 0)"])
+        tab.toggleDarkPage()
+        let live = try await paint("Live")
+        XCTAssertEqual(live.first, "rgb(24, 26, 27)")
+        XCTAssertEqual(live.last, "rgb(232, 230, 227)", "The form needs light text over its dark background: \(live)")
+        let state = try await view.evaluateJavaScript("[String(scrollY), frames[0].document.querySelector('input').value]")
+        XCTAssertEqual(state as? [String], ["100", "Draft"])
+        tab.toggleDarkPage()
+        let restored = try await paint("Off")
+        XCTAssertEqual(restored, original)
+        tab.toggleDarkPage()
+        guard await completedNavigation(of: tab, action: { tab.reload() }) else { return }
+        let reloaded = try await paint("Reload")
+        XCTAssertEqual(reloaded, live)
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {

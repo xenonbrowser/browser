@@ -17,6 +17,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private static let edges = WKUserScript(source: PageScripts.app.call("PageEdges", PageTools.authorDark),
                                             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient)
 
+    private static let frameRegistration = WKUserScript(source: PageScripts.app.call("DarkPageFrame"),
+                                                        injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+
     private static let engine = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
@@ -32,13 +35,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     var heldHeight: (() -> Double?)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
-    // A removed iframe can miss pagehide. Keep the newest registrations so stale ones
-    // cannot fill the budget before the next toggle discovers them.
     private static let frameLimit = 64
-    private var frames: [(id: String, info: WKFrameInfo)] = []
-    private var unthemedFrames: [WKFrameInfo] = []
-    private weak var historyItem: WKBackForwardListItem?
-    private let cachedFrames = NSMapTable<WKBackForwardListItem, NSArray>.weakToStrongObjects()
+    private var frames: [(id: String, info: WKFrameInfo, unthemed: Bool)] = []
     private var hasTheme = false
     // All frames share one document budget. Never queue excess work. Reserve bytes in
     // bounded chunks as they arrive so pending requests don't starve another frame.
@@ -81,33 +79,21 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
         controller.addUserScript(Self.edges)
-        guard enabled, let library else { return }
-        controller.addUserScript(ruleChanges)
-        controller.addUserScript(library)
+        if enabled, let library {
+            controller.addUserScript(ruleChanges)
+            controller.addUserScript(library)
+        }
+        controller.addUserScript(Self.frameRegistration)
+        guard enabled, library != nil else { return }
         controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .defaultClient))
     }
 
-    // Off documents run no frame scripts. Keep WebKit's navigation targets so the first
-    // live toggle can still reach a cross-origin frame, even before its load event.
-    func rememberFrame(_ frame: WKFrameInfo) {
-        guard !frame.isMainFrame, installed == false else { return }
-        if unthemedFrames.count == Self.frameLimit { unthemedFrames.removeFirst() }
-        unthemedFrames.append(frame)
-    }
-
-    func committed(item: WKBackForwardListItem? = nil) {
-        // Unthemed frames have no pageshow listener to register them again. Don't
-        // keep history items alive, or use their targets for an ordinary reload.
-        if let historyItem, !unthemedFrames.isEmpty {
-            cachedFrames.setObject(unthemedFrames as NSArray, forKey: historyItem)
-        }
-        historyItem = item
+    func committed() {
         enabled = installed ?? false
         hasTheme = enabled
         policyTransition = false
         frames.removeAll()
-        unthemedFrames.removeAll()
         document += 1
         cancelFetches()
         attempts = 0
@@ -138,29 +124,37 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     func apply(to view: WKWebView, enabled: Bool) {
         self.enabled = enabled
         if !enabled { stopStylesheets(in: view) }
-        if enabled, let library, !hasTheme || !unthemedFrames.isEmpty {
-            let bootstrap = """
-            if (typeof globalThis.__xenonSetDark !== 'function') {
-              \(library.source)
-            }
-            __xenonSetDark(true); globalThis.__xenonReportBackground?.()
-            """
-            func start(in frame: WKFrameInfo?) {
-                view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
-                view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
-            }
-            for frame in unthemedFrames { start(in: frame) }
-            unthemedFrames.removeAll()
-            if !hasTheme { start(in: nil) }
-        }
         evaluate("globalThis.__xenonSetDark?.(\(enabled)); globalThis.__xenonReportBackground?.()", in: view,
                  includeMain: hasTheme)
-        if enabled { hasTheme = true }
+        if enabled, !hasTheme || frames.contains(where: \.unthemed) {
+            start(in: view, main: !hasTheme)
+            hasTheme = true
+        }
+    }
+
+    // Build the bootstrap once per toggle, even when several frames need it.
+    private func start(in view: WKWebView, main: Bool) {
+        guard let library else { return }
+        let bootstrap = """
+        if (typeof globalThis.__xenonSetDark !== 'function') {
+          \(library.source)
+        }
+        __xenonSetDark(true); globalThis.__xenonReportBackground?.()
+        """
+        func start(in frame: WKFrameInfo?) {
+            view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
+            view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
+        }
+        for index in frames.indices where frames[index].unthemed {
+            frames[index].unthemed = false
+            start(in: frames[index].info)
+        }
+        if main { start(in: nil) }
     }
 
     private func evaluate(_ script: String, in view: WKWebView, includeMain: Bool = true) {
         if includeMain { view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil) }
-        for (id, frame) in frames {
+        for (id, frame, unthemed) in frames where !unthemed {
             view.evaluateJavaScript(script, in: frame, in: .defaultClient) { [weak self, weak frame] result in
                 guard case .failure(let error as WKError) = result, error.code == .javaScriptInvalidFrameTarget,
                       let self, let frame, frames.contains(where: { $0.id == id && $0.info === frame }) else { return }
@@ -185,8 +179,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
            let id = frame["id"] as? String, let active = frame["active"] as? Bool {
             if active {
                 frames.removeAll { $0.id == id }
-                if frames.count == Self.frameLimit, let oldest = frames.first { removeFrame(oldest.id) }
-                frames.append((id, message.frameInfo))
+                let unthemed = frame["unthemed"] as? Bool == true
+                // A burst of short-lived embeds must not evict a still-visible form.
+                if frames.count == Self.frameLimit, let oldest = frames.first {
+                    if unthemed { return replyHandler(enabled, nil) }
+                    removeFrame(oldest.id)
+                }
+                frames.append((id, message.frameInfo, unthemed))
+                if unthemed, enabled, let view = message.webView { start(in: view, main: false) }
             } else {
                 removeFrame(id)
             }
@@ -201,10 +201,6 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if message.frameInfo.isMainFrame, let restored = (message.body as? [String: Bool])?["restored"],
            let view = message.webView {
             hasTheme = restored
-            if let historyItem, let cached = cachedFrames.object(forKey: historyItem) as? [WKFrameInfo] {
-                unthemedFrames = cached
-                cachedFrames.removeObject(forKey: historyItem)
-            }
             if enabled || hasTheme { apply(to: view, enabled: enabled) }
             return replyHandler(nil, nil)
         }
