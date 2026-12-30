@@ -424,8 +424,9 @@
     },
     "heavy-lazy-swipe-target": {
       "paths": ["UITests"],
-      "patterns": ["for\\s+_\\s+in\\s+[^\\n{]+\\s+where\\s+!\\w+\\.isHittable\\s*\\{\\s*\\w+\\.swipeUp\\(velocity:\\s*\\.fast\\)"],
-      "message": "test-audit heavy: check existence before hittability when flinging to a lazy footer. Use revealSettingsControl for Settings."
+      "multiline": true,
+      "patterns": ["\\n( *)for\\s+_\\s+in\\s+[^\\n{]+\\{(?:[^\\n]*|\\s*\\n(?:(?!\\n\\1\\})[\\s\\S])*?)\\.swipe(?:Up|Down)\\((?!velocity:\\s*\\.slow|onceDrawn:)"],
+      "message": "test-audit heavy: do not fling a list until a lazy row shows, about 8 s of a hosted iPad's 30 s budget. Prove what the row does in a hosted test with requireElementScrolling. When a journey needs a Settings row, use revealSettingsControl."
     },
     "heavy-query-in-loop-where": {
       "paths": ["UITests"],

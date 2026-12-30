@@ -289,6 +289,26 @@ final class EdgeToolbarHostedTests: HostedView {
         _ = try await lockedFeedback("Send Feedback", in: window, settings: true)
     }
 
+    func testResetReturnsTheStandardToolbarButtons() async throws {
+        let host = try await toolbarBrowser("search,handle,tabs")
+        let window = try host.mount(.settings(.toolbars), variant: .fastPadPortrait)
+        let preview = "Toolbar preview", reset = "Reset Toolbar Buttons"
+        func previewed() -> String { self.accessible(preview, in: window)?.accessibilityValue ?? "" }
+        try await settledElement(preview, in: window)
+        XCTAssertTrue(previewed().contains("Search, Handle"), previewed())
+        try await press("Toolbar Buttons", in: window)
+        // Until the slide ends, the list in front can still be the page being left.
+        try await arrives("Show Share", on: "Toolbar Buttons", in: window)
+        let row = try await requireElementScrolling(reset, in: window, atRest: true)
+        XCTAssertTrue(HostedAccessibility.activate(row), "Reset must be available for an edited toolbar")
+        try await control(reset, in: window, matching: { $0.accessibilityTraits.contains(.notEnabled) })
+        try await back(from: "Toolbar Buttons", in: window)
+        try await settledElement(preview, in: window)
+        let restored = previewed()
+        XCTAssertTrue(restored.contains("Back and Forward") && restored.contains("Share"), restored)
+        XCTAssertFalse(restored.contains("Search"), restored)
+    }
+
     // MARK: - Feedback attachments
 
     private func report(in window: UIWindow) async throws {
