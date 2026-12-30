@@ -45,4 +45,10 @@ import Testing
         let language = Locale.Language.ofArticle(text, page: page, preferred: ["en-GB", "ja-JP"])
         #expect(Locale.Language(identifier: language.minimalIdentifier) == Locale.Language(identifier: expected))
     }
+
+    @Test func languagesAreListedByTheNamesShown() {
+        let listed = Locale.Language.sortedByName(["ar", "de", "en-GB", "es", "ja", "zh"], in: Locale(identifier: "en_US"))
+        // Arabic, Chinese, English (UK), German, Japanese, Spanish.
+        #expect(listed == ["ar", "zh", "en-GB", "de", "ja", "es"])
+    }
 }

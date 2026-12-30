@@ -55,6 +55,12 @@ extension Locale.Language {
         languageCode == .chinese && ["HK", "MO"].contains(region?.identifier) ? "yue" : languageCode?.identifier
     }
 
+    /// Language identifiers in the order of the names people see.
+    public static func sortedByName(_ identifiers: [String], in locale: Locale = .current) -> [String] {
+        identifiers.map { ($0, locale.localizedString(forIdentifier: $0) ?? $0) }
+            .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }.map(\.0)
+    }
+
     func isWritten(like other: Locale.Language) -> Bool {
         languageCode != nil && languageCode == other.languageCode && script == other.script
     }

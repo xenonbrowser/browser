@@ -106,7 +106,7 @@ struct ReadingSettings: View {
         .task {
             let supported = await Self.translationLanguages()
             // A stored choice stays in the list even where the system no longer offers it.
-            languages = Set(supported + (translateInto.isEmpty ? [] : [translateInto])).sorted()
+            languages = Locale.Language.sortedByName(Array(Set(supported + (translateInto.isEmpty ? [] : [translateInto]))))
         }
     }
 
