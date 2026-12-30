@@ -233,7 +233,7 @@ const policy = [
       "Prepare page themes in navigation policy and react to changes outside view updates."],
   ] },
   { root: app, in: ["BrowserTab", "TabWebView", "BundledChangelogSchemeHandler", "TabPageDialogs", "TabPopUpController", "PopUpObserver",
-    "TabPrintController", "PrintObserver",
+    "TabPrintController", "PrintObserver", "InertPage",
     "TabReaderController", "TabSnapshotController", "TabTranslationController"], rules: [
     [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
   ] },

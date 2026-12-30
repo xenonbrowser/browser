@@ -3,44 +3,92 @@ import WebKit
 import XenonCore
 
 /// The print panel a page opens itself, for example with a Print button on a receipt. WebKit sends the page
-/// `beforeprint` and `afterprint` when it draws the page for the panel.
+/// `beforeprint` and `afterprint` when it draws the page for the panel. It draws only whole pages, so a frame that
+/// asks is printed from a copy, and `PrintedFrame.js` sends both to the frame.
 @MainActor
 final class TabPrintController: TabController {
     private enum Phase { case ready, open, resting }
+    enum Source { case page, frame(WKFrameInfo) }
+    /// The page object keeps the copy from going elsewhere.
+    private typealias Copy = (view: WKWebView, page: InertPage)
     private var phase = Phase.ready
-    /// The page asked before it had loaded.
-    private var waiting = false
+    /// Copies a frame before its panel opens.
+    private var copying: Task<Void, Never>?
+    /// The page asked before it had loaded, for itself or for a frame.
+    private var waiting: Source?
     /// The page asked again while its last panel was open or had just closed.
     private var refused = false
     /// A receipt's window often closes itself as soon as it has asked, which would take the panel with it.
     private var closing: WKWebView?
 
     func pageReplaced() {
-        waiting = false
+        waiting = nil
         closing = nil
+        guard copying != nil else { return }
+        copying?.cancel()
+        copying = nil
+        phase = .ready
     }
 
     func pageFinished() {
-        if waiting { ask() }
+        if let waiting { ask(for: waiting) }
     }
 
     /// Whether the window stays until its print panel closes.
     func holds(closing view: WKWebView) -> Bool {
-        guard waiting && view.isLoading || phase == .open else { return false }
+        guard waiting != nil && view.isLoading || phase == .open else { return false }
         closing = view
         return true
     }
 
-    fileprivate func ask() {
+    fileprivate func ask(for source: Source) {
         guard phase == .ready else { refused = true; return }
         guard let tab, let view = tab.loadedWebView else { return }
-        waiting = !tab.finished && view.isLoading
-        guard !waiting else { return }
-        phase = .open
-        if !canPrint(view, in: tab) || !tab.printPage(closed: { [weak self] in self?.closed() }) {
-            phase = .ready
-            closeWindow()
+        guard tab.finished || !view.isLoading else {
+            waiting = waiting ?? source
+            return
         }
+        waiting = nil
+        phase = .open
+        guard case .frame(let frame) = source, canPrint(view, in: tab) else { return open(view, in: tab) }
+        copying = Task {
+            let copy = await copy(of: frame, in: view, of: tab)
+            guard !Task.isCancelled else { return }
+            copying = nil
+            if let copy { open(view, in: tab, printing: copy) } else { giveUp() }
+        }
+    }
+
+    private func open(_ view: WKWebView, in tab: BrowserTab, printing copy: Copy? = nil) {
+        // The panel draws the copy again for each change of paper, so the copy lives until it closes.
+        if !canPrint(view, in: tab) || !tab.printPage(copy?.view, closed: { [weak self] in
+            withExtendedLifetime(copy) { self?.closed() }
+        }) { giveUp() }
+    }
+
+    private func giveUp() {
+        phase = .ready
+        closeWindow()
+    }
+
+    private func copy(of frame: WKFrameInfo, in view: WKWebView, of tab: BrowserTab) async -> Copy? {
+        guard let printed = try? await view.callAsyncJavaScript("return " + PageScripts.app.call("PrintedFrame"),
+                                                             in: frame, contentWorld: .defaultClient) as? [String: String],
+              !Task.isCancelled, let origin = URL(string: frame.securityOrigin.serialized) else { return nil }
+        let copy = (view: InertPage.view(for: view, in: tab) as WKWebView, page: InertPage(tab: tab))
+        // A picture that never arrives is left out.
+        let limit = Task {
+            try await tab.clock.sleep(for: .seconds(10))
+            copy.page.finish(true)
+        }
+        defer { limit.cancel() }
+        let loaded = await copy.page.load(in: copy.view) {
+            if let pdf = printed["pdf"].flatMap({ Data(base64Encoded: $0) }) {
+                return copy.view.load(pdf, mimeType: "application/pdf", characterEncodingName: "", baseURL: origin)
+            }
+            return copy.view.loadHTMLString(printed["html"] ?? "", baseURL: origin)
+        }
+        return loaded ? copy : nil
     }
 
     /// Nobody chose this in Xenon's own controls, so it opens over no sheet and replaces no other print panel.
@@ -87,7 +135,7 @@ final class PrintObserver: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab, view === tab.loadedWebView,
               message.frameInfo.isMainFrame || isSameSite(message.frameInfo, as: view.url) else { return }
-        tab.pagePrint.ask()
+        tab.pagePrint.ask(for: message.frameInfo.isMainFrame ? .page : .frame(message.frameInfo))
     }
 
     private func isSameSite(_ frame: WKFrameInfo, as page: URL?) -> Bool {

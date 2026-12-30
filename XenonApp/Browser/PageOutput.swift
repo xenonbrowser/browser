@@ -52,21 +52,24 @@ extension BrowserTab {
         return sheet
     }
 
-    /// Returns whether the panel opened. `closed` runs once it is gone.
+    /// Prints the page on screen, or `copy` in its place. Returns whether the panel opened. `closed` runs once it is gone.
     @discardableResult
-    func printPage(closed: @escaping () -> Void = {}) -> Bool {
+    func printPage(_ copy: WKWebView? = nil, closed: @escaping () -> Void = {}) -> Bool {
         guard let view = outputView, UIPrintInteractionController.isPrintingAvailable else { return false }
         let printer = UIPrintInteractionController.shared
-        let formatter = view.viewPrintFormatter()
+        let formatter = (copy ?? view).viewPrintFormatter()
         activePrintFormatter = formatter
         printer.printFormatter = formatter
         let info = UIPrintInfo(dictionary: nil)
         info.jobName = isPrivate ? "Page" : title
         printer.printInfo = info
-        return printer.present(from: view.bounds, in: view, animated: true) { controller, _, _ in
+        let opened = printer.present(from: view.bounds, in: view, animated: true) { controller, _, _ in
             if controller.printFormatter === formatter { controller.printFormatter = nil }
             closed()
         }
+        // UIKit refuses while an earlier panel is still leaving.
+        if !opened, printer.printFormatter === formatter { printer.printFormatter = nil }
+        return opened
     }
 
     func dismissPageOutput() {

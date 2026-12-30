@@ -354,7 +354,8 @@
     "pagePrint": [
       "XenonTests/BrowserSessionTests/testAPagesOwnPrintButtonOpensOnePanel",
       "XenonTests/BrowserSessionTests/testAPageThatPrintsWhileLoadingGetsOnePanelOnceItHasLoaded",
-      "XenonTests/BrowserSessionTests/testOnlyAFrameOfThePagesOwnSitePrintsIt",
+      "XenonTests/BrowserSessionTests/testOnlyAFrameOfThePagesOwnSitePrintsAndOnlyItself",
+      "XenonTests/BrowserSessionTests/testAPDFInAFramePrintsAllItsPages",
       "XenonTests/BrowserSessionTests/testAPageThatIsNotOnScreenOpensNoPrintPanel",
       "XenonTests/BrowserSessionTests/testAReceiptWindowThatClosesItselfWaitsForItsPrintPanel"
     ],
@@ -695,6 +696,10 @@
     ],
     "Browser/PageScripts": [
       "@hostedSmoke",
+      "@reader"
+    ],
+    "Browser/InertPage": [
+      "@pagePrint",
       "@reader"
     ],
     "Browser/TabPrintController": [

@@ -166,15 +166,11 @@ final class TabReaderController: TabController {
             "return " + PageTools.reader, arguments: ["automatic": automatically, "address": address],
             contentWorld: .defaultClient) as? [String: String], let html = article["html"], current() else { return }
 
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = source.configuration.websiteDataStore
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        tab.installContentRules(on: configuration.userContentController, for: tab.displayedPage)
-        let reader = TabWebView(frame: source.bounds, configuration: configuration)
+        let reader = InertPage.view(for: source, in: tab)
         reader.isFindInteractionEnabled = true
         let delegate = ReaderNavigation(tab: tab)
         navigation = delegate
-        guard await delegate.load(html, in: reader), current() else {
+        guard await delegate.load(in: reader, { reader.loadHTMLString(html, baseURL: nil) }), current() else {
             if navigation === delegate { navigation = nil }
             return
         }
@@ -185,47 +181,19 @@ final class TabReaderController: TabController {
     }
 
     /// Reader accepts just its in-memory document. The tab owns every subsequent navigation.
-    private final class ReaderNavigation: NSObject, WKNavigationDelegate {
-        weak var tab: BrowserTab?
-        private var pending: CheckedContinuation<Bool, Never>?
-
-        init(tab: BrowserTab) { self.tab = tab }
-
-        func load(_ html: String, in view: WKWebView) async -> Bool {
-            view.navigationDelegate = self
-            return await withCheckedContinuation { continuation in
-                pending = continuation
-                if view.loadHTMLString(html, baseURL: nil) == nil { finish(false) }
-            }
-        }
-
-        func finish(_ loaded: Bool) {
-            pending?.resume(returning: loaded)
-            pending = nil
-        }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
-
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            finish(false)
-        }
-
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            finish(false)
+    private final class ReaderNavigation: InertPage {
+        override func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            super.webViewWebContentProcessDidTerminate(webView)
             guard let tab, tab.reader.webView === webView else { return }
             tab.translator.pageReplaced()
             tab.reader.closeReader()
         }
 
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            if pending != nil, action.request.url?.absoluteString == "about:blank" { return .allow }
-            guard let tab, tab.reader.webView === webView, !tab.isPrivateLocked(), tab.isDisplayedInWindow(),
+        override func follow(_ action: WKNavigationAction, in view: WKWebView) {
+            guard let tab, tab.reader.webView === view, !tab.isPrivateLocked(), tab.isDisplayedInWindow(),
                   action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true,
-                  let url = action.request.url, BrowserEntry.web(url) else { return .cancel }
+                  let url = action.request.url, BrowserEntry.web(url) else { return }
             tab.load(url)
-            return .cancel
         }
     }
 }
