@@ -651,6 +651,8 @@ extension HostedView {
     /// UIKit event queue for this key window only, as in WebKit's iOS test runner.
     /// Returns once UIKit has delivered the release. On a busy Mac the queue still holds the last touches
     /// after they are sent, and a swipe action chosen before they arrive makes UIKit raise an exception.
+    /// A tap is a queued contact, so a busy main thread cannot stretch it into a hold. From 325 ms a list lifts the row
+    /// to reorder it, and SwiftUI's own tap gives up before a second.
     func gesture(in window: UIWindow, from start: CGPoint, to end: CGPoint? = nil,
                  holdingUntil name: String? = nil, queuedContact: (duration: Int, liftDelay: Int)? = nil,
                  whilePressed: (() async throws -> Void)? = nil) async throws {
@@ -703,7 +705,8 @@ extension HostedView {
         let contact = ContactObserver()
         window.addGestureRecognizer(contact)
         defer { window.removeGestureRecognizer(contact) }
-        if let queuedContact {
+        let isTap = end == nil && name == nil && whilePressed == nil
+        if let (duration, liftDelay) = queuedContact ?? (isTap ? (50, 0) : nil) {
             // Both samples are already waiting for UIKit. Backdate them in milliseconds
             // from one instant so host load can't stretch a tap into a hold.
             var scale = mach_timebase_info_data_t()
@@ -712,8 +715,8 @@ extension HostedView {
             func ago(_ milliseconds: Int) -> UInt64 {
                 now - UInt64(milliseconds) * 1_000_000 * UInt64(scale.denom) / UInt64(scale.numer)
             }
-            send(.began, at: start, time: ago(queuedContact.duration + queuedContact.liftDelay))
-            send(.ended, at: start, time: ago(queuedContact.liftDelay))
+            send(.began, at: start, time: ago(duration + liftDelay))
+            send(.ended, at: start, time: ago(liftDelay))
             try await awaitCondition("Delivery of the queued contact") { contact.ended }
             return
         }
