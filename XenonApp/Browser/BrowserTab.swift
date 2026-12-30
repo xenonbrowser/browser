@@ -1251,7 +1251,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         view.evaluateJavaScript(PageScripts.app.call("PageZoom", "\(scale)"), in: nil, in: .defaultClient, completionHandler: nil)
     }
 
-    /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
+    /// With recolouring off, a CSSOM edit can change the site's scheme without
+    /// a DOM mutation. Recheck at activation instead of installing page-world hooks.
+    func performDarkPageAction() {
+        guard let view = loadedWebView, hasRenderedDocument, !isDarkPage else { return toggleDarkPage() }
+        view.callAsyncJavaScript("await globalThis.__xenonObserveScheme?.()", in: nil,
+                                 in: .defaultClient) { [weak self, weak view, documents] result in
+            guard case .success = result, let self, let view, view === loadedWebView,
+                  self.documents == documents, !isDarkPage, isDisplayedInWindow(), !isPrivateLocked() else { return }
+            toggleDarkPage()
+        }
+    }
+
+    /// The choice lasts for the site: as its Website Settings
     /// override in a regular tab, and until the last private tab closes in private browsing.
     func toggleDarkPage() {
         guard let view = loadedWebView else { return }
@@ -1824,7 +1836,7 @@ extension BrowserTab: WKNavigationDelegate {
         // that received this commit's generation may update the live action.
         webView.evaluateJavaScript("""
             globalThis.__xenonSchemeGeneration = \(documents);
-            globalThis.__xenonObserveScheme?.()
+            if (document.readyState !== 'loading') globalThis.__xenonObserveScheme?.()
             """, in: nil, in: .defaultClient, completionHandler: nil)
         lastDarkPreference = wantsDarkPage(url, in: webView)
         if darkPages?.enabled != lastDarkPreference {

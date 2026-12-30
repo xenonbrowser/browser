@@ -954,7 +954,7 @@ struct BrowserChrome: View {
         case .addReadingList: browser.library.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.copyLink(tab.shareableURL, isPrivate: tab.isPrivate)
         case .translate: tab.translator.toggleTranslation()
-        case .darkPage: tab.toggleDarkPage()
+        case .darkPage: tab.performDarkPageAction()
         case .desktopSite: tab.toggleDesktopSite()
         case .contentBlockers: browser.privacy.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away

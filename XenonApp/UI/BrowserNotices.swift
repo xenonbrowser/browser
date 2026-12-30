@@ -22,6 +22,7 @@ struct BrowserNotices: View {
             if let id = tab.darkPageNotice {
                 let dismiss: @MainActor () -> Void = { if tab.darkPageNotice == id { tab.darkPageNotice = nil } }
                 let title = BrowserTab.alreadyDarkTitle
+                let action = "Dismiss Dark Page explanation"
                 let message = "This website uses its own dark theme. Xenon leaves it unchanged to preserve its original colors."
                 NoticePill(symbol: ToolbarButton.darkPage.symbol, trigger: id, dismiss: dismiss) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -30,9 +31,9 @@ struct BrowserNotices: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 12)
-                    BrowserControl(dismissing: "Dismiss Dark Page explanation", action: dismiss)
+                    BrowserControl(dismissing: action, action: dismiss)
                 }
-                .noticeLifetime(nil, id: id, says: title + ". " + message, dismiss: dismiss)
+                .noticeLifetime(nil, id: id, says: title + ". " + message, action: action, dismiss: dismiss)
             } else if primary, browser.library.notice != nil {
                 LibraryNotice()
             } else if primary, let id = browser.interruptedSession {

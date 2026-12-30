@@ -13,7 +13,10 @@ final class PageToolsHostedTests: HostedView {
 
     func testDarkPageExplainsTheSitesThemeWithoutSavingAChoice() async throws {
         let site = try LocalPageFixture { _ in
-            ("text/html", Data("<!doctype html><meta name=color-scheme content=dark><body>Night sky</body>".utf8))
+            ("text/html", Data("""
+                <!doctype html><meta name=color-scheme content=dark>
+                <style id="theme">:root { color-scheme: normal }</style><body>Night sky</body>
+                """.utf8))
         }
         let host = try await toolbarBrowser("tabs,handle,darkPage")
         try await host.load(site)
@@ -22,12 +25,22 @@ final class PageToolsHostedTests: HostedView {
         let original = try XCTUnwrap(tab.currentNavigation)
         let button = try await settledElement("Dark Page", in: window)
         XCTAssertTrue(HostedAccessibility.activate(button))
+        try await awaitCondition("Dark Page action on a dark site") { tab.isDarkPage || tab.darkPageNotice != nil }
         XCTAssertNil(host.browser.privacy.site(for: try site.url()).darkPage, "The explanation must not save a choice")
         XCTAssertFalse(tab.isDarkPage)
         XCTAssertEqual(button.accessibilityValue, "This page is already dark")
         try await awaitElement("This page is already dark", in: window)
         try await awaitElement("This website uses its own dark theme. Xenon leaves it unchanged to preserve its original colors.", in: window)
         XCTAssertTrue(tab.currentNavigation === original)
+        try await press("Dismiss Dark Page explanation", in: window)
+        try await awaitNoElement("This page is already dark", in: window)
+
+        // A rule edit can change the cascade without mutating the DOM.
+        let web = try XCTUnwrap(tab.loadedWebView)
+        _ = try await web.evaluateJavaScript("document.getElementById('theme').sheet.cssRules[0].style.colorScheme = 'light'")
+        try await press("Dark Page", in: window)
+        try await awaitCondition("Dark Page action after a stylesheet edit") { tab.isDarkPage || tab.darkPageNotice != nil }
+        XCTAssertEqual(host.browser.privacy.site(for: try site.url()).darkPage, true, "The now-light site must be eligible")
     }
 
     private func page(_ fixture: LocalPageFixture, path: String = "/", privateTab: Bool = false,

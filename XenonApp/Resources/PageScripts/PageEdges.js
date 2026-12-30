@@ -8,7 +8,7 @@ authorDark => {
     const generation = globalThis.__xenonSchemeGeneration;
     if (generation !== undefined && dark !== sent && !hidden) {
       sent = dark;
-      bridge.postMessage({generation, siteDark});
+      return bridge.postMessage({generation, siteDark});
     }
   }
   globalThis.__xenonReportScheme = reportScheme;
@@ -17,11 +17,9 @@ authorDark => {
   function readScheme() {
     if (hidden || !document.documentElement) return;
     schemeChanged = false;
-    reportScheme(globalThis.__xenonSetDark?.requested ? siteDark : authorDark());
+    return reportScheme(globalThis.__xenonSetDark?.requested ? siteDark : authorDark());
   }
-  globalThis.__xenonObserveScheme = () => {
-    if (document.readyState !== 'loading') readScheme();
-  };
+  globalThis.__xenonObserveScheme = readScheme;
   let previous, candidate, reported, bottom = null;
   const channels = color => color?.match(/[0-9.]+/g)?.map(Number) ?? [];
   // The colour a linear gradient of ordinary stops has at a point of its tile, as three channels.
