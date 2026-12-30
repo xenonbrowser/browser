@@ -353,8 +353,12 @@ class BrowserUITests: XCTestCase {
         arguments.merge(overrides) { _, value in value }
     }
 
-    func launchSettings(_ route: String, reports: [String] = []) {
+    /// Opens a Settings page, or My Reports, as the launch ends. Pass `tabs: false` when an empty tab overview behind it
+    /// is only setup: closing the last tab by hand takes 9 s of a hosted iPad's 30 s budget (XEN-973), and
+    /// TabOverviewHostedTests owns it.
+    func launchSettings(_ route: String, tabs: Bool = true, reports: [String] = []) {
         configure(["-xenon.test.initialSettingsRoute": route])
+        if !tabs { configure(["-xenon.test.noTabs": "YES"]) }
         if !reports.isEmpty {
             seedLibrary("-xenon.test.reports", Data(reports.joined(separator: "\n").utf8))
         }
@@ -521,6 +525,7 @@ class BrowserUITests: XCTestCase {
         let application = try XCTUnwrap(running)
         // An initial route is a one-shot fixture. A restart must exercise ordinary restoration.
         arguments.removeValue(forKey: "-xenon.test.initialSettingsRoute")
+        arguments.removeValue(forKey: "-xenon.test.noTabs")
         arguments.removeValue(forKey: "-xenon.test.reports")
         application.terminate()
         launch(application)
@@ -530,28 +535,6 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(element.appears(),
                       "Missing \(element)", file: file, line: line)
         return element
-    }
-
-    func openSettingsFromEmptyOverview() {
-        closeTabsFromShortcut()
-        // No start page takes their place, and there is no tab to go back to.
-        let empty = app.staticTexts["No Tabs"]
-        XCTAssertTrue(empty.appears())
-        chooseTabOption("Settings")
-        XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
-        XCTAssertTrue(app.staticTexts["Settings"].appears())
-    }
-
-    func closeTabsFromShortcut() {
-        ready(app.buttons["Tabs"].firstMatch).tap()
-        ready(app.buttons["New tab"].firstMatch).press(forDuration: 1)
-        let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
-        let shortcut = ready(app.buttons.matching(wording).firstMatch)
-        let title = shortcut.label
-        shortcut.tap()
-        // The confirmation reuses the shortcut's label. Only the dialog contains the question.
-        let dialog = app.descendants(matching: .any).containing(.staticText, identifier: title + "?")
-        ready(dialog.buttons[title].firstMatch).tap()
     }
 
     // XCTest reports the application in layout points, but visible descendants in
