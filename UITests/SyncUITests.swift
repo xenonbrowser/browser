@@ -54,7 +54,7 @@ final class SyncUITests: BrowserUITests {
         busy.waitForRest()
         attachScreenshot(named: "Signing in")
         XCTAssertEqual([busy.frame, next.frame], places, "Signing in adds nothing to the page")
-        app.alerts.buttons["New Person"].tap()
+        app.alerts.buttons["New Person"].answerAlert()
         XCTAssertTrue(app.staticTexts["Save your recovery kit"].appears(), "The keys are made without another question")
         press("Save to Files")
         let save = app.buttons["Save"].firstMatch

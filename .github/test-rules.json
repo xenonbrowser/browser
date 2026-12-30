@@ -154,11 +154,29 @@
       "patterns": ["\\bdismiss\\.firstMatch\\.(?:tap\\(\\)|disappears\\(\\)\\))(?:\\s|//[^\\n]*)*app\\.buttons\\[\"Connection is not secure\"\\]"],
       "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance reaches the lock while the notice still slides over it. To prove the leaving notice takes no touches, find the lock's point before the dismissal and tap that point right after it."
     },
-    "ready-child-window-sign-in": {
+    "ready-undrawn-page-tap": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["let (\\w+) = app\\.webViews\\.buttons\\[\"Sign in\"\\](?:(?!\\n    \\})[\\s\\S])*?awaitFixtureResponse\\(for: \"/authorize\"\\)\\s*\\{\\s*\\1\\.tap\\("],
-      "message": "test-audit ready: XCTest can report an invalid hit point for the child window's Sign in button. Wait for its frame to settle and tap its center."
+      "patterns": ["let (\\w+) = (?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.(?:tap\\(|coordinate\\(withNormalizedOffset: CGVector\\(dx: 0\\.5, dy: 0\\.5\\)\\)\\.tap\\()", "\\b(?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[[^\\n]*\\]\\.(?:firstMatch\\.)?tap\\("],
+      "message": "test-audit ready: tap a control in a page with tapInPage. Accessibility lists it before WebKit draws the page, and WebKit drops a touch on a page it has not drawn."
+    },
+    "ready-alert-answer": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\.alerts\\.buttons\\[[^\\n]*\\]\\.(?:firstMatch\\.)?tap\\(", "let (\\w+) = [^\\n]*\\.alerts\\.buttons\\[(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.tap\\("],
+      "message": "test-audit ready: answer an alert with answerAlert. XCTest can answer an alert that is still opening with its other button."
+    },
+    "ready-page-tap-after-prompt": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\ballowXenonToUseLocation\\(\\)(?:(?!\\n    \\})[\\s\\S])*?(?:\\.tapInPage\\(|\\.coordinate\\()"],
+      "message": "test-audit ready: after iOS's location prompt, act on the page with a key such as Command-R. iOS keeps sending touches to the answered prompt until the display changes, and a still page never changes it."
+    },
+    "ready-back-beside-forward": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\bback\\.tap\\(\\)(?:(?!\\n    \\}|\\bback\\.waitForRest\\()[\\s\\S])*?\\bback\\.tap\\(\\)"],
+      "message": "test-audit ready: after Back, wait for Forward to appear and for Back to rest before tapping Back again. Forward's arrival slides Back along the toolbar, so the tap lands on Forward."
     },
     "host-private-tab-cards": {
       "paths": ["UITests"],

@@ -409,7 +409,7 @@ final class SettingsUITests: BrowserUITests {
             alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
             let allow = springboard.alerts.buttons["Allow"].firstMatch
             XCTAssertTrue(settles { allow.exists || alerts.value as? String == "1" })
-            if allow.exists { allow.tap() }
+            if allow.exists { allow.answerAlert() }
         }
         XCTAssertTrue(settles { alerts.value as? String == "1" })
         captureHighlight("Report notification consent")

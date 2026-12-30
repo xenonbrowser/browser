@@ -161,7 +161,7 @@ final class ViewportUITests: BrowserUITests {
         field.waitForRest()
         let before = field.frame
         XCTAssertTrue(field.isHittable)
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        field.tapInPage()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.appears())
         XCTAssertTrue(keyboard.keys.firstMatch.appears())
@@ -255,7 +255,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(field.appears())
         field.waitForRest()
         let before = field.frame
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        field.tapInPage()
         XCTAssertTrue(app.keyboards.firstMatch.appears())
         // The bar over the keys belongs to the keyboard too, and XCTest leaves it out of the keyboard's frame.
         let done = app.toolbars.buttons["Done"].firstMatch

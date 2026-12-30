@@ -39,14 +39,10 @@ final class XenonUITests: BrowserUITests {
         launchOntoRestoredPage(try local.url(), title: "Account")
         let account = app.webViews.links["Account"]
         XCTAssertTrue(account.appears())
-        awaitFixtureResponse(for: "/account") { account.tap() }
+        awaitFixtureResponse(for: "/account") { account.tapInPage() }
         let signIn = app.webViews.buttons["Sign in"]
         XCTAssertTrue(signIn.appears())
-        // XCTest can return (-1, -1) for a visible web button in a new window.
-        signIn.waitForRest()
-        awaitFixtureResponse(for: "/authorize") {
-            signIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        awaitFixtureResponse(for: "/authorize") { signIn.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Authorize access"].appears())
     }
 
@@ -71,16 +67,17 @@ final class XenonUITests: BrowserUITests {
         let open = tabs.value as? String
         let result = app.webViews.links["Result"]
         XCTAssertTrue(result.appears())
-        awaitFixtureResponse(for: "/landing") { result.tap() }
+        awaitFixtureResponse(for: "/landing") { result.tapInPage() }
         let next = app.webViews.links["Next"]
         XCTAssertTrue(next.appears())
         XCTAssertTrue(settles { back.isEnabled }, "A tapped link can go back")
-        // XCTest can return (-1, -1) for a visible web element in a new window.
-        next.waitForRest()
-        awaitFixtureResponse(for: "/next") { next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        awaitFixtureResponse(for: "/next") { next.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
         back.tap()
         XCTAssertTrue(next.appears(), "Back follows the new tab's own history first")
+        // Forward arrives beside Back and slides Back along the toolbar. A tap meant for Back landed on Forward.
+        XCTAssertTrue(app.buttons["Forward"].firstMatch.appears(), "Back left a page ahead")
+        back.waitForRest()
         back.tap()
         XCTAssertTrue(result.appears(), "Back closes the new tab into the results")
         XCTAssertEqual(local.count("/"), 1, "The results page is not reloaded")
@@ -88,10 +85,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(settles { !back.isEnabled })
 
         let script = app.webViews.buttons["Script"]
-        script.waitForRest()
-        awaitFixtureResponse(for: "/script") {
-            script.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        awaitFixtureResponse(for: "/script") { script.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Script window"].appears())
         XCTAssertFalse(back.isEnabled, "A script's window never closes into its opener")
     }
@@ -128,8 +122,7 @@ final class XenonUITests: BrowserUITests {
         let local = try LocalPageFixture(timeout: uiTimeout) { _ in
             ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width"><title>Map</title>
-                <body style="margin:120px auto;text-align:center"><p id="result">Asking</p>
-                <button onclick="location.reload()">Reload the map</button><script>
+                <body style="margin:120px auto;text-align:center"><p id="result">Asking</p><script>
                 const result = document.getElementById('result');
                 navigator.geolocation.getCurrentPosition(() => result.textContent = 'Located',
                     error => result.textContent = error.code == error.PERMISSION_DENIED ? 'Refused' : error.message);
@@ -140,15 +133,11 @@ final class XenonUITests: BrowserUITests {
         launchOntoRestoredPage(try local.url(), title: "Map")
         let site = app.alerts.buttons[answer].firstMatch
         XCTAssertTrue(site.appears(), "The site's first request needs an answer")
-        site.waitForRest()
-        site.tap()
+        site.answerAlert()
         if answer == "Allow" { allowXenonToUseLocation() }
         assertLocation(result)
-        let reload = app.webViews.buttons["Reload the map"].firstMatch
-        reload.waitForRest()
-        awaitFixtureResponse(for: "/") {
-            reload.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        // iOS can keep sending touches to its answered prompt while the page under it stays still, so use a key.
+        awaitFixtureResponse(for: "/") { app.typeKey("r", modifierFlags: .command) }
         assertLocation(result)
     }
 
@@ -158,7 +147,7 @@ final class XenonUITests: BrowserUITests {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"].firstMatch
         let located = app.webViews.staticTexts["Located"].firstMatch
         XCTAssertTrue(settles { system.exists || located.exists }, "Neither iOS nor the page answered")
-        if system.exists { system.tap() }
+        if system.exists { system.answerAlert() }
     }
 
     private func assertLocation(_ result: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -189,23 +178,23 @@ final class XenonUITests: BrowserUITests {
         let page = app.webViews.firstMatch
         let email = page.textFields["Email"]
         XCTAssertTrue(email.appears())
-        email.tap()
+        email.tapInPage()
         app.typeText("reader@example.test")
         let next = page.buttons["Next"]
         XCTAssertTrue(next.appears())
-        next.tap()
+        next.tapInPage()
 
         let password = page.secureTextFields["Password"]
         XCTAssertTrue(password.appears())
         if !reveal {
             local.assertUsernameSubmission()
             // A new document needs a user gesture. An in-page reveal must keep focus without another tap.
-            password.tap()
+            password.tapInPage()
         }
         app.typeText("sample123")
         let submit = page.buttons["Sign in"]
         XCTAssertTrue(submit.appears())
-        submit.tap()
+        submit.tapInPage()
         XCTAssertTrue(page.staticTexts["Signed in"].appears())
         local.assertSignInSubmission(reveal: reveal)
     }
