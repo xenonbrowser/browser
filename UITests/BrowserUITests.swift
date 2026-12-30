@@ -345,6 +345,8 @@ class BrowserUITests: XCTestCase {
     func configure(_ overrides: [String: String], usingSavedValuesFor keys: [String] = [],
                    file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
+        XCTAssertFalse(overrides.values.contains { $0.contains(where: \.isNewline) },
+                       "XCTest cuts a launch argument at its first line break, and Xenon ignores the rest", file: file, line: line)
         for key in keys { arguments.removeValue(forKey: key) }
         arguments.merge(overrides) { _, value in value }
     }
@@ -366,6 +368,22 @@ class BrowserUITests: XCTestCase {
             {"ids":["\(id)"],"assignments":{},"removing":[],
              "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
             """.utf8))
+        // A profile compiles every filter list the first time it opens, which takes every core while its page loads.
+        do {
+            let catalog = URL(filePath: #filePath).appending(path: "../../scripts/third-party.json").standardized
+            let sources = try JSONDecoder().decode(FilterCatalog.self, from: Data(contentsOf: catalog)).filters
+            let off = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, false) })
+            let preferences = try PropertyListSerialization.data(
+                fromPropertyList: [id: ["xenon.filters.choices": off]], format: .xml, options: 0)
+            configure(["-xenon.profilePreferences": String(decoding: preferences, as: UTF8.self).filter { !$0.isNewline }])
+        } catch {
+            XCTFail("Could not turn off the Work profile's filter lists: \(error)")
+        }
+    }
+
+    private struct FilterCatalog: Decodable {
+        struct Source: Decodable { let id: String }
+        let filters: [Source]
     }
 
     func seedLibrary(_ key: String, _ data: Data) {

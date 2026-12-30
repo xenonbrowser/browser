@@ -128,6 +128,12 @@ final class FilterLists: ObservableObject {
         choices = defaults.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
     }
 
+    /// Another profile's lists. They keep this one's bundled lists and network, so a test's stand-ins reach every
+    /// profile it makes.
+    func separate(defaults: UserDefaults, directory: URL, store: WKContentRuleListStore?) -> FilterLists {
+        FilterLists(defaults: defaults, directory: directory, bundled: bundled, store: store, fetch: fetch)
+    }
+
     func dispose() async {
         disposed = true
         revision += 1

@@ -43,6 +43,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Open in This Profile\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(", "app\\.buttons\\[\"Open in This Profile\"\\](?:\\.firstMatch)?\\.tap\\("],
       "message": "test-audit ready: let the page prompt answer settle with waitForRest before tapping it. It can appear in accessibility while sliding into place."
     },
+    "ready-address-after-profile": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["choose\\(\"[^\"]+\"\\)\\s*\\n(?:\\s*let address\\b[^\\n]*\\n)?\\s*address\\.tap\\("],
+      "message": "test-audit ready: a profile restores its own page just after it opens, and a tap on the address during that swap is lost. Wait for that page with awaitFixtureResponse(for:createsPage:) around the switch, or use it instead of typing an address."
+    },
     "ready-menu-after-sheet": {
       "paths": ["UITests"],
       "multiline": true,
