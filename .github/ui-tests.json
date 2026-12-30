@@ -45,7 +45,6 @@
     "SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage": {"boundary": "e2e-smoke", "reason": "Complete the onboarding practice gestures without accidentally paging the live walkthrough."},
     "StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks": {"boundary": "duo-hinge", "reason": "Only a live hinge changes the window's reserved division from book to laptop while the start page stays open."},
     "StartPageUITests/testFavoriteMenuKeepsTheTitleAndRemovalVisible": {"boundary": "e2e-smoke", "reason": "Long-press a favorite and reach the removal action in the presented context menu."},
-    "SyncUITests/testTourMakesAnAccountAndSavingItsKitFinishes": {"boundary": "system-ui", "reason": "The iOS document picker must finish saving the recovery kit before the tour closes."},
     "SyncUITests/testTourPagesFitWithoutScrolling": {"boundary": "duo-hinge", "reason": "Every tour page must stay in view before and after unfolding the same window."},
     "TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide": {"boundary": "duo-hinge", "reason": "Only the live hinge supplies the window division to the overview and its controls."},
     "TabOverviewUITests/testALargePageTitleStandsBelowTheClockOnTheDuoCover": {"boundary": "duo-hinge", "reason": "A scrolling title must clear the system clock on the cover display."},

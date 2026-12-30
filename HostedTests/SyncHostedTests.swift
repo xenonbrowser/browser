@@ -66,6 +66,52 @@ final class SyncHostedTests: HostedView {
         XCTAssertNil(host.browser.profile.sync.kit)
     }
 
+    func testSavedKitCountsAsCheckedUntilTheAccountIsDisconnected() async throws {
+        let (host, window) = try await settings()
+        try await createAccount(in: window)
+        let kit = try XCTUnwrap(host.browser.profile.sync.kit)
+        try await press("Save to Files", in: window)
+        let picker = try await presentedController(UIDocumentPickerViewController.self, in: window)
+        // Files itself runs in another process. Answer for it with the file Xenon handed over.
+        let file = try XCTUnwrap((picker.value(forKey: "uploadURLs") as? [URL])?.first)
+        XCTAssertEqual(file.lastPathComponent, "Xenon Recovery Kit.txt")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), kit.text)
+        picker.dismiss(animated: false)
+        picker.delegate?.documentPicker?(picker, didPickDocumentsAt: [file])
+        try await awaitElement("You’re all set", in: window)
+        try await press("Done", in: window)
+        try await awaitCondition("Guide closed") { window.rootViewController?.presentedViewController == nil }
+        try await awaitElement("Xenon Account", in: window)
+        try await awaitElement("Recovery Kit, Checked", in: window)
+        try await press("Disconnect account", in: window)
+        try await answer("Disconnect, Keep Bookmarks Here", in: window)
+        try await awaitElement("Set Up Xenon Sync", in: window)
+    }
+
+    /// Someone new needs no email address, and the button they tapped says what it does in its own place.
+    func testTourLeadsToAnAccountWithoutMovingItsButtons() async throws {
+        let (_, window) = try await settings()
+        try await press("Set Up Xenon Sync", in: window)
+        try await awaitElement("Save a practice bookmark", in: window)
+        let guide = try frontView(in: window)
+        let middle = window.convert(window.bounds, to: window.screen.coordinateSpace).midX
+        for title in ["Only you can read them", "Three quick steps", "Create your account"] {
+            try await activate("Next", in: guide)
+            try await settledElement(title, in: guide) { abs($0.accessibilityFrame.midX - middle) <= 1 }
+        }
+        let started = try await settledElement("Create with Passkey", in: guide).accessibilityFrame
+        let next = try await settledElement("Continue with Apple", in: guide).accessibilityFrame
+        let other = try await settledElement("Continue with GitHub", in: guide).accessibilityFrame
+        XCTAssertEqual(other.midY, next.midY, accuracy: 0.5, "The other ways to sign in share one row")
+        try await activate("Create with Passkey", in: guide)
+        _ = try await presentedController(UIAlertController.self, in: window)
+        let busy = try await settledElement("Signing In", in: guide).accessibilityFrame
+        let still = try await settledElement("Continue with Apple", in: guide).accessibilityFrame
+        XCTAssertEqual([busy, still], [started, next], "Signing in adds nothing to the page")
+        try await answer("New Person", in: window)
+        try await awaitElement("Save your recovery kit", in: window)
+    }
+
     func testSkippingAheadInTheTourKeepsThePracticeBookmark() async throws {
         let (_, window) = try await settings()
         try await press("Set Up Xenon Sync", in: window)

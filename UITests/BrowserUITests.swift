@@ -354,14 +354,18 @@ class BrowserUITests: XCTestCase {
         }
     }
 
-    func launchWithWorkProfile() {
+    /// Adds a new profile named Work. Pass `inFront` when switching to it is only setup: the first window then opens in
+    /// it, as it does after someone closes a window of that profile.
+    func launchWithWorkProfile(inFront: Bool = false) {
         orientation = .portrait
         // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
         let id = UUID().uuidString
+        // A device with one window, and one with several.
+        let assignments = inFront ? #""single":"\#(id)","last":"\#(id)""# : ""
         seedLibrary("-browser.profiles.v1", Data("""
-            {"ids":["\(id)"],"assignments":{},"removing":[],
+            {"ids":["\(id)"],"assignments":{\(assignments)},"removing":[],
              "identities":[{"id":"\(id)","name":"Work","symbol":"briefcase","locked":false}]}
             """.utf8))
         // A profile compiles every filter list the first time it opens, which takes every core while its page loads.
