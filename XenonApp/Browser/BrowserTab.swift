@@ -713,6 +713,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             backgroundTop = nil
         }
         cancelPageWork()
+        pageDialogs?.cancelWaitingPanel()
         processRiskGrace?.cancel()
         processRiskGrace = nil
         // A previous recovery may still be waiting for a resource on this new trip.
