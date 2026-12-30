@@ -303,19 +303,35 @@ final class ViewportUITests: BrowserUITests {
             let offset = try XCTUnwrap(Double(scroll.label.dropFirst("Scroll position ".count)))
             return article.frame.minY / scale + offset
         }
+        // The page coasts on after a drag, and a busy page process reports the article or its label late, or both from
+        // before the drag. Returns the last place read at rest once the page has left `position`, so an article that
+        // did move fails with where it stopped.
+        func restingTop(near expected: CGFloat, leaving position: String) throws -> CGFloat {
+            var top = CGFloat.nan, previous = CGRect.null
+            _ = try settles {
+                let frame = article.frame
+                defer { previous = frame }
+                guard frame == previous, scroll.label != position else { return false }
+                top = try articleTop()
+                return abs(top - expected) <= 2
+            }
+            return top
+        }
         // At the very top JS reports zero even while the native scroll view is inset.
         XCTAssertTrue(page.staticTexts["Scroll position \(Self.fixtureScroll)"].appears())
         let shown = try articleTop()
+        let resting = scroll.label
         let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         let end = start.withOffset(CGVector(dx: 0, dy: -120))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
-        let tucked = try articleTop()
+        let tucked = try restingTop(near: shown, leaving: resting)
+        let scrolled = scroll.label
         end.press(forDuration: 0.05, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears())
-        let returned = try articleTop()
-        XCTAssertEqual(tucked, shown, accuracy: 2)
-        XCTAssertEqual(returned, tucked, accuracy: 2)
+        let returned = try restingTop(near: tucked, leaving: scrolled)
+        XCTAssertEqual(tucked, shown, accuracy: 2, "\(resting) to \(scrolled)")
+        XCTAssertEqual(returned, tucked, accuracy: 2, "\(scrolled) to \(scroll.label)")
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {

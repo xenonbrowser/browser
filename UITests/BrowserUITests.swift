@@ -55,9 +55,9 @@ enum SystemView: String {
 /// few tenths after the action costs a full second at each step: about 5 s of each walkthrough test in hosted and local
 /// runs of SettingsUITests. Look every quarter second under the same ceiling. One look reads the app's tree in about
 /// 0.1 s on a loaded runner, so the app still spends most of each interval drawing.
-func settles(within ceiling: TimeInterval = uiTimeout, _ met: () -> Bool) -> Bool {
+func settles(within ceiling: TimeInterval = uiTimeout, _ met: () throws -> Bool) rethrows -> Bool {
     let deadline = Date.now.addingTimeInterval(ceiling)
-    while !met() {
+    while try !met() {
         guard Date.now < deadline else { return false }
         RunLoop.current.run(until: .now.addingTimeInterval(0.25))
     }
@@ -874,7 +874,7 @@ class BrowserUITests: XCTestCase {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
-        XCTAssertTrue(open.appears())
+        XCTAssertTrue(open.appears(), "The field holds \(app.textFields.firstMatch.value ?? "nothing") after typing \(address)")
         // A slow machine can still be launching WebKit's page process or reading the page's scripts for a new tab,
         // and Xenon holds an address until its blocking rules arrive. Time the request from when the tab can send
         // it, so a failure says whether the tab or the page stalled.
