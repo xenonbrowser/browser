@@ -77,6 +77,7 @@ struct BrowserMenusTests {
                       ("put back", .toolbars, "Contextual Buttons", "Toolbars & Menus"),
                       ("features", .tabs, "Tab Previews", "Tabs"),
                       ("duckduckgo", .searchEngine, "Search Engine", "Search Engine"),
+                      ("exclamation mark", .search, "Show ! Button", "Search & Address Bar"),
                       ("edit website", .savedWebsites, "Saved Website Settings", "Saved Website Settings"),
                       ("installed fonts", .reading, "Reader Appearance", "Reading & Translation"),
                       ("share stats", .about, "Xenon Pass", "About"),

@@ -13,6 +13,7 @@ struct OnboardingWalkthrough: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
+    @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     private var toolbarButtons = ToolbarButtonPreferences()
@@ -63,7 +64,8 @@ struct OnboardingWalkthrough: View {
                 : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in \(SettingsPage.toolbars.directions)."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
+            "Use a shortcut like \(BangShortcut.inText("w")) before or after a search to go straight to a site."
+                + (showBangButton ? " Tap ! in the address field to start a bang." : "")
                 + (browser.profile.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."

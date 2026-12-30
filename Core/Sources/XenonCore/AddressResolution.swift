@@ -302,6 +302,7 @@ public enum AddressSuggestions {
         public static func request(for typed: String, engine: SearchEngine, enabled: Bool, isPrivate: Bool) -> URL? {
             guard enabled, !isPrivate, typed.count >= 2 else { return nil }
             let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard BangResolver.candidates(in: input).isEmpty else { return nil }
             // A scheme alone is enough, even when the rest of the pasted link is incomplete.
             if let colon = input.firstIndex(of: ":"), URLComponents(string: String(input[...colon]))?.scheme != nil {
                 return nil
@@ -625,14 +626,19 @@ public struct BangResolver: Sendable {
 
     public func resolve(_ input: String) -> BangResolution? { Self.resolve(input) { table[$0] } }
 
-    static func resolve(_ input: String, lookup: (String) -> BangShortcut?) -> BangResolution? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Include a lone ! and unknown shortcuts before checking the local catalog.
+    fileprivate static func candidates(in text: String) -> [(word: Substring, rest: Substring)] {
         let first = text.prefix { !$0.isWhitespace }
         var words = [(word: first, rest: text[first.endIndex...])]
         if let space = text.lastIndex(where: \.isWhitespace) {
             words.append((text[text.index(after: space)...], text[..<space]))
         }
-        for (word, rest) in words where word.first == "!" && word.count > 1 {
+        return words.filter { $0.word.first == "!" }
+    }
+
+    static func resolve(_ input: String, lookup: (String) -> BangShortcut?) -> BangResolution? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (word, rest) in candidates(in: text) where word.count > 1 {
             let query = rest.trimmingCharacters(in: .whitespacesAndNewlines)
             if let shortcut = lookup(word.dropFirst().lowercased()), let url = shortcut.destination(for: query) {
                 return BangResolution(shortcut: shortcut, query: query, url: url)

@@ -1,0 +1,4 @@
+{"entries":[
+  {"category":"Added","summary":"Tap ! in the address field to start a search shortcut."},
+  {"category":"Changed","summary":"Search suggestions stop as soon as you start a bang."}
+]}

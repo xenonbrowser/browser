@@ -76,10 +76,12 @@ struct AddressResolutionTests {
             for address in ["https://example.com", " https://user@example.com/reset?code=abc\n",
                             "file:///private/note", "mailto:person@example.com", "custom+app:secret",
                             "example.com/", "example.com/share", "example.com?key=abc", "example.com#secret",
-                            "127.0.0.1:8080"] {
+                            "127.0.0.1:8080", "!", "! news", "news !", "!sr news", "news !sr",
+                            "  !unknown\tnews ", "news\u{2003}!unknown  "] {
                 #expect(request(address) == nil)
             }
-            for search in ["cats", "where is the moon?", "example.com", "and/or", "what is 16:9"] {
+            for search in ["cats", "where is the moon?", "example.com", "and/or", "what is 16:9",
+                           "news!", "wow! cats", "news !sr today"] {
                 #expect(request(search) != nil)
             }
         }
@@ -128,21 +130,32 @@ struct AddressResolutionTests {
         #expect(results.rows(for: first).isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func leavingTheProviderDiscardsRowsAndPendingAnswers(switchEngine: Bool) throws {
+    @Test(arguments: ["cats", "c", "!sr cats", "cats !"])
+    @MainActor func leavingTheProviderDiscardsRowsAndPendingAnswers(edit: String) async throws {
         typealias Provider = AddressSuggestions.ProviderResults
         let url = try #require(Provider.request(for: "cats", engine: .google, enabled: true, isPrivate: false))
-        let next = Provider.request(for: switchEngine ? "cats" : "c", engine: .duckDuckGo, enabled: true, isPrivate: false)
-        #expect((next != nil) == switchEngine)
+        let switchEngine = edit == "cats"
+        let next = Provider.request(for: edit, engine: switchEngine ? .duckDuckGo : .google, enabled: true, isPrivate: false)
         var results = Provider()
         let request = results.begin(for: url)
         results.receive(["cat videos"], from: request)
         let pending = results.begin(for: url)
         #expect(results.rows(for: next).isEmpty)
-        _ = results.begin(for: next)
+        let current = results.begin(for: next)
         results.receive(["late"], from: pending)
-        _ = results.begin(for: url)
         #expect(results.rows(for: url).isEmpty)
+        var sent = [URL]()
+        let rows = await Provider.fetch(next) { request in
+            sent.append(request)
+            throw URLError(.notConnectedToInternet)
+        }
+        let expected = switchEngine ? [try #require(next)] : []
+        #expect(sent == expected)
+        results.receive(rows, from: current)
+        let resumed = results.begin(for: url)
+        #expect(results.rows(for: url).isEmpty)
+        results.receive(["cats again"], from: resumed)
+        #expect(results.rows(for: url) == ["cats again"])
     }
 
     @Test func anOlderAnswerCannotReplaceTheCurrentRequestsResult() throws {
@@ -695,6 +708,7 @@ extension AddressResolutionTests {
                 let resolver = BrowserAddressResolver(searchEngine: engine)
                 for (typed, address) in [
                     ("!gh xenon", "https://github.com/search?q=xenon"), ("xenon !gh", "https://github.com/search?q=xenon"),
+                    ("!sr news", "https://www.reddit.com/r/news"), ("news !sr", "https://www.reddit.com/r/news"),
                     ("!w xenon", "https://wikipedia.org/w/index.php?search=xenon"),
                     ("xenon !imdb", "https://www.imdb.com/find?s=all&q=xenon"),
                     ("xenon !yt", "https://www.youtube.com/results?search_query=xenon"),

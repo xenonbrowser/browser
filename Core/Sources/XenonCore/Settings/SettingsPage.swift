@@ -78,6 +78,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let pastSearches = "Past Searches"
         public static let openTabs = "Open Tabs"
         public static let fillInAddresses = "Fill In Addresses"
+        public static let showBangButton = "Show ! Button"
         public static let showStartPageWhenTapped = "Show Start Page When Tapped"
         public static let standardKeyboard = "Standard Keyboard"
         public static let addressSignIn = "Allow Sign-In Details in Addresses"

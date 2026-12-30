@@ -5,6 +5,7 @@ extension SettingsPage {
             (Control.pastSearches, ["address"]),
             (Control.openTabs, ["address"]),
             (Control.fillInAddresses, ["autocomplete"]),
+            (Control.showBangButton, ["bang", "exclamation mark"]),
             (Control.showStartPageWhenTapped, []),
             (Control.addressSignIn, ["credentials", "password", "user name", "HTTP authentication"]),
             (Control.standardKeyboard, [])
