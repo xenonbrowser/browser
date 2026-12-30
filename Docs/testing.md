@@ -124,8 +124,10 @@ when reaching the page is setup. Call `launchWithWorkProfile()` first if a secon
 Its Work profile starts with every filter list off, so opening it compiles nothing while its page loads.
 For a followed report, `launchWithFollowedReport("myReports")` uses the local preview intake and the
 normal verified feed. The report is sent once Report Notifications is on and iOS allows it, so its alert
-never arrives before the test is ready. Launch routes apply once. Keep the menu, search and notification
-journeys on their real entry points. The feedback form and its confirmation belong to `FeedbackHostedTests`.
+never arrives before the test is ready. Pass `tabs: false` to either launch when an empty tab overview is
+only setup; the report then also waits for Settings to close. Launch routes apply once. Keep the menu,
+search and notification journeys on their real entry points. The feedback form and its confirmation belong
+to `FeedbackHostedTests`.
 
 ### Which UI journeys run
 

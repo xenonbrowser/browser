@@ -236,6 +236,10 @@ struct BrowserRootView: View {
     #if DEBUG && targetEnvironment(simulator)
     private func launchSettingsScenario(_ route: String) async {
         guard browser.canShowReports, !browser.retired else { return }
+        let noTabs = UserDefaults.standard.bool(forKey: "xenon.test.noTabs")
+        if noTabs {
+            browser.tabManager.close(Set(browser.tabManager.tabs.map(\.id)), includingPinned: true)
+        }
         // Open the page first. A report can wait there for its Report Notifications switch.
         if let page = SettingsPage(rawValue: route) {
             openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: page)
@@ -243,6 +247,8 @@ struct BrowserRootView: View {
         if let data = UserDefaults.standard.data(forKey: "xenon.test.reports") {
             // Never send test data to an ordinary intake or manufacture a verified receipt.
             guard FeedbackConfiguration.shared.preview, let reports = reportInbox else { return }
+            // An alert an earlier test left names a report this launch does not have, so tapping it opens nothing.
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             let feedbackStore = feedbackStore ?? FeedbackConfiguration.shared.composer()
             await reports.load()
             // iOS asks for permission once, from the switch itself.
@@ -250,10 +256,10 @@ struct BrowserRootView: View {
                 openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: .reportNotifications)
             }
             // Its prompt sends Xenon inactive and back, which refreshes the reports. A report sent before the answer
-            // could alert before the test is ready for it.
+            // could alert before the test is ready for it. One for the empty overview waits until Settings has closed.
             while !Task.isCancelled {
                 if UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await FeedbackConfiguration.permission(),
-                   UIApplication.shared.applicationState == .active { break }
+                   UIApplication.shared.applicationState == .active, !noTabs || !showsSettings { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             for message in String(decoding: data, as: UTF8.self).split(separator: "\n") {
@@ -262,6 +268,8 @@ struct BrowserRootView: View {
                 feedbackStore.followChoice = .once
                 await feedbackStore.send()
             }
+            // My Reports checks for news as it opens. Nothing is open over the empty overview.
+            if noTabs { await reports.refresh() }
         }
         guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
         if route == "myReports", FeedbackConfiguration.shared.preview { showReports() }

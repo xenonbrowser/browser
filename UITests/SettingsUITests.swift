@@ -281,13 +281,14 @@ final class SettingsUITests: BrowserUITests {
     }
 
     /// Starts with one followed report, sent once iOS lets Xenon announce it. Only the notification is under test, so
-    /// the report goes through the preview intake without the form, which FeedbackHostedTests owns.
-    private func launchWithFollowedReport(_ route: String, _ overrides: [String: String] = [:]) {
+    /// the report goes through the preview intake without the form, which FeedbackHostedTests owns. With `tabs: false` it
+    /// waits for Settings to close onto the empty overview.
+    private func launchWithFollowedReport(_ route: String, tabs: Bool = true, _ overrides: [String: String] = [:]) {
         orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.feedback.notice.started": "NO", "-xenon.feedback.preview": UUID().uuidString])
         configure(overrides)
-        launchSettings(route, reports: ["A sample report"])
+        launchSettings(route, tabs: tabs, reports: ["A sample report"])
     }
 
     /// Opens My Reports with the sample's alert posted. A simulator that never answered iOS's permission prompt opens
@@ -311,13 +312,21 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testReportNotificationOpensDetailsWithNoOpenTabs() {
-        launchOntoUpdatedReport()
-        app.navigationBars["My Reports"].buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["My Reports"].disappears())
-        closeTabsFromShortcut()
+        launchWithFollowedReport("reportNotifications", tabs: false)
+        turnOnReportAlerts()
+        app.navigationBars["Report Notifications"].buttons.firstMatch.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.appears())
+        done.waitForRest()
+        done.tap()
+        XCTAssertTrue(done.disappears())
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
-        openReportAlert()
+        // The report is sent once Settings has closed. A pull for Notification Center would first wait out this banner.
+        tapReportBanner(over: "the empty overview")
+        let opened = app.navigationBars["Report Details"].appears()
+        captureHighlight("Report opened with no tabs")
+        XCTAssertTrue(opened, "Tapping the banner must open Report Details with no tab in front")
         app.navigationBars["Report Details"].buttons["Close"].firstMatch.tap()
         XCTAssertTrue(empty.appears(), "Closing the report must go back to the empty overview")
         app.buttons["New tab"].firstMatch.tap()
@@ -336,9 +345,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(reports.appears())
         reports.tap()
         // The banner arrives while Xenon stays active, as it does on a device.
-        let banner = reportBanner
-        guard banner.appears(within: alertTimeout) else { return XCTFail("The update should show a banner over Settings") }
-        banner.tap()
+        tapReportBanner(over: "Settings")
         let opened = app.navigationBars["Report Details"].appears()
         captureHighlight("Report opened over Settings")
         XCTAssertTrue(opened, "Tapping the banner must open Report Details above Settings")
@@ -368,6 +375,12 @@ final class SettingsUITests: BrowserUITests {
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     private var reportBanner: XCUIElement {
         springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+    }
+
+    private func tapReportBanner(over screen: String) {
+        let banner = reportBanner
+        XCTAssertTrue(banner.appears(within: alertTimeout), "The update should show a banner over \(screen)")
+        banner.tap()
     }
 
     /// Opens the sample's posted alert from Notification Center.

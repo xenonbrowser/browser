@@ -277,6 +277,11 @@
       "patterns": ["\\[\"(?:feedback\\.sendButton|Send Report)\"\\]"],
       "message": "test-audit heavy: seed reports through launchSettings. Filling in and sending the form takes 13 s on a hosted iPad, and FeedbackHostedTests owns it."
     },
+    "heavy-empty-overview": {
+      "paths": ["UITests"],
+      "patterns": ["\\[\"New tab\"\\][^\\n]*\\.press\\("],
+      "message": "test-audit heavy: start with no tabs through launchSettings(_:tabs: false). Closing them from the New tab button's menu takes 9 s on a hosted iPad, and TabOverviewHostedTests owns that menu."
+    },
     "ready-profile-settings-return": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,
@@ -625,7 +630,7 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": ["\\b(close\\w*)\\.tap\\(\\)\\s*(?://[^\\n]*\\n\\s*)?(?:XCTAssertTrue\\(app\\.staticTexts[^\\n]+\\s*)?\\1\\.tap\\("],
-      "message": "test-audit ready: wait for the dialog's confirmation button in closeTabsFromShortcut instead of tapping the shortcut twice."
+      "message": "test-audit ready: wait for the dialog's own confirmation button instead of tapping the shortcut twice."
     },
     "ready-keyboard-dismissal": {
       "paths": ["UITests"],
