@@ -327,10 +327,11 @@ class BrowserUITests: XCTestCase {
         if running?.value(forKey: Self.animationWait) as? Bool == false { Self.channel = nil }
         #endif
         // A failed assertion skips the rest of the test and its `defer`, and the next test needs the Duo closed.
-        if hinge != nil {
+        if let hinge {
             // The next setup would wait for an animation this fold leaves standing, as described at `fold(to:)`.
             running?.terminate()
-            fold(to: .zero)
+            // `fold(to:)` waits for a window, and this one has left with its app.
+            hinge.setValue(CGFloat.zero, forKey: "angle")
         }
         hinge = nil
         origin = nil
@@ -591,12 +592,31 @@ class BrowserUITests: XCTestCase {
     /// still, and XCTest waited a minute for them before each later touch (run 52015814393). So a test waits for the
     /// element it needs, as it must after any fold.
     ///
+    /// Returns once a running app fills the display this leaves on and XCTest measures it there. After the app has its new
+    /// layout, XCTest can still read each element at a third of its size and position, so neither a narrower window nor
+    /// two equal frames show that the handoff ended.
+    ///
     /// Before the first launch the device turns first, so the new scene starts on the display this leaves on.
-    func fold(to angle: CGFloat) {
+    func fold(to angle: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
         guard let hinge else { return }
         if running == nil { turnDevice() }
         hinge.setValue(angle, forKey: "angle")
         skipAnimationWait()
+        guard running != nil else { return }
+        // The short side of the cover, or of the inner display, however the Duo is turned.
+        let display = angle == .zero ? "cover" : "inner display", expected: CGFloat = angle == .zero ? 466 : 669
+        func fills(_ size: CGSize) -> Bool { abs(min(size.width, size.height) - expected) < 1 }
+        XCTAssertTrue(settles { largestWindow().map { fills($0.size) } == true },
+                      "Xenon's window did not reach the Duo's \(display)", file: file, line: line)
+        XCTAssertTrue(settles { fills(windowFrame.size) },
+                      "XCTest did not measure Xenon on the Duo's \(display)", file: file, line: line)
+    }
+
+    /// Editing can put an auxiliary window first. Read the largest window from one snapshot, since the order can change
+    /// between the count and a frame query.
+    private func largestWindow() -> CGRect? {
+        (try? app.snapshot())?.children.filter { $0.elementType == .window }.map(\.frame)
+            .max { $0.width * $0.height < $1.width * $1.height }
     }
 
     private static let animationWait = "idleAnimationWaitEnabled"
@@ -621,13 +641,9 @@ class BrowserUITests: XCTestCase {
         // Upright on the cover becomes landscape on the inside.
         orientation = posture == .laptop ? .landscapeLeft : .portrait
         fold(to: posture == .closed ? 0 : posture == .open ? .pi : .pi / 2)
-        // Editing can put an auxiliary window first. Read the largest window from one
-        // snapshot, since the order can change between the count and a frame query.
         var frame = CGRect.zero
         XCTAssertTrue(settles {
-            guard let screen = try? app.snapshot(),
-                  let largest = screen.children.filter({ $0.elementType == .window }).map(\.frame)
-                    .max(by: { $0.width * $0.height < $1.width * $1.height }) else { return false }
+            guard let largest = largestWindow() else { return false }
             frame = largest
             switch posture {
             case .closed: return frame.width < 500 && frame.height > frame.width

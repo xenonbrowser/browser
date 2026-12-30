@@ -89,11 +89,7 @@ final class SyncUITests: BrowserUITests {
         openAccountOfWork()
         press("Set Up Xenon Sync")
         for unfolded in hinge == nil ? [false] : [false, true] {
-            if unfolded {
-                let folded = windowFrame.width
-                fold(to: .pi)
-                app.windows.firstMatch.waitForFrame { $0.width > folded }
-            }
+            if unfolded { fold(to: .pi) }
             let footer = app.buttons["I Already Have an Account"].firstMatch
             // Next stays put while the pages are laid out again.
             XCTAssertTrue(settles { app.buttons["Next"].firstMatch.isHittable && footer.exists }, "The display did not finish unfolding")
