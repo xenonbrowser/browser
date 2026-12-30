@@ -647,7 +647,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The person cleared these pages. The open tab can still go back to them, but they are not saved again.
     func forgetHistory(where matches: @escaping @Sendable ([URL]) -> Bool) {
         if let list = loadedWebView?.backForwardList {
-            for item in list.backList + list.forwardList where matches(Self.addresses(of: item)) { forgottenPages.add(item) }
+            let items = list.backList + [list.currentItem].compactMap(\.self) + list.forwardList
+            for item in items where matches(Self.addresses(of: item)) { forgottenPages.add(item) }
         }
         switch pendingLoad?.history {
         case .ready(var history):

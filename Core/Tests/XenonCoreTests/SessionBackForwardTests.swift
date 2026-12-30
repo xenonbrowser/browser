@@ -179,6 +179,18 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testAPageClearedWhileOnScreenIsNotSavedBehindTheNextOne() async throws {
+        let site = try backForwardSite()
+        let (fixture, browser, screen) = try await backForwardWindow()
+        let tab = browser.tabManager.newTab(url: try site.url("/one"))
+        await completedNavigation(of: tab) { self.show(tab, on: screen) }
+        browser.library.clearHistory()
+        try await completedNavigation(of: tab) { tab.load(try site.url("/two")) }
+        XCTAssertEqual(tab.loadedWebView?.backForwardList.backList.map(\.url), [try site.url("/one")])
+        await browser.tabManager.noteLeaving().value
+        XCTAssertFalse(hasHistoryFile(tab, in: fixture))
+    }
+
     func testAnUnusableFileLoadsTheSavedAddress() async throws {
         let site = try backForwardSite()
         let (fixture, browser, screen) = try await backForwardWindow()

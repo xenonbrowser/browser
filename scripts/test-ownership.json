@@ -47,7 +47,8 @@
     "backForwardPrivacy": [
       "XenonTests/BrowserSessionTests/testNoFileKeepsAPrivateTabASentFormOrASignInReply",
       "XenonTests/BrowserSessionTests/testEveryRemovalDeletesTheFileAndLeavingDoesNotWriteItAgain",
-      "XenonTests/BrowserSessionTests/testClearingHistoryForgetsClosedAndUnopenedTabs"
+      "XenonTests/BrowserSessionTests/testClearingHistoryForgetsClosedAndUnopenedTabs",
+      "XenonTests/BrowserSessionTests/testAPageClearedWhileOnScreenIsNotSavedBehindTheNextOne"
     ],
     "undoNotice": "XenonTests/BrowserSessionTests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
     "cutShort": "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",
