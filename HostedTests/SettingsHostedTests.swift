@@ -831,6 +831,9 @@ final class SettingsHostedTests: HostedView {
         XCTAssertEqual(peer.siteSettings(url).clearCamera, true)
         XCTAssertEqual(browser.privacy.site(for: url), SiteSettings())
         XCTAssertEqual(tab.isDesktopSite, !BrowserTab.prefersDesktopSite)
+        // Asking for desktop again is a choice, not the default: WebKit's default keeps some sites on mobile.
+        try await flip("Request Desktop Website", from: !BrowserTab.prefersDesktopSite, in: window)
+        XCTAssertEqual(tab.siteSettings(url).desktop, BrowserTab.prefersDesktopSite ? true : nil)
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() async throws {

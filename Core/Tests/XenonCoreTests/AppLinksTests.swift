@@ -788,9 +788,8 @@ final class LinkConsentTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let (tab, view, page) = try await openedPage(fixture.browser())
-        // iPad asks for the desktop site until told otherwise, and iPhone for the mobile one.
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
-        for (step, desktop) in [("As opened", pad), ("Switched", !pad), ("Switched back", pad)] {
+        let standard = try await webKitPrefersDesktop(page)
+        for (step, desktop) in [("As opened", standard), ("Switched", !standard), ("Switched back", standard)] {
             if step != "As opened" { await completedNavigation(of: tab) { tab.toggleDesktopSite() } }
             let agent = try await agent(in: view)
             try assertSafari(agent, desktop: desktop, step)
@@ -806,7 +805,7 @@ final class LinkConsentTests: XCTestCase {
         let (tab, view, page) = try await openedPage(browser)
         view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         let opener = try await agent(in: view)
-        try assertSafari(opener, desktop: UIDevice.current.userInterfaceIdiom == .pad, "Opener")
+        try await assertSafari(opener, desktop: webKitPrefersDesktop(page), "Opener")
         let blank = try await view.evaluateJavaScript("window.open('').navigator.userAgent") as? String
         XCTAssertEqual(blank, opener)
 
@@ -816,6 +815,15 @@ final class LinkConsentTests: XCTestCase {
         let opened = try await agent(in: XCTUnwrap(child.loadedWebView))
         XCTAssertEqual(opened, opener)
         XCTAssertEqual(page.userAgents("/child"), [opener])
+    }
+
+    /// What WebKit gives a site on this device when nobody chose: desktop on most iPads, mobile on iPhone and some iPad minis.
+    private func webKitPrefersDesktop(_ page: LocalPageFixture) async throws -> Bool {
+        let view = WKWebView()
+        let address = try page.url("/plain")
+        view.load(URLRequest(url: address))
+        try await rendered("A plain web view's page") { view.url == address && !view.isLoading }
+        return try await agent(in: view).contains("Macintosh")
     }
 
     private func agent(in view: WKWebView) async throws -> String {

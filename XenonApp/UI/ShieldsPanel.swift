@@ -100,9 +100,9 @@ struct WebsiteOverrides: View {
         }
     }
 
-    /// Stores only a choice that differs from what sites get without one.
+    /// Off is stored only where sites start on. On always is, because WebKit keeps some sites on mobile until asked.
     private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>, unset: Bool = false) -> Binding<Bool> {
-        Binding { site[keyPath: key] ?? unset } set: { site[keyPath: key] = $0 == unset ? nil : $0 }
+        Binding { site[keyPath: key] ?? unset } set: { site[keyPath: key] = $0 || unset ? $0 : nil }
     }
 
     var body: some View {
