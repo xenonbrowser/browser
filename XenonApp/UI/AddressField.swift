@@ -10,6 +10,61 @@ import XenonCore
     private(set) var replaced: TextSelection?
 }
 
+/// Shared by the editable field and the static examples in the Bangs lesson.
+struct AddressBar<Content: View>: View {
+    @Environment(\.browserTheme) private var theme
+    let onStartPage: Bool
+    let isPrivate: Bool
+    let insertBang: (() -> Void)?
+    let clear: (() -> Void)?
+    let cancel: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let outline = RoundedRectangle(cornerRadius: BrowserLayout.addressHeight / 2)
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                if let insertBang {
+                    BrowserControl(title: "Insert bang", symbol: BrowserControl.bangSymbol,
+                                   feedback: .actionOwned, symbolSize: 22, action: insertBang)
+                        .foregroundStyle(theme.tint)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(theme.tint.opacity(0.25))
+                                .frame(width: 1, height: 22)
+                                .allowsHitTesting(false)
+                        }
+                        .padding(.trailing, 7)
+                } else if cancel != nil {
+                    Image(systemName: isPrivate ? "hand.raised.fill" : "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(isPrivate ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(width: isPrivate ? 34 : 40)
+                        .accessibilityHidden(true)
+                }
+                content()
+                if cancel != nil, let clear {
+                    BrowserControl(dismissing: "Clear address", symbol: "xmark.circle.fill", action: clear)
+                }
+            }
+            .padding(.horizontal, 2)
+            .frame(minHeight: BrowserLayout.addressHeight)
+            .background {
+                if onStartPage { outline.fill(theme.panel(opacity: 0.72)) }
+                if isPrivate && insertBang != nil {
+                    outline.fill(theme.tint.opacity(0.09))
+                    outline.strokeBorder(theme.tint.opacity(0.22), lineWidth: 1)
+                }
+            }
+            .floatingBrowserControl(in: outline)
+            .geometryGroup()
+            if let cancel {
+                BrowserControl(dismissing: "Cancel", action: cancel)
+                    .floatingBrowserControl()
+            }
+        }
+    }
+}
+
 struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.addressProfile) private var addressProfile
     @Environment(\.tabOverviewPresented) private var overview
@@ -43,74 +98,46 @@ struct AddressField<Leading: View, Tools: View>: View {
     @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
-    var body: some View {
+    private var bar: some View {
         let showsProfile = addressProfile != nil && restingWidth >= 240
-        HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                if !isEditing {
-                    leading()
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(BrowserIconButtonStyle())
-                        .frame(width: 44)
-                    if showsProfile, let addressProfile {
-                        ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
-                    }
-                } else if showBangButton {
-                    BrowserControl(title: "Insert bang", symbol: BrowserControl.bangSymbol,
-                                   feedback: .actionOwned, symbolSize: 22, action: insertBang)
-                        .foregroundStyle(theme.tint)
-                        .overlay(alignment: .trailing) {
-                            Rectangle().fill(theme.tint.opacity(0.25))
-                                .frame(width: 1, height: 22)
-                                .allowsHitTesting(false)
-                        }
-                        .padding(.trailing, 7)
-                } else {
-                    Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
-                        .font(.subheadline)
-                        .foregroundStyle(tab.isPrivate ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .frame(width: tab.isPrivate ? 34 : 40)
-                        .accessibilityHidden(true)
+        let insert: (() -> Void)? = isEditing && showBangButton ? { insertBang() } : nil
+        let clear: (() -> Void)? = isEditing && !text.isEmpty ? { text = "" } : nil
+        let cancel: (() -> Void)? = isEditing ? { cancelEditing() } : nil
+        return AddressBar(onStartPage: onStartPage, isPrivate: tab.isPrivate,
+                          insertBang: insert, clear: clear, cancel: cancel) {
+            if !isEditing {
+                leading()
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(BrowserIconButtonStyle())
+                    .frame(width: 44)
+                if showsProfile, let addressProfile {
+                    ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
                 }
-                editor.padding(.vertical, isEditing ? 6 : 0)
-                if !isEditing && !onStartPage {
+            }
+            editor.padding(.vertical, isEditing ? 6 : 0)
+            if !isEditing {
+                if !onStartPage {
                     if let url = tab.continuationURL {
                         connectionControl.draggable(url)
                     } else { connectionControl }
                 }
                 // Balance the menu on the empty page even when there is nothing to reload.
                 Group {
-                    if !isEditing && onStartPage {
+                    if onStartPage {
                         Color.clear
-                    } else if isEditing && !text.isEmpty {
-                        BrowserControl(dismissing: "Clear address", symbol: "xmark.circle.fill") { text = "" }
-                    } else if !isEditing && !onStartPage {
+                    } else {
                         let reload = tab.reloadControl
                         BrowserControl(title: reload.title, symbol: reload.symbol, feedback: .silent, action: reload.action)
                     }
                 }
-                .frame(width: !isEditing && onStartPage && showsProfile ? 88 : 44)
-            }
-            .padding(.horizontal, 2)
-            .frame(minHeight: BrowserLayout.addressHeight)
-            .background {
-                if onStartPage { outline.fill(theme.panel(opacity: 0.72)) }
-                if isEditing && tab.isPrivate && showBangButton {
-                    outline.fill(theme.tint.opacity(0.09))
-                    outline.strokeBorder(theme.tint.opacity(0.22), lineWidth: 1)
-                }
-            }
-            .floatingBrowserControl(in: outline)
-            .geometryGroup()
-            if isEditing {
-                BrowserControl(dismissing: "Cancel") {
-                    isEditing = false
-                    isFocused = false
-                }
-                .floatingBrowserControl()
+                .frame(width: onStartPage && showsProfile ? 88 : 44)
             }
         }
+    }
+
+    var body: some View {
         // The pill's buttons fade in and out with the keyboard.
+        bar
         .animation(motion, value: isEditing)
         // A sideways swipe moves between tabs, and past the last one opens a new tab.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
@@ -191,7 +218,10 @@ struct AddressField<Leading: View, Tools: View>: View {
         }
     }
 
-    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: BrowserLayout.addressHeight / 2) }
+    private func cancelEditing() {
+        isEditing = false
+        isFocused = false
+    }
 
     private func insertBang() {
         // The initial URL is editable text. Only an inline completion adds a generated ending.
@@ -229,7 +259,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         typed = new
         filled = nil
         completionURL = nil
-        return typedForward && fillIn && new.count >= 2
+        return typedForward && fillIn && new.count >= 2 && BangResolver.token(in: new) == nil
     }
 
     @Environment(\.browserTheme) private var theme

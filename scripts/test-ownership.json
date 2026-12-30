@@ -218,7 +218,14 @@
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
     "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+    "bangSuggestions": [
+      "XenonTests/AddressHostedTests/testBangFavoriteFillsOnlyTheShortcutAndPreviewsTheCurrentQuery",
+      "XenonTests/AddressHostedTests/testBangPreviewRejectsReplacedCatalogAndOpensTheCurrentAlias",
+      "XenonTests/AddressHostedTests/testBangReturnAndProfileSwitchDoNotWaitForMatching",
+      "XenonTests/BrowserRetentionTests/testRecentBangsRespectRecordingRulesAndHistoryClearing"
+    ],
     "bangs": [
+      "@bangSuggestions",
       "XenonTests/SettingsHostedTests/testDeletingAFilteredBangKeepsItsNeighborsBelowTheChips",
       "XenonTests/SettingsHostedTests/testAddingABangFromAnExampleSearch",
       "XenonTests/SettingsHostedTests/testFavoriteBangShowsItsAliasesAbovePersonalShortcutsWithoutTheCatalog",
@@ -1261,6 +1268,7 @@
       "@connectionShare"
     ],
     "UI/AddressSuggestionsPage": [
+      "@bangSuggestions",
       "XenonTests/BrowserSessionTests/testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite",
       "@suggestions",
       "@completions",

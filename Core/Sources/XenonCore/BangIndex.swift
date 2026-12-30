@@ -54,7 +54,7 @@ struct BangIndex: Sendable {
         return task
     }
 
-    @concurrent func matches(_ filter: BangFilter, bangs: BangPreferences, previous: [String: Entry]) async
+    @concurrent func matches(_ filter: BangFilter, bangs: BangPreferences, previous: [String: Entry], limit: Int? = nil) async
         -> (keys: [String], custom: [String: Entry]) {
         let input = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let marked = input.hasPrefix("!")
@@ -64,7 +64,7 @@ struct BangIndex: Sendable {
         let exact = filter.source == .removed ? table[query] : resolver[query]
 
         // Keep catalog order within a rank, with favorites first among equally relevant results.
-        enum Match: CaseIterable { case exact, name, prefix, words, host }
+        enum Match: CaseIterable { case exact, name, site, prefix, words, host }
         var starred = [Match: [String]]()
         var others = [Match: [String]]()
         func offer(_ entry: Entry) {
@@ -74,20 +74,37 @@ struct BangIndex: Sendable {
             let rank: Match
             if query.isEmpty || exact?.key == key { rank = .exact }
             else if entry.name == query { rank = .name }
-            else if entry.name.hasPrefix(query) || entry.shortcuts.split(separator: " ").contains(where: { $0.hasPrefix(query) }) {
+            else if limit != nil && entry.name.hasPrefix(query) { rank = .site }
+            else if entry.name.hasPrefix(query) || entry.shortcuts.split(separator: " ").contains(where: {
+                $0.hasPrefix(query) && (limit == nil || resolver[String($0)]?.key == key)
+            }) {
                 rank = .prefix
+            } else if limit != nil {
+                guard entry.name.contains(query) || entry.shortcuts.split(separator: " ").contains(where: {
+                    $0.contains(query) && resolver[String($0)]?.key == key
+                }) else { return }
+                rank = .words
             } else if words.allSatisfy({ entry.name.contains($0) || entry.shortcuts.contains($0) }) {
                 rank = .words
             } else { rank = .host }
-            if bangs.favorites.contains(key) { starred[rank, default: []].append(key) }
-            else { others[rank, default: []].append(key) }
+            func insert(into bucket: inout [String]) {
+                guard let limit else { bucket.append(key); return }
+                // Prefer concise site names over narrower tools in the small address list.
+                let index = bucket.firstIndex { (resolver[$0]?.name.utf8.count ?? 0) > entry.bang.name.utf8.count }
+                guard index != nil || bucket.count < limit else { return }
+                bucket.insert(key, at: index ?? bucket.endIndex)
+                if bucket.count > limit { bucket.removeLast() }
+            }
+            if bangs.favorites.contains(key) { insert(into: &starred[rank, default: []]) }
+            else { insert(into: &others[rank, default: []]) }
         }
         var custom = [String: Entry]()
         for bang in bangs.custom {
+            if Task.isCancelled { return ([], [:]) }
             let aliases = resolver.aliases(for: bang)
             let entry = previous[bang.key].flatMap { $0.bang == bang && $0.aliases == aliases ? $0 : nil }
                 ?? Entry(bang, aliases: aliases)
-            custom[bang.key] = entry
+            if limit == nil { custom[bang.key] = entry }
             if filter.source == .all || filter.source == .yours { offer(entry) }
         }
         if filter.source != .yours {
@@ -95,13 +112,13 @@ struct BangIndex: Sendable {
                 if Task.isCancelled { break }
                 let key = entry.bang.key
                 if bangs.removed.contains(key) == (filter.source == .removed),
-                   filter.source == .removed || custom[key] == nil {
+                   filter.source == .removed || !bangs.isCustom(key) {
                     offer(entry)
                 }
             }
         }
         let keys = Match.allCases.flatMap { (starred[$0] ?? []) + (others[$0] ?? []) }
-        return (keys, custom)
+        return (limit.map { Array(keys.prefix($0)) } ?? keys, custom)
     }
 }
 
@@ -149,4 +166,32 @@ struct BangIndex: Sendable {
     }
 
     public func cancel() { request?.cancel() }
+
+    /// The calling edit owns cancellation. Split panes can share the same immutable index task.
+    public func suggestions(for token: String, bangs: BangPreferences) async -> [String] {
+        var filter = BangFilter()
+        filter.query = token
+        let built = await index.value
+        guard !Task.isCancelled else { return [] }
+        return await built.matches(filter, bangs: bangs, previous: [:], limit: 8).keys
+    }
+}
+
+extension BangResolver {
+    /// A bare bang needs only the saved keys. Never wait for (or start) indexing here.
+    @concurrent public func suggestions(recent: [String]) async -> [String] {
+        var keys = [String]()
+        for key in bangs.favorites.sorted() + recent {
+            guard !Task.isCancelled else { return [] }
+            if let bang = self[key], !keys.contains(bang.key) { keys.append(bang.key) }
+            if keys.count == 8 { break }
+        }
+        if keys.isEmpty {
+            for item in BangShortcut.defaults where !bangs.isCustom(item.key) {
+                if let bang = self[item.key], !keys.contains(bang.key) { keys.append(bang.key) }
+                if keys.count == 4 { break }
+            }
+        }
+        return keys
+    }
 }

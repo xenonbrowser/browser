@@ -64,8 +64,8 @@ struct OnboardingWalkthrough: View {
                 : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in \(SettingsPage.toolbars.directions)."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Use a shortcut like \(BangShortcut.inText("w")) before or after a search to go straight to a site."
-                + (showBangButton ? " Tap ! in the address field to start a bang." : "")
+            (showBangButton ? "Tap !" : "Type !") + " before or after a search to see favorite and recent shortcuts. "
+                + "Choose one to fill it in, then check the destination before you go."
                 + (browser.profile.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
@@ -210,13 +210,8 @@ struct OnboardingWalkthrough: View {
                 }
                 .floatingBrowserControl(in: Circle())
             case .bangs:
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "w", "gh"].contains($0.key) }) { bang in
-                        Text(verbatim: "!\(bang.key) \(bang.name)")
-                    }
-                }
-                .font(.body.weight(.medium))
-                Text(SettingsPage.search.directions).font(.footnote)
+                BangExamples()
+                Text(SettingsPage.bangs.directions).font(.footnote)
             case .groups:
                 Text(SettingsPage.tabGroups.directions).font(.footnote)
             case .tabLayout:
@@ -338,5 +333,38 @@ struct FeedbackTip: View {
         case .moveButtons: .moveButtons
         default: nil
         }
+    }
+}
+
+/// The walkthrough and What’s New use the same local examples, independent of profile edits.
+struct BangExamples: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sample("!w northern lights", site: "Wikipedia", host: "wikipedia.org")
+            sample("dune !imdb", site: "IMDb", host: "www.imdb.com")
+        }
+        .padding(16)
+        .frame(maxWidth: 350)
+        .xenonPanel()
+    }
+
+    private func sample(_ typed: String, site: String, host: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            AddressBar(onStartPage: true, isPrivate: false, insertBang: {}, clear: {}, cancel: {}) {
+                Text(verbatim: typed)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            }
+            .foregroundStyle(Color.primary)
+            .allowsHitTesting(false)
+            Label("\(site) · \(host)", systemImage: "arrow.turn.down.right")
+                .font(.subheadline.weight(.semibold))
+                .padding(.leading, 14)
+        }
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(typed), \(site), \(host)")
     }
 }

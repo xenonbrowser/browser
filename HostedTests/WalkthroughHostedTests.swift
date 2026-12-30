@@ -5,6 +5,20 @@ import XCTest
 import XenonCore
 
 final class WalkthroughHostedTests: HostedView {
+    func testBangExamplesShowTheTiltedAddressButton() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(BangExamples())
+        let example = try await settledElement("!w northern lights, Wikipedia, wikipedia.org", in: window)
+        let frame = window.convert(example.accessibilityFrame, from: window.screen.coordinateSpace)
+        // The stroke leans right and the dot sits to the left of the button's center.
+        let center = CGPoint(x: frame.minX + 24, y: frame.minY + BrowserLayout.addressHeight / 2)
+        let points = [CGPoint(x: 2, y: -6), CGPoint(x: -2, y: -6), CGPoint(x: -2, y: 8), CGPoint(x: 2, y: 8)]
+        let colors = try await windowPixels(window, at: points.map { CGPoint(x: center.x + $0.x, y: center.y + $0.y) })
+        let tint = colors.map { $0.blue - $0.red }
+        XCTAssertGreaterThan(tint[0] - tint[1], 60, "Expected the tilted bang stroke, got \(colors)")
+        XCTAssertGreaterThan(tint[2] - tint[3], 60, "Expected the offset dot, got \(colors)")
+    }
+
     func testReduceMotionLeavesThePracticeMenuUncovered() async throws {
         let host = try await HostedBrowser(in: self)
         let view = VStack(spacing: 20) {
@@ -170,6 +184,9 @@ final class WalkthroughHostedTests: HostedView {
         for group in SettingsPage.groups {
             try await awaitElement(group.title, in: window)
         }
+        try await press("Next", in: window)
+        try await awaitElement("Bangs in One Tap", in: window)
+        try await awaitElement("!w northern lights, Wikipedia, wikipedia.org", in: window)
         try await dismiss(window, finishing: false)
         try await awaitElement("Replay Walkthrough", in: window)
     }
@@ -327,7 +344,7 @@ final class WalkthroughHostedTests: HostedView {
         XCTAssertNotNil(place.wholeMatch(of: /Left edge, \d+% down/))
         try await turn("Move the buttons", in: window)
         try await awaitElement("Bangs", in: window)
-        for name in ["!g Google", "!ddg DuckDuckGo", "!w Wikipedia", "!gh GitHub"] {
+        for name in ["!w northern lights, Wikipedia, wikipedia.org", "dune !imdb, IMDb, www.imdb.com"] {
             try await awaitElement(name, in: window)
         }
         for title in ["Bangs", "Tab groups and Search Tabs", "Tab layout", "Website Settings",

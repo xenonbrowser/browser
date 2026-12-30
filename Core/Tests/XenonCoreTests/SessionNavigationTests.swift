@@ -860,7 +860,7 @@ extension BrowserSessionTests {
     }
 
     private func suggestions(_ query: String, for tab: BrowserTab) -> some View {
-        AddressSuggestionsPage(tab: tab, typed: query, onStartPage: true, controlsEdge: .bottom,
+        AddressSuggestionsPage(tab: tab, typed: .constant(query), onStartPage: true, controlsEdge: .bottom,
                                controlsHeight: 0, statusLane: nil, fill: { _ in }, done: {})
     }
 

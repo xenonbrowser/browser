@@ -42,7 +42,10 @@ extension ReleaseNotes {
                   preview: .bangs),
         Highlight(id: "settings-groups", after: "1.10.0", title: "A new layout for Settings",
                   detail: "Related controls now sit together in five sections. Your preferences haven’t changed.",
-                  preview: .settingsGroups)
+                  preview: .settingsGroups),
+        Highlight(id: "bangs-in-one-tap", after: "1.10.0", title: "Bangs in One Tap",
+                  detail: "Tap ! to find a shortcut and see where it will take you before you go.",
+                  preview: .bangs)
     ]
 
     private static func isPreview(_ running: String) -> Bool {

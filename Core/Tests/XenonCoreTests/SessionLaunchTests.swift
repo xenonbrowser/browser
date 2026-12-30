@@ -358,6 +358,13 @@ extension BrowserSessionTests {
         await browser.tabManager.finishRestoration()
         XCTAssertEqual(tab.url?.absoluteString, "https://work.example/draft")
         XCTAssertFalse(browser.profile.pastSearches.contains("!w draft"))
+        await browser.tabManager.noteLeaving().value
+        let reopened = await fixture.browser()
+        let data = try JSONEncoder().encode(reopened.profile.searchHistory)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["bang"] as? String }, ["w"], "Remember only the submitted shortcut")
+        XCTAssertNil(rows.first?["query"])
+        XCTAssertTrue(reopened.profile.pastSearches.isEmpty)
     }
 
     func testColdSearchOnlySubmitsToTheSavedProvider() async throws {
