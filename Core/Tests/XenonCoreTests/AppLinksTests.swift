@@ -815,6 +815,13 @@ final class LinkConsentTests: XCTestCase {
         let opened = try await agent(in: XCTUnwrap(child.loadedWebView))
         XCTAssertEqual(opened, opener)
         XCTAssertEqual(page.userAgents("/child"), [opener])
+
+        browser.tabManager.select(tab)
+        await completedNavigation(of: tab) { tab.toggleDesktopSite() }
+        let switched = try await agent(in: view)
+        XCTAssertNotEqual(switched, opener)
+        let scripted = try await view.evaluateJavaScript("window.open('').navigator.userAgent") as? String
+        XCTAssertEqual(scripted, switched)
     }
 
     /// What WebKit gives a site on this device when nobody chose: desktop on most iPads, mobile on iPhone and some iPad minis.

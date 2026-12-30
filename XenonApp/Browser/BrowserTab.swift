@@ -427,14 +427,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// WebKit owns the initial navigation in a new window, including any form data.
-    func openWindow(_ configuration: WKWebViewConfiguration, from openerID: UUID, url: URL, prompt: LinkPrompt?) -> WKWebView {
-        self.openerID = openerID
+    func openWindow(_ configuration: WKWebViewConfiguration, from opener: BrowserTab, url: URL, prompt: LinkPrompt?) -> WKWebView {
+        openerID = opener.id
         self.url = Self.publicURL(url)
         linkPrompt = prompt
         ownLoad = url
         // Each tab applies its own per-site exceptions and scripts.
         configuration.userContentController = WKUserContentController()
-        return activate(configuration)
+        let webView = activate(configuration)
+        // The opener can script the empty document before any navigation settles its layout. WebKit gives that
+        // document its mobile agent, even on an iPad that opens desktop sites. An unset agent reads as empty.
+        let agent = opener.loadedWebView?.customUserAgent ?? ""
+        webView.customUserAgent = agent.isEmpty && Self.prefersDesktopSite ? SafariAgent.full(desktop: true) : agent
+        return webView
     }
 
     /// A provisional destination, internal document or authorization reply cannot leave the browser.
@@ -474,8 +479,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             try await self?.host?.allowsStylesheet(address, in: frame, of: view) == true
         }
         let webView = TabWebView(frame: .zero, configuration: configuration)
-        // An opener can script a new window's empty document before any navigation settles its layout.
-        if Self.prefersDesktopSite { webView.customUserAgent = SafariAgent.full(desktop: true) }
         darkPages?.onThemed = { [weak self, weak webView] pictured in
             guard let self, webView === loadedWebView else { return }
             snapshots.pageThemed(pictured: pictured)
