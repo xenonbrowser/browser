@@ -587,6 +587,8 @@ extension BrowserSessionTests {
     func testOnlyAFrameOfThePagesOwnSitePrintsAndOnlyItself() async throws {
         let silent = try LocalPageFixture(silent: true) { _ in nil }
         let picture = try silent.url()
+        let elsewhere = try LocalPageFixture { $0 == "/style" ? ("text/css", Data("u { display: none }".utf8)) : nil }
+        let style = try elsewhere.url("/style"), refused = try elsewhere.url("/refused")
         try await withPrintPanels(html: """
             <p>Order</p><iframe sandbox="allow-scripts allow-modals" srcdoc="<script>print()</script>"></iframe>
             """) { _, _, view, clock in
@@ -597,8 +599,13 @@ extension BrowserSessionTests {
             _ = try await view.evaluateJavaScript("""
                 const frame = document.body.appendChild(document.createElement('iframe')), said = [];
                 const ticket = frame.contentDocument;
-                ticket.write('<style>b { color: red }</style><b>Draft</b><p>Ticket</p><input><canvas width=9 height=9></canvas>');
+                ticket.write('<meta http-equiv=Content-Security-Policy content="img-src \(picture)">' +
+                    '<link rel=stylesheet href="\(style)"><style>b { color: red } p { background: url(\(refused)) }' +
+                    's { display: none } input[value^="12"] ~ s { display: block }</style><b>Draft</b><u>Unstyled</u>' +
+                    '<p>Ticket</p><input><canvas width=9 height=9></canvas><s>A style rule read the answer</s>');
                 ticket.close();
+                // The policy stays with the frame, as one sent in a header does, and its copy does not show it.
+                ticket.querySelector('meta').remove();
                 ticket.querySelector('style').sheet.insertRule('b { display: none }');
                 ticket.querySelector('input').value = '12A';
                 ticket.querySelector('canvas').getContext('2d').fillRect(0, 0, 9, 9);
@@ -608,6 +615,7 @@ extension BrowserSessionTests {
                 """)
             let printed = try await self.printedDocument()
             XCTAssertEqual(printed, ["Ticket", "Admit one", "12A", "1 drawing"])
+            XCTAssertEqual(elsewhere.count("/refused"), 0, "The copy loaded what the site's policy refused")
             let said = try await view.evaluateJavaScript("said") as? [String]
             XCTAssertEqual(said, ["before", "after"])
 

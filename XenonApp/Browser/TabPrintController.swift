@@ -73,7 +73,7 @@ final class TabPrintController: TabController {
 
     private func copy(of frame: WKFrameInfo, in view: WKWebView, of tab: BrowserTab) async -> Copy? {
         guard let printed = try? await view.callAsyncJavaScript("return " + PageScripts.app.call("PrintedFrame"),
-                                                             in: frame, contentWorld: .defaultClient) as? [String: String],
+                                                             in: frame, contentWorld: .defaultClient) as? [String: Any],
               !Task.isCancelled, let origin = URL(string: frame.securityOrigin.serialized) else { return nil }
         let copy = (view: InertPage.view(for: view, in: tab) as WKWebView, page: InertPage(tab: tab))
         // A picture that never arrives is left out.
@@ -83,12 +83,18 @@ final class TabPrintController: TabController {
         }
         defer { limit.cancel() }
         let loaded = await copy.page.load(in: copy.view) {
-            if let pdf = printed["pdf"].flatMap({ Data(base64Encoded: $0) }) {
+            if let pdf = (printed["pdf"] as? String).flatMap({ Data(base64Encoded: $0) }) {
                 return copy.view.load(pdf, mimeType: "application/pdf", characterEncodingName: "", baseURL: origin)
             }
-            return copy.view.loadHTMLString(printed["html"] ?? "", baseURL: origin)
+            return copy.view.loadHTMLString(printed["html"] as? String ?? "", baseURL: origin)
         }
-        return loaded ? copy : nil
+        guard loaded else { return nil }
+        if let answers = printed["answers"] {
+            _ = try? await copy.view.callAsyncJavaScript("""
+                document.querySelectorAll('input').forEach((field, index) => { if (answers[index] != null) field.value = answers[index]; })
+                """, arguments: ["answers": answers], contentWorld: .defaultClient)
+        }
+        return copy
     }
 
     /// Nobody chose this in Xenon's own controls, so it opens over no sheet and replaces no other print panel.

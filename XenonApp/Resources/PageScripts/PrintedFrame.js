@@ -1,4 +1,9 @@
 async () => {
+  // Browsers print a document once it has loaded. One that never finishes prints what it has.
+  if (document.readyState !== 'complete') await new Promise(resolve => {
+    addEventListener('load', resolve, {once: true});
+    setTimeout(resolve, 10000);
+  });
   dispatchEvent(new Event('beforeprint'));
   // A frame shows only the first page of a PDF, as a picture.
   if (document.contentType === 'application/pdf') {
@@ -15,6 +20,8 @@ async () => {
   const root = document.documentElement;
   const copy = root.cloneNode(true);
   const twins = copy.querySelectorAll('*');
+  const answers = new Map();
+  const loaded = performance.getEntriesByType('resource').map(({name}) => name);
   const picture = (twin, source, width, height) => {
     const canvas = Object.assign(document.createElement('canvas'), {width, height});
     try {
@@ -31,15 +38,22 @@ async () => {
     if (node instanceof HTMLCanvasElement) picture(twin, node, node.width, node.height);
     else if (node instanceof HTMLImageElement) {
       twin.removeAttribute('loading');
+      if (node.complete ? node.naturalWidth > 0 : node.loading !== 'lazy') loaded.push(node.currentSrc || node.src);
       if (node.src.startsWith('blob:')) picture(twin, node, node.naturalWidth, node.naturalHeight);
     } else if (node instanceof HTMLInputElement) {
-      if (node.type !== 'file' && node.type !== 'password') twin.setAttribute('value', node.value);
+      // Style rules can read markup, and send what they find with a picture's address. Answers stay out of it.
+      if (node.type !== 'file' && node.type !== 'password') answers.set(twin, node.value);
       twin.toggleAttribute('checked', node.checked);
     } else if (node instanceof HTMLOptionElement) twin.toggleAttribute('selected', node.selected);
     else if (node instanceof HTMLTextAreaElement) twin.textContent = node.value;
-    else if (node instanceof HTMLStyleElement && node.sheet) twin.textContent = rules(node.sheet);
+    else if (node instanceof HTMLStyleElement) {
+      if (node.sheet) twin.textContent = rules(node.sheet);
+      else twin.remove(); // The site's own policy refused it.
+    }
   });
-  function rules(sheet) { return [...sheet.cssRules].map(rule => rule.cssText).join('\n'); }
+  function rules(sheet) {
+    return [...sheet.cssRules].filter(rule => !(rule instanceof CSSImportRule) || rule.styleSheet).map(rule => rule.cssText).join('\n');
+  }
   copy.querySelectorAll('script, noscript').forEach(node => node.remove());
   const head = copy.querySelector('head') ?? copy.insertBefore(document.createElement('head'), copy.firstChild);
   head.querySelectorAll('base').forEach(node => node.remove());
@@ -47,6 +61,18 @@ async () => {
   for (const sheet of document.adoptedStyleSheets) {
     head.append(Object.assign(document.createElement('style'), {textContent: rules(sheet)}));
   }
+  // The copy arrives without the policy the site sent with the frame, so from other sites it loads only what the frame did.
+  const sources = [...new Set(loaded)].filter(address => /^https?:/.test(address)).map(address => {
+    const url = new URL(address);
+    return url.origin + url.pathname.replace(/[;,]/g, encodeURIComponent);
+  });
+  head.prepend(Object.assign(document.createElement('meta'), {
+    httpEquiv: 'Content-Security-Policy',
+    content: `default-src 'unsafe-inline' data: ${origin} ${sources.join(' ')}; script-src 'none'; frame-src 'none'; object-src 'none'`
+  }));
   dispatchEvent(new Event('afterprint'));
-  return {html: (document.compatMode === 'CSS1Compat' ? '<!doctype html>' : '') + copy.outerHTML};
+  return {
+    answers: [...copy.querySelectorAll('input')].map(input => answers.get(input) ?? null),
+    html: (document.compatMode === 'CSS1Compat' ? '<!doctype html>' : '') + copy.outerHTML
+  };
 }
