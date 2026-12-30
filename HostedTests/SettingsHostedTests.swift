@@ -69,6 +69,41 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testDeletingAFilteredBangKeepsItsNeighborsBelowTheChips() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.bangs), variant: .init(size: CGSize(width: 475, height: 669), style: .dark))
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("github")
+        try await press("Close filter", in: window)
+        let chip = try await settledElement("Remove filter github", in: window)
+        let first = try await settledElement("Favorite !gh", in: window)
+        let list = try reader(for: first, in: window)
+        // Row heights become exact as they enter the viewport.
+        try await awaitCondition("Last filtered result is inside the window") {
+            let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+            if abs(list.contentOffset.y - bottom) > 1 {
+                list.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                list.layoutIfNeeded()
+                return false
+            }
+            guard let last = self.accessible("Favorite !xbps", in: window) else { return false }
+            return window.bounds.contains(last.accessibilityFrame)
+        }
+        let row = try await settledElement("Favorite !qun", in: window).accessibilityFrame
+        let start = CGPoint(x: row.minX - 20, y: row.midY)
+        try await gesture(in: window, from: start, to: CGPoint(x: start.x - 100, y: start.y))
+        // UIKit replaces the trailing star with the swipe action.
+        _ = try await settledElement("Favorite !qun", in: window) { $0.accessibilityFrame.midX < row.midX - 32 }
+        try await gesture(in: window, from: CGPoint(x: row.midX, y: row.midY))
+        try await awaitCondition("Removed the filtered bang") { host.browser.profile.preferences.bangs.removed.contains("qun") }
+        let previous = try await settledElement("Favorite !perdola", in: window)
+        let next = try await settledElement("Favorite !rclippy", in: window)
+        XCTAssertLessThan(previous.accessibilityFrame.midY, next.accessibilityFrame.midY)
+        XCTAssertGreaterThanOrEqual(list.convert(list.bounds, to: window.screen.coordinateSpace).minY, chip.accessibilityFrame.maxY,
+                                    "Scrolling results pass behind the active filter")
+    }
+
     func testAddingABangFromAnExampleSearch() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
@@ -99,10 +134,10 @@ final class SettingsHostedTests: HostedView {
         let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
         let personal = try await settledElement("Favorite !tasks", in: window)
         XCTAssertNil(accessible("Favorite !01net", in: window), "The full catalog should start collapsed")
-        let favorite = try XCTUnwrap(accessible("Favorite !ghrepo", in: window), "Favorite missing above personal shortcuts")
+        let favorite = try XCTUnwrap(accessible("Favorite !ghr", in: window), "Favorite missing above personal shortcuts")
         XCTAssertLessThan(favorite.accessibilityFrame.midY, personal.accessibilityFrame.midY)
-        let row = try await awaitElement("!ghrepo, GitHub Repo, github.com", in: window)
-        XCTAssertTrue(row.accessibilityValue?.contains("!ghr") == true)
+        let row = try await awaitElement("!ghr, GitHub Repo, github.com", in: window)
+        XCTAssertTrue(row.accessibilityValue?.contains("!ghrepo") == true)
         try await press("Browse Built-in Bangs", in: window)
         try await awaitElement("Favorite !01net", in: window)
     }
@@ -158,8 +193,8 @@ final class SettingsHostedTests: HostedView {
         let search = try await field(in: window) { $0.isFirstResponder }
         search.insertText("wikipedia.org")
         try await press("Close filter", in: window)
-        try await awaitElement("!wikipedia, Wikipedia, wikipedia.org", in: window)
-        let star = "Favorite !wikipedia"
+        try await awaitElement("!w, Wikipedia, wikipedia.org", in: window)
+        let star = "Favorite !w"
         try await control(star, in: window, matching: { !$0.accessibilityTraits.contains(.selected) })
         try await press(star, in: window)
         try await control(star, in: window, matching: { $0.accessibilityTraits.contains(.selected) })

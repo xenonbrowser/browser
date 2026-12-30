@@ -785,6 +785,11 @@ extension AddressResolutionTests {
             }
             #expect(await results("GitHub") == ["gh", "ghrepo", "ghdocs", "tool", "elm"])
             #expect(await results("  repo   GITHUB ") == ["ghrepo"])
+            let resolver = BangResolver(table: table, bangs: bangs)
+            let repo = try #require(resolver["ghr"])
+            #expect(resolver.displayKeys(for: repo, query: "GitHub").primary == "!ghr")
+            #expect(resolver.displayKeys(for: repo, query: "!ghrepo").primary == "!ghrepo")
+            #expect(resolver.displayKeys(for: repo, query: "!ghrepo").others == "!ghr")
             #expect(await results("!ghr").first == "ghrepo")
             #expect(await results("docs").first == "ghdocs")
         }

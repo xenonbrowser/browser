@@ -27,37 +27,38 @@ private struct ListFilter<Pickers: View, Chips: View>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") { showing = true }
-                        .popover(isPresented: $showing) {
-                            BrowserPopover(width: 320, header: {
-                                HStack(spacing: 4) {
-                                    SheetSearchField(prompt: prompt, query: $query) { showing = false }
-                                    BrowserControl(dismissing: "Close filter") { showing = false }
-                                }
-                                .padding(10)
-                            }) {
-                                VStack { pickers }.pickerStyle(.menu).padding(.horizontal).padding(.bottom, 10)
-                            }
-                            .browserPalette(theme)
-                        }
-                }
-            }
-            .safeAreaInset(edge: .top) {
-                if hasChoices || !query.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack {
-                            if !query.isEmpty { filterChip(query) { query = "" } }
-                            chips
-                        }
-                        .padding(.horizontal)
+        VStack(spacing: 0) {
+            if hasChoices || !query.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        if !query.isEmpty { filterChip(query) { query = "" } }
+                        chips
                     }
-                    .scrollIndicators(.hidden)
+                    .padding(.horizontal)
                 }
+                .scrollIndicators(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .animation(motion, value: hasChoices)
+            content
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") { showing = true }
+                    .popover(isPresented: $showing) {
+                        BrowserPopover(width: 320, header: {
+                            HStack(spacing: 4) {
+                                SheetSearchField(prompt: prompt, query: $query) { showing = false }
+                                BrowserControl(dismissing: "Close filter") { showing = false }
+                            }
+                            .padding(10)
+                        }) {
+                            VStack { pickers }.pickerStyle(.menu).padding(.horizontal).padding(.bottom, 10)
+                        }
+                        .browserPalette(theme)
+                    }
+            }
+        }
+        .animation(motion, value: hasChoices)
     }
 }
 

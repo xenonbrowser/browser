@@ -8,8 +8,9 @@ struct BangSettings: View {
     @State private var editing: SearchEngineEditor.Subject?
     @State private var filter = BangFilter()
     @State var search: BangSearch
-    @State private var showingRemoved = false
-    @State private var keys: [String]?
+    // A row's shortcut and identity must change in the same list transaction.
+    @State private var results: (keys: [String], resolver: BangResolver, removed: Bool)?
+    private var showingRemoved: Bool { !home && results?.removed == true }
 
     private var bangs: BangPreferences { browser.profile.preferences.bangs }
 
@@ -27,10 +28,10 @@ struct BangSettings: View {
         Form {
             if home {
                 personal
-            } else if let keys {
-                ForEach(keys, id: \.self) { key in
+            } else if let results {
+                ForEach(results.keys, id: \.self) { key in
                     HStack {
-                        if let bang = showingRemoved ? table[key] : resolver[key] {
+                        if let bang = results.removed ? table[key] : results.resolver[key] {
                             row(bang)
                         }
                     }
@@ -38,7 +39,7 @@ struct BangSettings: View {
             }
         }
         .overlay {
-            if !home && keys?.isEmpty == true {
+            if !home && results?.keys.isEmpty == true {
                 if !filter.query.isEmpty {
                     ContentUnavailableView {
                         EmptyScene(symbol: "magnifyingglass")
@@ -56,7 +57,7 @@ struct BangSettings: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                BrowserControl(title: "Add Bang", symbol: "plus") { editing = .init(bang: nil, suggestedKey: keys?.isEmpty == true ? suggestedKey : "") }
+                BrowserControl(title: "Add Bang", symbol: "plus") { editing = .init(bang: nil, suggestedKey: results?.keys.isEmpty == true ? suggestedKey : "") }
             }
         }
         .listFilter("Search bangs", query: $filter.query, hasChoices: filter.source != .all || filter.category != nil) {
@@ -83,8 +84,8 @@ struct BangSettings: View {
         }
         .onAppear { refresh() }
         .onChange(of: filter) { refresh() }
-        .onChange(of: bangs.custom) { refresh() }
-        .onChange(of: bangs.removed) { refresh() }
+        .onChange(of: bangs.custom) { refresh(animate: true) }
+        .onChange(of: bangs.removed) { refresh(animate: true) }
         .onDisappear { search.cancel() }
     }
 
@@ -127,18 +128,19 @@ struct BangSettings: View {
         .help(title)
     }
 
-    private func refresh() {
+    private func refresh(animate: Bool = false) {
         guard !home else {
             search.cancel()
-            keys = nil
-            showingRemoved = false
+            results = nil
             return
         }
         let requested = filter
-        search.update(requested, bangs: bangs) { result in
+        let snapshot = resolver
+        search.update(requested, bangs: bangs) { keys in
             guard filter == requested else { return }
-            showingRemoved = requested.source == .removed
-            keys = result
+            withAnimation(animate ? motion : nil) {
+                results = (keys, snapshot, requested.source == .removed)
+            }
         }
     }
 
@@ -151,15 +153,15 @@ struct BangSettings: View {
     }
 
     private func row(_ bang: BangShortcut) -> some View {
-        let key = "!" + bang.key
+        let shortcut = resolver.displayKeys(for: bang, query: filter.query, removed: showingRemoved)
+        let key = shortcut.primary
         let yours = !showingRemoved && bangs.isCustom(bang.key)
         let favorite = bangs.favorites.contains(bang.key)
         let host = bang.host
-        let aliases = (showingRemoved ? bang.aliases ?? [] : resolver.aliases(for: bang))
-            .map { "!" + $0 }.joined(separator: "  ")
+        let aliases = shortcut.others
         return HStack {
-            LibraryRow(title: Text("\(Text(verbatim: key).bold())  \(bang.name)"), detail: host, symbol: "magnifyingglass",
-                       status: yours ? "Yours" : nil, aliases: aliases) {
+            LibraryRow(title: Text(verbatim: bang.name).fontWeight(.medium), detail: host,
+                       status: yours ? "Yours" : nil, shortcut: key, aliases: aliases) {
                 editing = .init(bang: bang)
             }
             .buttonStyle(.plain)
@@ -185,10 +187,11 @@ struct BangSettings: View {
                     restore(bang)
                 }.tint(theme.tint)
             } else {
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    withAnimation(motion) { browser[editing: \.preferences].bangs.delete(bang) }
+                // The completed results own removal, so UIKit must not optimistically dismiss the cell.
+                Button("Delete", systemImage: "trash") {
+                    withAnimation(motion) { browser[editing: \.preferences].bangs.delete(bang, table: search.table) }
                     browser.haptics.play(.discard)
-                }
+                }.tint(.red)
             }
         }
     }

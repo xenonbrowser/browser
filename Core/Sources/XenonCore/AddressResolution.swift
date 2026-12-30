@@ -645,6 +645,17 @@ public struct BangResolver: Sendable {
         return (listed.aliases ?? []).filter { self[$0]?.key == bang.key }
     }
 
+    /// The spelling a person looked for wins. Otherwise teach the shortest available shortcut.
+    public func displayKeys(for bang: BangShortcut, query: String, removed: Bool = false) -> (primary: String, others: String) {
+        let all = [bang.key] + (removed ? bang.aliases ?? [] : aliases(for: bang))
+        let input = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let typed = input.hasPrefix("!") ? String(input.dropFirst()) : input
+        let match = input.hasPrefix("!") || input != bang.name.lowercased() ? all.first { $0.lowercased() == typed } : nil
+        let primary = match ?? all.min { $0.count < $1.count } ?? bang.key
+        let others = all.filter { $0 != primary }.map { "!" + $0 }.joined(separator: "  ")
+        return ("!" + primary, others)
+    }
+
     public var favorites: [BangShortcut] {
         var seen = Set<String>()
         return bangs.favorites.sorted().compactMap { key in

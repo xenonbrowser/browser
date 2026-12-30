@@ -832,6 +832,7 @@ struct LibraryRow: View {
     private var site: String?
     private var favorite: QuickLink?
     private var status: String?
+    private var shortcut: String?
     private var aliases = ""
     private var accessory: String?
     private var accessoryTitle: String?
@@ -841,13 +842,14 @@ struct LibraryRow: View {
     var symbol = "globe"
     let action: () -> Void
 
-    init(title: Text, detail: String? = nil, symbol: String, url: URL? = nil, status: String? = nil,
-         aliases: String = "", action: @escaping () -> Void) {
+    init(title: Text, detail: String? = nil, symbol: String = "globe", url: URL? = nil, status: String? = nil,
+         shortcut: String? = nil, aliases: String = "", action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.site = url.flatMap(AddressSuggestions.site)
         self.status = status
+        self.shortcut = shortcut
         self.aliases = aliases
         self.action = action
     }
@@ -901,20 +903,16 @@ struct LibraryRow: View {
                             .accessibilityHidden(true)
                         }
                     }
+                } else if let shortcut {
+                    AdaptiveStack(alignment: .leading, rowSpacing: 12, columnSpacing: 5) { horizontal in
+                        Text(verbatim: shortcut).monospaced().statusBadge(tint: theme.tint)
+                            .fixedSize(horizontal: horizontal, vertical: true)
+                            .frame(minWidth: 64, alignment: .leading)
+                        compactLabel.fixedSize(horizontal: horizontal, vertical: true)
+                    }
                 } else {
-                    Label {
-                        VStack(alignment: .leading, spacing: 3) {
-                            title.lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            if !aliases.isEmpty {
-                                Text(verbatim: aliases).font(.subheadline.weight(.medium)).foregroundStyle(theme.tint)
-                            }
-                            if let detail {
-                                Text([detail, status].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            }
-                        }
-                    } icon: { Image(systemName: symbol) }
-                    .labelStyle(.titleAndIcon)
+                    Label { compactLabel } icon: { Image(systemName: symbol) }
+                        .labelStyle(.titleAndIcon)
                 }
             }
             // The whole row opens the page, not only its words.
@@ -924,6 +922,19 @@ struct LibraryRow: View {
         .foregroundStyle(tint == nil && !suggestion ? Color.primary : theme.ink)
         .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
         .listRowSeparator(tint == nil ? .hidden : .automatic)
+    }
+
+    private var compactLabel: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            title.lineLimit(typeSize.isAccessibilitySize || shortcut != nil ? nil : 1)
+            if !aliases.isEmpty {
+                Text(verbatim: aliases).font(.subheadline.weight(.medium)).foregroundStyle(theme.tint)
+            }
+            if let detail {
+                Text([detail, status].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            }
+        }
     }
 
     /// Opening a library never contacts a site. Favorites also keep their custom marks.
