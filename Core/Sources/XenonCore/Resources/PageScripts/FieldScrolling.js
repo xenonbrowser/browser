@@ -23,15 +23,16 @@
   // A smooth scroll of WebKit's stops short on screen when the page changes under it, and the page is not told. Two
   // at once would undo each other, so the latest takes over. A page can run its own scroll to the field at the same
   // time, and may stop short. It writes before the observer answers, so what it wrote is put back before the frame
-  // is drawn, and until it has stopped writing. A touch ends the glide. Answers how it ended.
+  // is drawn, until it has stopped writing or 90 frames have been drawn. Its scroll advances with each frame, however
+  // long that takes, so frames are counted and not seconds. A touch ends the glide. Answers how it ended.
   const glide = async (field, wanted, aim) => {
     const mine = globalThis.__xenonGlide = {field}, placed = new Map(), begun = performance.now();
     const drop = () => { mine.touched = true; };
     addEventListener('touchstart', drop, {capture: true, once: true, passive: true});
     let spent = matchMedia('(prefers-reduced-motion: reduce)').matches ? 350 : 0, last = begun;
     // `left` is how much of the way is still to go.
-    for (let left = 1, calm = 0; calm < 4 && !mine.touched && globalThis.__xenonGlide === mine && wanted()
-         && (left > 0 || performance.now() - begun < 1500);) {
+    for (let left = 1, calm = 0, frames = 0; calm < 4 && !mine.touched && globalThis.__xenonGlide === mine && wanted()
+         && (left > 0 || frames < 90); frames++) {
       const now = performance.now();
       // The page's own layout can hold a frame up. The glide waits for it rather than skip ahead, for a second, and
       // then takes the rest in one step.

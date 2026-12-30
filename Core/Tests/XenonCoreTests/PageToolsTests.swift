@@ -428,6 +428,61 @@ struct PageToolsTests {
         #expect(try await run("Math.round(document.querySelector('input').getBoundingClientRect().top)", in: view) as? Int == 260)
     }
 
+    /// Raises the field for the keyboard on a page that takes 120 ms to draw a frame, and scrolls its field to 380
+    /// by itself for `frames` of them. The reader touches the page at frame `touch`. Answers how far the field was
+    /// drawn below its highest place, where it was drawn last and the frame at which the glide ended.
+    private func raiseFieldOnASlowPage(scrollingFor frames: Int, touchedAt touch: Int = 0) async throws -> [Int] {
+        let view = await page("""
+        <!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}#shell{height:100%;overflow-y:auto} input{display:block;height:40px;margin:0;border:0;padding:0}</style>
+        <div id="shell"><div style="height:500px"></div><input></div>
+        """)
+        try await run("document.querySelector('input').focus({preventScroll: true})", in: view)
+        // A web view that is off screen draws no frames of its own, so the test draws them: the page writes its
+        // scroll, the observer answers, and the frame is on screen when the next one starts.
+        let result = try await view.callAsyncJavaScript("""
+            const field = document.querySelector('input'), shell = document.getElementById('shell');
+            let frame = 0, high = Infinity, fell = 0, top;
+            const draw = () => {
+              top = field.getBoundingClientRect().top;
+              high = Math.min(high, top);
+              fell = Math.max(fell, top - high);
+              if (++frame <= frames) shell.scrollTop = 120 * Math.min(1, frame / 18);
+              if (frame === touch) dispatchEvent(new Event('touchstart'));
+            };
+            performance.now = () => frame * 120;
+            globalThis.IntersectionObserver = class {
+              constructor(answer) { this.answer = answer; }
+              observe(node) {
+                draw();
+                const box = node.getBoundingClientRect();
+                queueMicrotask(() => this.answer([{boundingClientRect: box, intersectionRect: box}], this));
+              }
+              disconnect() {}
+            };
+            globalThis.__xenonShell = {};
+            await (async () => { \(PageTools.revealField) })();
+            const ended = frame;
+            do draw(); while (frame < Math.min(frames, ended + 40));
+            draw();
+            return [fell, top, ended].map(Math.round);
+            """, arguments: ["rising": true, "visible": 300, "frames": frames, "touch": touch], contentWorld: .defaultClient)
+        return try #require(result as? [Int])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSlowPagesOwnScrollNeverDropsTheRaisedField() async throws {
+        let raised = try await raiseFieldOnASlowPage(scrollingFor: 36)
+        #expect(raised[0] == 0)
+        #expect(raised[1] == 260)
+    }
+
+    /// The page has its field back after 90 frames, or as soon as it is touched.
+    @Test(.timeLimit(.minutes(1)), arguments: [(touch: 0, end: 100), (touch: 20, end: 30)])
+    func aPageThatNeverStopsScrollingIsLeftAlone(touch: Int, end: Int) async throws {
+        let raised = try await raiseFieldOnASlowPage(scrollingFor: 1000, touchedAt: touch)
+        #expect(raised[1] == 380)
+        #expect(raised[2] < end)
+    }
+
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
         let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.
