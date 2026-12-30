@@ -3,15 +3,10 @@ import XCTest
 final class PageToolsUITests: BrowserUITests {
     func testReaderChoosesAnInstalledFont() throws {
         orientation = .portrait
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "reader",
-                   "-xenon.pill.buttons": "tabs,handle,share"], usingSavedValuesFor: ["-xenon.reader.font"])
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,reader"],
+                  usingSavedValuesFor: ["-xenon.reader.font"])
         _ = try launchOntoReadingFixture(path: "reader-auto")
-        openPageMenu()
-        chooseMenuItem("Show Reader")
-        let appearance = app.buttons["Reader Appearance"]
-        XCTAssertTrue(appearance.appears(), "Reader did not open")
-        appearance.waitForRest()
-        appearance.tap()
+        openReader().tap()
         XCTAssertTrue(app.buttons["Sepia"].appears(), "Reader Appearance did not open")
         let fonts = app.buttons["Installed Fonts"]
         XCTAssertTrue(fonts.appears(), "Reader must offer fonts beyond its five presets")

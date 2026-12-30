@@ -80,7 +80,7 @@ final class AddressUITests: BrowserUITests {
                 """.utf8))
         }
         origin = site
-        configure(["-xenon.pill.buttons": "tabs,handle,share", "-xenon.pill.bottom": "NO"])
+        configure(["-xenon.pill.buttons": "tabs,handle,reader", "-xenon.pill.bottom": "NO"])
         launchOntoRestoredPage(try site.url(), title: "First chapter")
         let next = app.webViews.buttons["Next chapter"]
         XCTAssertTrue(next.appears())
@@ -90,11 +90,7 @@ final class AddressUITests: BrowserUITests {
     func testReaderSwipesUseTheTabsBackAndForwardHistory() throws {
         try openReaderHistory()
         for back in [true, false] {
-            openPageMenu()
-            chooseMenuItem("Show Reader")
-            let appearance = app.buttons["Reader Appearance"].firstMatch
-            XCTAssertTrue(appearance.appears())
-            appearance.waitForRest()
+            let appearance = openReader()
             swipeHistory(back: back)
             let destination = back ? "First chapter" : "Second chapter"
             guard app.webViews.staticTexts[destination].appears() else {

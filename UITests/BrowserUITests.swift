@@ -222,6 +222,8 @@ private final class ScenarioChannel {
 @MainActor
 class BrowserUITests: XCTestCase {
     static let fixtureScroll = 320
+    /// The buttons of a toolbar nobody edited.
+    static let standardButtons = "backForward,handle,share,tabs"
     static let fixtureBarHeight = LocalPageFixture.fixtureBarHeight
     private static var tracedCommits = 0
     var origin: LocalPageFixture?
@@ -645,15 +647,32 @@ class BrowserUITests: XCTestCase {
         return page
     }
 
-    /// A suite that opens private tabs to set up its checks places the toolbar's New Private Tab at launch, and this
-    /// taps it: the page menu and its Tab Actions submenu cost 5 to 8 s of each hosted iPad test (XEN-335). Both run
-    /// the same action on the same pane.
+    /// Taps the toolbar's New Private Tab: the page menu and its Tab Actions submenu cost 5 to 8 s of each hosted
+    /// iPad test (XEN-335). Both run the same action on the same pane. A test that names no toolbar buttons gets this
+    /// one after the standard four. A test of the toolbars' own layout names its buttons and takes the menu.
     func openPrivateTab() {
-        guard arguments["-xenon.pill.buttons"]?.split(separator: ",").contains("newPrivateTab") == true else {
+        let buttons = "-xenon.pill.buttons"
+        if running == nil, arguments[buttons] == nil {
+            configure([buttons: Self.standardButtons + ",newPrivateTab"])
+        }
+        guard arguments[buttons]?.split(separator: ",").contains("newPrivateTab") == true else {
             return openTab(named: "New Private Tab")
         }
         ready(app.buttons["New Private Tab"].firstMatch).tap()
         waitForAddressKeyboard()
+    }
+
+    /// Opens Reader from the toolbar's Reader button, which the test places, and returns Reader Appearance at rest. The
+    /// page menu runs the same action but costs 4 to 5 s of a hosted iPad's 30 s budget (XEN-424).
+    /// `testReaderExplainsWhenThePageHasNoArticle` owns that route.
+    func openReader() -> XCUIElement {
+        let reader = ready(app.buttons["Reader"].firstMatch)
+        reader.waitForRest()
+        reader.tap()
+        let appearance = app.buttons["Reader Appearance"].firstMatch
+        XCTAssertTrue(appearance.appears(), "Reader did not open")
+        appearance.waitForRest()
+        return appearance
     }
 
     /// A keyboard user's iPad tells the system which shortcuts Xenon handles as Xenon opens. Once an earlier test has

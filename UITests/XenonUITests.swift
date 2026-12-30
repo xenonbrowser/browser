@@ -172,7 +172,7 @@ final class XenonUITests: BrowserUITests {
         seedLibrary("-browser.preferences.v1", Data(#"{"privacy":{"shieldLevel":"standard"}}"#.utf8))
         let local = try LocalPageFixture.signIn(timeout: uiTimeout)
         origin = local
-        openTab(named: privateTab ? "New Private Tab" : "New Tab")
+        if privateTab { openPrivateTab() } else { openTab(named: "New Tab") }
         openAddress(try local.url(reveal ? "/reveal" : "/login").absoluteString)
 
         let page = app.webViews.firstMatch

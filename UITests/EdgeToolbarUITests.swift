@@ -611,6 +611,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     /// Opens a page that does not scroll and pins a header and a tab bar of its own, with Xenon's buttons
     /// where `layout` puts them, whatever an earlier session chose.
     private func openTabBarFixture(_ layout: [String: String]) throws -> XCUIElement {
+        configure(["-xenon.pill.buttons": Self.standardButtons])
         configure(layout)
         return try openReadingFixture(path: "tabbar")
     }
