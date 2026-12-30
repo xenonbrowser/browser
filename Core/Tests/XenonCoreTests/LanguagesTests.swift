@@ -21,4 +21,28 @@ import Testing
         let target = Locale.Language.translationTarget(stored, supported: supported, preferred: preferred)
         #expect(target.minimalIdentifier == expected)
     }
+
+    private static let english = "The path follows the river from the bridge, past the old mill, and into the hills. "
+    private static let french = "Le chemin suit la rivière depuis le pont, passe devant le vieux moulin et monte vers les collines. "
+    private static let german = "Der Weg folgt dem Fluss von der Brücke, vorbei an der alten Mühle und in die Hügel. "
+    private static let japanese = "道は橋から川に沿って進み、古い水車小屋を過ぎて丘へと続きます。"
+
+    private static let articles: [(text: String, page: String, expected: String)] = [
+        (french, "en", "fr"),
+        (german, "en", "de"),
+        ("\(japanese)\(japanese)", "", "ja"),
+        // A quotation leaves the article in its own language.
+        ("\(english)\(english)\(english)\(english)\(french)", "fr", "en-GB"),
+        // Too little to tell, then two languages in equal parts: the page's own word, then the device's.
+        ("Menu", "fr-CA", "fr-CA"),
+        ("Menu", "", "en-GB"),
+        ("\(french)\(english)", "de", "de"),
+        ("\(french)\(english)", "und", "en-GB")
+    ]
+
+    @Test(arguments: articles)
+    func anArticleIsReadInTheLanguageOfItsText(text: String, page: String, expected: String) {
+        let language = Locale.Language.ofArticle(text, page: page, preferred: ["en-GB", "ja-JP"])
+        #expect(Locale.Language(identifier: language.minimalIdentifier) == Locale.Language(identifier: expected))
+    }
 }

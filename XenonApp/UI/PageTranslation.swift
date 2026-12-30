@@ -18,7 +18,8 @@ struct PageTranslation: ViewModifier {
         if UserDefaults.standard.bool(forKey: TabTranslationController.simulatedTranslationKey) {
             content.task(id: activeRequest) {
                 guard let request = activeRequest else { return }
-                await tab.translator.simulateTranslation(request: request)
+                await tab.translator.simulateTranslation(request: request,
+                                                         into: TabTranslationController.translationTarget(into))
             }
         } else {
             system(content)

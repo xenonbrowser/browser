@@ -53,9 +53,15 @@ final class TabReaderController: TabController {
     func articleText() async -> String? {
         guard let tab else { return nil }
         guard !tab.isPrivateLocked(), tab.isDisplayedInWindow() else { return nil }
-        if let speech { return speech }
         let revision = tab.documents
-        let result = await tab.run(PageTools.articleText) as? String
+        let result: String?
+        if let speech {
+            // Kept from before any translation, which only the Reader view shows.
+            guard tab.translator.isTranslated, let webView else { return speech }
+            result = try? await webView.evaluateJavaScript(PageTools.shownArticleText, contentWorld: .defaultClient) as? String
+        } else {
+            result = await tab.run(PageTools.articleText) as? String
+        }
         guard revision == tab.documents, !tab.isPrivateLocked(), tab.isDisplayedInWindow() else { return nil }
         return result
     }

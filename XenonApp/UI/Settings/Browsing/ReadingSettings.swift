@@ -69,7 +69,8 @@ struct ReadingSettings: View {
                 .accessibilityValue(voiceValue)
                 .disabled(awaitsCatalog && !readingVoice.isEmpty)
                 .settingHelp(SettingsPage.Control.readingVoice, picker: true,
-                             "Automatic picks an installed voice. System Voice uses the iOS default. " + SpokenArticle.voiceInstructions)
+                             "Automatic picks an installed voice for the article’s language. System Voice uses the iOS default. "
+                                + "Articles in a language your choice doesn’t speak use Automatic. " + SpokenArticle.voiceInstructions)
                 if missingVoice {
                     Text("This voice is no longer installed. Xenon will use Automatic.")
                         .font(.footnote).foregroundStyle(.secondary)

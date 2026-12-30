@@ -22,6 +22,13 @@ public enum PageTools {
     public static let readerAppearance = PageScripts.core.call("ReaderAppearance", "appearance")
     public static let articleText = PageScripts.core.call("Reader", "true")
 
+    /// The article as the Reader view shows it, for one whose text a translation has replaced.
+    public static let shownArticleText =
+        "[...document.querySelectorAll('body > header > :is(h1, p), body > div')].map(part => part.innerText).join('\\n')"
+
+    /// The language the page says it is in, empty when it doesn't.
+    public static let pageLanguage = "document.documentElement.lang"
+
     /// Answers the page's next texts to translate, each as a number to hand its translation back under and the
     /// text. It starts with the page as it is and goes on to whatever the page adds; none left answers empty.
     public static let textsToTranslate = PageScripts.core.call("TextsToTranslate")
