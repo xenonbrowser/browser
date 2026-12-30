@@ -272,6 +272,7 @@
     "keyboardCommands": [
       "@lockedCommands",
       "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
+      "XenonTests/AddressHostedTests/testKeyboardCommandsFollowTheLastTouchedPaneAndSelectedTab",
       "XenonTests/TabOverviewHostedTests/testKeyboardCommandsWorkWithNoTabInFront",
       "XenonUITests/AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus"
     ],

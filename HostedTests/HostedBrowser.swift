@@ -199,6 +199,15 @@ final class HostedBrowser {
         guard await test.completedNavigation(of: tab, action: { tab.load(url) }) else { throw CancellationError() }
     }
 
+    func mountWithKeyboard(variant: HostedVariant = .init()) throws -> (UIWindow, KeyboardCommands.Target) {
+        let keyboard = KeyboardCommands.Target()
+        let window = try mount(variant: variant) { [feedback] settings in
+            BrowserRootView(windowScene: nil, settings: settings, feedbackStore: feedback)
+                .overlay { KeyboardCommands(target: keyboard) }
+        }
+        return (window, keyboard)
+    }
+
     @discardableResult
     func mount(_ view: some View, variant: HostedVariant = .init()) throws -> UIWindow {
         try mount(variant: variant) { _ in view }
@@ -263,5 +272,25 @@ extension HostedView {
         }
         if tester { host.profiles.markTestFlight() }
         return host
+    }
+}
+
+/// Stands beside the browser and reads the focused values that Xenon's menu commands read, so a test can send one
+/// where a hardware keyboard would.
+struct KeyboardCommands: View {
+    @MainActor final class Target {
+        fileprivate(set) var browser: BrowserStore?
+        fileprivate(set) var tab: BrowserTab?
+
+        func send(_ command: BrowserCommand) { browser?.tabManager.perform(command, in: tab) }
+    }
+
+    @FocusedValue(BrowserStore.self) private var browser
+    @FocusedValue(\.browserTab) private var tab
+    let target: Target
+
+    var body: some View {
+        let _ = (target.browser, target.tab) = (browser, tab)
+        Color.clear.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
