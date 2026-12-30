@@ -20,6 +20,7 @@ final class TabSnapshotController: TabController {
     private var heldPageAddress: URL?
     /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
     private var heldPageWaitsForPictures = false
+    private var heldForThemeChange = false
     private var heldPageHeight = 0.0
     /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
     private(set) var heldPageKeepsBand = false
@@ -156,13 +157,27 @@ final class TabSnapshotController: TabController {
         heldPageAddress = tab.displayedPage
     }
 
+    /// Keep the last complete paint while embedded forms acquire their final control colours.
+    /// A second toggle or navigation retires this picture before starting another one.
+    func holdForThemeChange(in view: WKWebView, enabling: Bool) -> (@MainActor () -> Void)? {
+        if heldForThemeChange { releaseHeldPage() }
+        guard enabling, tab?.isDarkPage == false, heldPage == nil, !view.isLoading else { return nil }
+        holdPage(of: view)
+        guard let picture = heldPage, showHeldPage(over: view, live: true) else { return nil }
+        return { [weak self, weak picture] in
+            guard let self, let picture, heldPage === picture else { return }
+            releaseHeldPage()
+        }
+    }
+
     /// The picture covers a dark page until it is themed, and a reload of any page until it is rebuilt.
     /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
     /// reloaded page still building or drawing its pictures after 1 s. Returns whether the picture is up.
-    func showHeldPage(over webView: WKWebView) -> Bool {
+    func showHeldPage(over webView: WKWebView, live: Bool = false) -> Bool {
         guard let tab, let picture = heldPage else { return false }
-        heldPageWaitsForPictures = heldPageAddress == tab.displayedPage
-        guard tab.lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else {
+        heldForThemeChange = live
+        heldPageWaitsForPictures = !live && heldPageAddress == tab.displayedPage
+        guard live || tab.lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else {
             releaseHeldPage()
             return false
         }
@@ -172,7 +187,7 @@ final class TabSnapshotController: TabController {
         picture.isUserInteractionEnabled = true
         picture.accessibilityElementsHidden = true
         host.insertSubview(picture, aboveSubview: webView)
-        let limit = heldPageWaitsForPictures ? 1000 : 300
+        let limit = heldPageWaitsForPictures || live ? 1000 : 300
         heldPageDeadline = Task { [weak self, clock = tab.clock] in
             do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }
             guard !Task.isCancelled else { return }
@@ -185,7 +200,7 @@ final class TabSnapshotController: TabController {
     /// The new page is themed, or with `pictured` rebuilt with its pictures drawn.
     func pageThemed(pictured: Bool) {
         // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
-        guard let held = heldPage, held.superview != nil, pictured || !heldPageWaitsForPictures else { return }
+        guard !heldForThemeChange, let held = heldPage, held.superview != nil, pictured || !heldPageWaitsForPictures else { return }
         guard heldPageKeepsBand else { return releaseHeldPage() }
         // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
         guard heldPageProbe == nil else { return }
@@ -223,6 +238,7 @@ final class TabSnapshotController: TabController {
         heldPage = nil
         heldPageAddress = nil
         heldPageWaitsForPictures = false
+        heldForThemeChange = false
     }
 
     // MARK: Preview

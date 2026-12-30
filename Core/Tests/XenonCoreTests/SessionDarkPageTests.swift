@@ -636,6 +636,61 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertEqual(reports as? [String], ["themed", "rgb(24, 26, 27)", "pictured", "rgb(255, 255, 255)"])
     }
 
+    func testLateFrameStaysDarkWhileReloading() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let requested = expectation(description: "Sign-in frame requested")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let form = try LocalPageFixture { _ in
+            requested.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Frame did not resume") }
+            return ("text/html", Data("<body style='background:navy;color:white'>Account</body>".utf8))
+        }
+        let site = try LocalPageFixture { _ in
+            ("text/html", Data("<!doctype html><meta name=viewport content='width=device-width'><body style='background:white'>Account".utf8))
+        }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try site.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }),
+              await completedNavigation(of: tab, action: { tab.reload() }) else { return }
+        try await waitForUncoveredPage(view)
+        func center(_ name: String) async throws -> [Int] {
+            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            let shot = try await view.takeSnapshot(configuration: nil)
+            let attachment = XCTAttachment(image: shot)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let image = try XCTUnwrap(shot.cgImage)
+            let sample = try XCTUnwrap(image.cropping(to: CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)))
+            let pixel = try pixels { $0.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+            return [pixel.red, pixel.green, pixel.blue]
+        }
+        let background = try await center("Parent")
+        XCTAssertLessThan(try XCTUnwrap(background.max()), 60)
+        _ = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.style = 'position:fixed;inset:10%;width:80%;height:80%;border:none';
+            frame.src = address;
+            window.shown = new Promise(resolve => frame.onload = () => resolve(true));
+            document.body.append(frame);
+            """, arguments: ["address": try form.url().absoluteString], contentWorld: .page)
+        await fulfillment(of: [requested], timeout: 15)
+        let loading = try await center("Loading")
+        XCTAssertLessThan(try XCTUnwrap(loading.max()), 60, "The late frame flashed white: \(loading)")
+        release.signal()
+        _ = try await view.callAsyncJavaScript("await window.shown", contentWorld: .page)
+        let loaded = try await center("Loaded")
+        XCTAssertGreaterThan(loaded[2], loaded[0] + 40, "The form should show its own blue background")
+    }
+
     func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -755,6 +810,108 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")
         XCTAssertEqual(tab.bandColour, band, "The band takes the rebuilt page's colour, not the empty page's")
         XCTAssertTrue(bands.allSatisfy { $0 == band }, "The band flashed another colour as the rebuilt page showed: \(bands)")
+    }
+
+    func testLiveDarkPageKeepsEmbeddedTextReadable() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = fixture.launch(clock: StoppedClock())
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        // Hold the first four reads. Only the last sheet supplies the form's own colours.
+        let gates = (0..<4).map { _ in AsyncStream<Void>.makeStream() }
+        defer { gates.forEach { $0.continuation.finish() } }
+        let occupied = expectation(description: "Four stylesheet reads in flight")
+        occupied.expectedFulfillmentCount = gates.count
+        var reads = 0
+        tab.standIn.stylesheetPolicy = { address, _, _ in
+            guard URL(string: address)?.host == "assets.example" else { return false }
+            let index = reads
+            reads += 1
+            if gates.indices.contains(index) {
+                occupied.fulfill()
+                var iterator = gates[index].stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return true
+        }
+        let local = try LocalPageFixture { path in
+            if path != "/form" {
+                return ("text/html", Data("""
+                    <!doctype html><meta name="viewport" content="width=device-width">
+                    <body style="background:white;height:300vh;padding-top:180px"><iframe style="border:none" src="/form"></iframe>
+                    """.utf8))
+            }
+            let imports = (2...4).map { "<style>@import url('https://assets.example/card.css?\($0)');</style>" }.joined()
+            return ("text/html", Data("""
+                <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+                <style>@import url('https://assets.example/card.css?1'); body { color: #1d1d1f; font: 20px system-ui }</style>
+                \(imports)
+                <style>@import url('https://assets.example/card.css');</style>
+                <div id="card">Account<input></div><p>Privacy information</p>
+                """.utf8))
+        }
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        _ = try await view.evaluateJavaScript("scrollTo(0, 100); frames[0].document.querySelector('input').value = 'Draft'")
+        func paint(_ stage: String? = nil, settled: Bool = false) async throws -> [String] {
+            let result = try await underHostCeiling("Form colours at " + (stage ?? "repeat toggle")) {
+                try await view.callAsyncJavaScript("""
+                    const w = frames[0], doc = w.document, card = doc.getElementById('card');
+                    const css = node => w.getComputedStyle(node);
+                    do { await new Promise(requestAnimationFrame); }
+                    while (settled && doc.querySelector('.darkreader--fallback')?.textContent);
+                    return [getComputedStyle(document.body).backgroundColor, css(card).backgroundColor,
+                            css(card).color, css(doc.querySelector('p')).color];
+                    """, arguments: ["settled": settled], contentWorld: .page) as? [String] ?? []
+            }
+            if let stage {
+                let shot = XCTAttachment(image: try await view.takeSnapshot(configuration: nil))
+                shot.name = stage
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            return try XCTUnwrap(result)
+        }
+        let original = try await paint("Original")
+        XCTAssertEqual(original.last, "rgb(29, 29, 31)")
+        tab.toggleDarkPage()
+        await fulfillment(of: [occupied], timeout: 15)
+        let live = try await paint("Live")
+        XCTAssertFalse(view.superview?.subviews.last === view, "Do not show controls in temporary colours")
+        XCTAssertEqual(reads, 4)
+        XCTAssertEqual(live.first, "rgb(24, 26, 27)")
+        XCTAssertEqual(live.suffix(2), ["rgb(232, 230, 227)", "rgb(232, 230, 227)"], "Pending form: \(live)")
+        gates.forEach { $0.continuation.finish() }
+        let themed = try await paint("Themed", settled: true)
+        XCTAssertEqual(themed, ["rgb(24, 26, 27)", "rgb(24, 26, 27)", "rgb(232, 230, 227)", "rgb(213, 209, 204)"])
+        try await waitForUncoveredPage(view)
+        // Seven more activations would exhaust the document's 32 reads if each fetched five sheets.
+        for _ in 0..<7 {
+            tab.toggleDarkPage()
+            let light = try await paint()
+            XCTAssertEqual(light, original)
+            tab.toggleDarkPage()
+            let repeated = try await paint(settled: true)
+            try await waitForUncoveredPage(view)
+            XCTAssertEqual(repeated, themed)
+        }
+        XCTAssertEqual(reads, 5, "The same document already supplied all five sheets")
+        let state = try await view.evaluateJavaScript("[String(scrollY), frames[0].document.querySelector('input').value]")
+        XCTAssertEqual(state as? [String], ["100", "Draft"])
+        tab.toggleDarkPage()
+        let restored = try await paint("Off")
+        XCTAssertEqual(restored, original)
+        tab.toggleDarkPage()
+        guard await completedNavigation(of: tab, action: { tab.reload() }) else { return }
+        let reloaded = try await paint("Reload", settled: true)
+        XCTAssertEqual(reloaded, themed)
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
@@ -950,12 +1107,17 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         started.expectedFulfillmentCount = 4
         _ = try await view.callAsyncJavaScript("""
             const bridge = webkit.messageHandlers.darkPages;
-            window.requests = Promise.allSettled(Array.from({length: 4}, () =>
+            window.requests = Promise.allSettled(Array.from({length: 5}, () =>
               bridge.postMessage('https://assets.example/card.css?' + name)));
             """, arguments: ["name": name], contentWorld: .defaultClient)
         await fulfillment(of: [started], timeout: 15)
         tab.toggleDarkPage()
-        _ = try await view.callAsyncJavaScript("await window.requests", contentWorld: .defaultClient)
+        let cancelled = try await underHostCeiling("Cancel four active reads and the queued fifth") {
+            try await view.callAsyncJavaScript("""
+                return (await window.requests).filter(result => result.status === 'rejected').length
+                """, contentWorld: .defaultClient) as? Int ?? 0
+        }
+        XCTAssertEqual(cancelled, 5)
         tab.toggleDarkPage()
         let loaded = try await view.callAsyncJavaScript("""
             try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }

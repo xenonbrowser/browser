@@ -1,5 +1,5 @@
 diff --git a/darkreader.js b/darkreader.js
-index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..146eb9580695f65c165701d3943bed535862b7ec 100644
+index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..3778e05626445dce594667d4b9a88e3ed2739a1a 100644
 --- a/darkreader.js
 +++ b/darkreader.js
 @@ -5594,6 +5594,13 @@
@@ -65,3 +65,84 @@ index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..146eb9580695f65c165701d3943bed53
              );
              if (canUseSheetProxy$1) {
                  return;
+@@ -6917,6 +6937,9 @@
+         return results;
+     }
+     const syncStyleSet = new WeakSet();
++    // The isolated world belongs to one document. Reuse a completed read
++    // only while WebKit still has the very same source sheet on this node.
++    const completedCopies = new WeakMap();
+     const corsCopies = new WeakMap();
+     const corsCopiesTextLengths = new WeakMap();
+     let loadingLinkCounter = 0;
+@@ -7003,6 +7026,10 @@
+             return result;
+         }
+         function getRulesSync() {
++            const saved = completedCopies.get(element);
++            if (saved && saved.sheet === element.sheet && saved.base === element.baseURI) {
++                return saved.copy.cssRules;
++            }
+             if (corsCopies.has(element)) {
+                 return corsCopies.get(element).cssRules;
+             }
+@@ -7056,6 +7083,8 @@
+         let wasLoadingError = false;
+         const loadingLinkId = ++loadingLinkCounter;
+         async function getRulesAsync() {
++            const sheet = element.sheet;
++            const base = element.baseURI;
+             let cssText;
+             let cssBasePath;
+             if (element instanceof HTMLLinkElement) {
+@@ -7108,6 +7137,9 @@
+                 return null;
+             }
+             await createOrUpdateCORSCopy(cssText, cssBasePath);
++            if (!cancelAsyncOperations && sheet && sheet === element.sheet && corsCopies.has(element)) {
++                completedCopies.set(element, {sheet, base, copy: corsCopies.get(element)});
++            }
+             if (corsCopies.has(element)) {
+                 return corsCopies.get(element).cssRules;
+             }
+@@ -7134,6 +7166,9 @@
+                     } else {
+                         const corsCopy = new CSSStyleSheet();
+                         corsCopy.replaceSync(fullCSSText);
++                        if (cancelAsyncOperations) {
++                            return;
++                        }
+                         corsCopies.set(element, corsCopy);
+                     }
+                 } catch (err) {
+@@ -7154,7 +7189,7 @@
+                     return null;
+                 }
+                 isLoadingRules = true;
+-                loadingStart();
++                loadingStart(options.initial);
+                 getRulesAsync()
+                     .then((results) => {
+                         isLoadingRules = false;
+@@ -8689,7 +8724,7 @@
+             .filter((style) => !styleManagers.has(style))
+             .map((style) => createManager(style));
+         newManagers
+-            .map((manager) => manager.details({secondRound: false}))
++            .map((manager) => manager.details({secondRound: false, initial: true}))
+             .filter((detail) => detail && detail.rules.length > 0)
+             .forEach((detail) => {
+                 variablesStore.addRulesForMatching(detail.rules);
+@@ -8732,8 +8767,10 @@
+     const loadingStyles = new Set();
+     function createManager(element) {
+         const loadingStyleId = ++loadingStylesCounter;
+-        function loadingStart() {
+-            if (!isDOMReady() || !documentIsVisible()) {
++        function loadingStart(initial) {
++            // A live toggle needs the same contrast as a fresh load until
++            // existing sheets are themed. A failed link has no future load.
++            if ((initial && element.sheet) || !isDOMReady() || !documentIsVisible()) {
+                 loadingStyles.add(loadingStyleId);
+                 logInfo(
+                     `Current amount of styles loading: ${loadingStyles.size}`
