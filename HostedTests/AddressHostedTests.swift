@@ -98,9 +98,11 @@ final class AddressHostedTests: HostedView {
         field.insertText("alpine trains")
         try await awaitElement("alpine trains, Search", in: window)
         let before = try await settledElement("Cancel", in: window).accessibilityFrame
+        // Typing has already slept on this clock for its autofill.
+        let armed = clock.expectSleep("Armed the keyboard handoff")
         let checked = clock.expectFinish("Checked the keyboard handoff")
         try await handOffKeyboard(field, in: window)
-        await fulfillment(of: [clock.started], timeout: 15)
+        await fulfillment(of: [armed], timeout: 15)
         if resizing { window.frame.size.width += 300 }
         root.additionalSafeAreaInsets.bottom = 0
         if resizing {
@@ -255,6 +257,56 @@ final class AddressHostedTests: HostedView {
         try await complete(field, in: window)
         try await awaitElement("Address, Private Browsing", in: window)
         try await replaceSuffix(field)
+    }
+
+    private func editPrivateTab(clock: any Clock<Duration> = ContinuousClock()) async throws -> (HostedBrowser, UIWindow, UITextView) {
+        let host = try await HostedBrowser(in: self, clock: clock)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        let window = try host.mount(.browser)
+        return (host, window, try await edit(tab, in: window))
+    }
+
+    func testAutofillWaitsUntilAnUnfinishedWordIsConfirmed() async throws {
+        let clock = CoverClock(expected: nil)
+        let (host, window, field) = try await editPrivateTab(clock: clock)
+        func pause(_ description: String, after action: () -> Void) async {
+            let waiting = clock.expectSleep(description)
+            action()
+            await fulfillment(of: [waiting], timeout: 15)
+        }
+        for end in 1...4 {
+            field.setMarkedText(String("wikip".prefix(end)), selectedRange: NSRange(location: end, length: 0))
+            try await commitDisplay(of: window)
+        }
+        await pause("The whole word started its wait") {
+            field.setMarkedText("wikip", selectedRange: NSRange(location: 5, length: 0))
+        }
+        // Suggestions follow the word, and hold the site that autofill would write.
+        try await awaitElement("Wikipedia, wikipedia.org", in: window)
+        await pause("The wait started over") { clock.advance() }
+        XCTAssertEqual(field.text, "wikip")
+        XCTAssertNotNil(field.markedTextRange, "Autofill took the unfinished word from the keyboard")
+        XCTAssertEqual(field.selectedRange, NSRange(location: 5, length: 0))
+        field.unmarkText()
+        await pause("Confirming the word started a full wait") { clock.advance() }
+        clock.advance()
+        try await awaitCondition("The confirmed word was completed") {
+            field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
+        }
+        withExtendedLifetime(host) {}
+    }
+
+    /// Pinyin spaces the letters of an unfinished word, so choosing them as typed shortens the text.
+    func testAutofillCompletesAWordThatConfirmingShortened() async throws {
+        let (host, window, field) = try await editPrivateTab()
+        field.setMarkedText("wi ki p", selectedRange: NSRange(location: 7, length: 0))
+        try await awaitElement("wi ki p, Search", in: window)
+        field.insertText("wikip")
+        try await awaitCondition("The confirmed word was completed") {
+            field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
+        }
+        withExtendedLifetime(host) {}
     }
 
     func testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt() async throws {

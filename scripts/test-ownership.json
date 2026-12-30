@@ -1023,6 +1023,8 @@
     ],
     "UI/AddressField": [
       "@address",
+      "XenonTests/AddressHostedTests/testAutofillWaitsUntilAnUnfinishedWordIsConfirmed",
+      "XenonTests/AddressHostedTests/testAutofillCompletesAWordThatConfirmingShortened",
       "XenonTests/AddressHostedTests/testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt",
       "XenonTests/AddressHostedTests/testReturnOpensTheAddressWithAnyPartOfItSelected",
       "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",

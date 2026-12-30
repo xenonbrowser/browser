@@ -8,6 +8,10 @@ import XenonCore
     var selection: TextSelection? { didSet { if selection?.indices != oldValue?.indices { replaced = oldValue } } }
     /// What stood selected before the last move, and so what the letter that caused it replaces.
     private(set) var replaced: TextSelection?
+    /// The text view that has the keyboard, as SwiftUI does not say which letters are still marked.
+    weak var input: UITextView?
+    /// Whether the keyboard still holds an unfinished word, as Chinese, Japanese and Korean ones do.
+    var isComposing: Bool { input?.markedTextRange != nil }
 }
 
 /// Shared by the editable field and the static examples in the Bangs lesson.
@@ -94,6 +98,8 @@ struct AddressField<Leading: View, Tools: View>: View {
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @State private var completionURL: URL?
+    /// What was typed before the unfinished word.
+    @State private var confirmed: String?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
@@ -176,6 +182,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             if editing { tab.controls = .shown }
             browser.library.endSuggestions(in: tab)
             completionURL = nil
+            confirmed = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
             filled = text
@@ -255,7 +262,10 @@ struct AddressField<Leading: View, Tools: View>: View {
 
     private func edited(_ new: String) -> Bool {
         guard isEditing, new != filled else { return false }
-        let typedForward = new.count > typed.count && new.hasPrefix(typed)
+        // Confirming a word can shorten it: Pinyin shows "wi ki p" for wikip. Compare with what stood before it.
+        let before = confirmed ?? typed
+        let typedForward = new.count > before.count && new.hasPrefix(before) && !typed.hasPrefix(new)
+        confirmed = caret.isComposing ? before : nil
         typed = new
         filled = nil
         completionURL = nil
@@ -267,7 +277,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     private var onStartPage: Bool { tab.url == nil }
 
     private var editor: some View {
-        FillingField(text: $text, filled: $filled, caret: caret, editing: isEditing,
+        FillingField(text: $text, filled: $filled, caret: caret, clock: tab.clock, editing: isEditing,
                      startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
             let work = browser.library.suggestions(for: prefix, in: tab)
@@ -286,6 +296,12 @@ struct AddressField<Leading: View, Tools: View>: View {
         .submitLabel(.go)
         .focused($isFocused)
         .onSubmit(submit)
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
+            // Another window can be typing an address too.
+            guard let input = note.object as? UITextView,
+                  scene.windowScene == nil || input.window?.windowScene === scene.windowScene else { return }
+            caret.input = input
+        }
         .contextMenu {
             if !isEditing {
                 if tab.url != nil {
@@ -372,6 +388,7 @@ private struct FillingField: View {
     @Binding var text: String
     @Binding var filled: String?
     let caret: Caret
+    let clock: any Clock<Duration>
     let editing: Bool
     let startPrompt: Bool
     let edited: (String) -> Bool
@@ -408,9 +425,15 @@ private struct FillingField: View {
             // of a burst of keystrokes. The next edit cancels the previous completion.
             .task(id: prefix) {
                 guard let prefix else { return }
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                // Changing an unfinished word would lose or double it, so the wait starts over until the keyboard
+                // confirms it. A word confirmed as it stands changes no text, and so sends no edit to wait for.
+                var composing: Bool
+                repeat {
+                    composing = caret.isComposing
+                    do { try await clock.sleep(for: .milliseconds(180)) } catch { return }
+                } while composing || caret.isComposing
                 guard !Task.isCancelled, text == prefix,
-                      let whole = await completion(prefix), !Task.isCancelled, text == prefix,
+                      let whole = await completion(prefix), !Task.isCancelled, text == prefix, !caret.isComposing,
                       case .selection(let range) = caret.selection?.indices,
                       range.isEmpty, range.lowerBound == text.endIndex else { return }
                 filled = whole
