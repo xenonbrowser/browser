@@ -100,8 +100,9 @@ struct WebsiteOverrides: View {
         }
     }
 
-    private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>) -> Binding<Bool> {
-        Binding { site[keyPath: key] == true } set: { site[keyPath: key] = $0 ? true : nil }
+    /// Off is stored only where sites start on. On always is, because WebKit keeps some sites on mobile until asked.
+    private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>, unset: Bool = false) -> Binding<Bool> {
+        Binding { site[keyPath: key] ?? unset } set: { site[keyPath: key] = $0 || unset ? $0 : nil }
     }
 
     var body: some View {
@@ -123,7 +124,7 @@ struct WebsiteOverrides: View {
         }
         siteChoice(SettingsPage.Control.moveButtonsClearOfCamera, symbol: "camera.metering.none", selection: $site.clearCamera,
                    unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
-        Toggle(isOn: enabled(\.desktop)) {
+        Toggle(isOn: enabled(\.desktop, unset: BrowserTab.prefersDesktopSite)) {
             Label("Request Desktop Website", systemImage: "desktopcomputer")
         }
     }

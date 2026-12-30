@@ -391,7 +391,7 @@ final class TabManager {
         guard !browser.retired, !browser.covered, tabs.contains(where: { $0 === tab }) else { return nil }
         let child = browser.makeTab(isPrivate: tab.isPrivate, group: tab.group)
         browser.privacy.unlock(child, inheritingFrom: tab)
-        let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
+        let view = child.openWindow(configuration, from: tab, url: url, prompt: prompt)
         add(child)
         if splitTabID == tab.id { splitTabID = child.id }
         else if selectedTabID == tab.id { select(child) }

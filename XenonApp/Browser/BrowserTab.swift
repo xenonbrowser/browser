@@ -146,7 +146,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
     @Published private var desktopRequest: Bool?
-    var isDesktopSite: Bool { desktopSite(for: url) }
+    var isDesktopSite: Bool { layoutChoice(for: url) ?? Self.prefersDesktopSite }
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
@@ -362,11 +362,36 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         super.init()
     }
 
-    private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
-    private static let safariVersion: String = {
-        let system = ProcessInfo.processInfo.operatingSystemVersion
-        return "Version/\(system.majorVersion).\(system.minorVersion)"
+    /// Whether sites open in their desktop layout until someone chooses. This follows WebKit, which leaves out the
+    /// 5th generation iPad mini and, since iOS 26, the 6th generation and A17 Pro. Pixels tell them apart in any window.
+    static let prefersDesktopSite: Bool = {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return false }
+        switch UIScreen.main.nativeBounds.width {
+        case 1536: return false
+        case 1488: if #available(iOS 26.0, *) { return false } else { return true }
+        default: return true
+        }
     }()
+
+    /// Safari's user agents. Without its tokens, sites take a tab for an app's web view or an unsupported browser.
+    private enum SafariAgent {
+        private static let system = ProcessInfo.processInfo.operatingSystemVersion
+        private static let version = "Version/\(system.majorVersion).\(system.minorVersion)"
+        private static let engine = "AppleWebKit/605.1.15 (KHTML, like Gecko)"
+
+        /// What WebKit appends to its own agent.
+        static func suffix(desktop: Bool) -> String {
+            version + (desktop ? " Safari/605.1.15" : " Mobile/15E148 Safari/604.1")
+        }
+
+        /// The whole agent for a layout the configuration's suffix does not fit.
+        // ponytail: WebKit's frozen prefixes, written out; revisit if WebKit changes them.
+        static func full(desktop: Bool) -> String {
+            let release = system.majorVersion > 18 ? "18_7" : "\(system.majorVersion)_\(system.minorVersion)"
+            let device = desktop ? "Macintosh; Intel Mac OS X 10_15_7" : "iPad; CPU OS \(release) like Mac OS X"
+            return "Mozilla/5.0 (\(device)) \(engine) \(suffix(desktop: desktop))"
+        }
+    }
 
     /// Each displayed pane acquires its view once. Unopened tabs keep only their saved metadata.
     func displayWebView() -> WKWebView {
@@ -381,11 +406,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.allowsInlineMediaPlayback = true
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.upgradeKnownHostsToHTTPS = true
-        // Sites send a phone browser without Safari's token on to Safari, taking it for an app's web view.
-        // WebKit adds this suffix to the desktop agent as well, which iPad pages ask for, so only phones carry it.
-        if Self.isPhone {
-            configuration.applicationNameForUserAgent = "\(Self.safariVersion) Mobile/15E148 Safari/604.1"
-        }
+        // WebKit adds the same suffix to both layouts' agents, so it fits the one this device opens with.
+        configuration.applicationNameForUserAgent = SafariAgent.suffix(desktop: Self.prefersDesktopSite)
         configuration.setURLSchemeHandler(
             BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate, updates: updates),
             forURLScheme: ReleaseNotes.bundledScheme
@@ -410,14 +432,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// WebKit owns the initial navigation in a new window, including any form data.
-    func openWindow(_ configuration: WKWebViewConfiguration, from openerID: UUID, url: URL, prompt: LinkPrompt?) -> WKWebView {
-        self.openerID = openerID
+    func openWindow(_ configuration: WKWebViewConfiguration, from opener: BrowserTab, url: URL, prompt: LinkPrompt?) -> WKWebView {
+        openerID = opener.id
         self.url = Self.publicURL(url)
         linkPrompt = prompt
         ownLoad = url
         // Each tab applies its own per-site exceptions and scripts.
         configuration.userContentController = WKUserContentController()
-        return activate(configuration)
+        let webView = activate(configuration)
+        // The opener can script the empty document before any navigation settles its layout. WebKit gives that
+        // document its mobile agent, even on an iPad that opens desktop sites. An unset agent reads as empty.
+        let agent = opener.loadedWebView?.customUserAgent ?? ""
+        webView.customUserAgent = agent.isEmpty && Self.prefersDesktopSite ? SafariAgent.full(desktop: true) : agent
+        return webView
     }
 
     /// A provisional destination, internal document or authorization reply cannot leave the browser.
@@ -1217,7 +1244,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    private func desktopSite(for page: URL?) -> Bool { desktopRequest ?? (siteSettings(page).desktop == true) }
+    /// The layout chosen for the page, or nil where the device's own applies.
+    private func layoutChoice(for page: URL?) -> Bool? { desktopRequest ?? siteSettings(page).desktop }
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
@@ -2171,8 +2199,13 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
-        let desktop = desktopSite(for: page)
-        preferences.preferredContentMode = desktop ? .desktop : .recommended
+        let layout = layoutChoice(for: page)
+        preferences.preferredContentMode = switch layout {
+        case true?: .desktop
+        case false?: .mobile
+        // WebKit knows sites that need their mobile layout on iPad, such as Roblox.
+        case nil: Self.prefersDesktopSite ? .recommended : .mobile
+        }
         let httpsFirst = privacySettings?.upgradeConnections == true
             && privacySettings?.shieldLevel != .off && usesFilters(for: page)
         preferences.preferredHTTPSNavigationPolicy = httpsFirst ? .automaticFallbackToHTTP : .keepAsRequested
@@ -2310,11 +2343,8 @@ extension BrowserTab: WKNavigationDelegate {
         } else if let frame = navigationAction.targetFrame, webView === loadedWebView {
             darkPages?.rememberFrame(frame)
         }
-        if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
-            // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
-            // ponytail: WebKit's frozen desktop prefix, written out; revisit if WebKit changes it.
-            let agent = desktop ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-                + "(KHTML, like Gecko) \(Self.safariVersion) Safari/605.1.15" : nil
+        if navigationAction.targetFrame?.isMainFrame == true {
+            let agent = layout.flatMap { $0 == Self.prefersDesktopSite ? nil : SafariAgent.full(desktop: $0) }
             if webView.customUserAgent != agent { webView.customUserAgent = agent }
         }
         return (.allow, preferences)

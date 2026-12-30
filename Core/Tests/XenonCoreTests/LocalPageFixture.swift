@@ -128,6 +128,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private let forbids: String?
     private let requiresReferrer: String?
     private var signedIn: [String: [Bool]] = [:]
+    private var agents: [String: [String]] = [:]
     private var cookies = Set<String>()
     private var referrers = Set<String>()
     private let listener: NWListener
@@ -210,6 +211,9 @@ final class LocalPageFixture: @unchecked Sendable {
 
     /// Whether each request for `path`, in order, carried the fixture's credentials.
     func signedInRequests(_ path: String) -> [Bool] { lock.withLock { signedIn[path, default: []] } }
+
+    /// The browser name each request for `path` carried, in order.
+    func userAgents(_ path: String) -> [String] { lock.withLock { agents[path, default: []] } }
 
     func count(_ path: String) -> Int { submissions(path).count }
 
@@ -306,6 +310,9 @@ final class LocalPageFixture: @unchecked Sendable {
             }
             let sent = lock.withLock {
                 if let admitted { signedIn[path, default: []].append(admitted) }
+                for header in parts[0].components(separatedBy: "\r\n") where header.lowercased().hasPrefix("user-agent:") {
+                    agents[path, default: []].append(header.dropFirst("user-agent:".count).trimmingCharacters(in: .whitespaces))
+                }
                 for header in parts[0].lowercased().components(separatedBy: "\r\n") {
                     if header.hasPrefix("cookie:") { cookies.insert(path) }
                     if header.hasPrefix("referer:") { referrers.insert(path) }
