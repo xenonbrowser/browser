@@ -15,7 +15,7 @@ extension LinkApp {
         return apps
     }
 
-    /// The catalog apps iOS reports installed. It answers only for the schemes Info.plist lists, 50 at most.
+    /// The catalog apps iOS reports installed. It answers only for the schemes Info.plist lists, 25 at most.
     @MainActor static func installed() async -> Set<String> {
         let apps = await loadedCatalog()
         var found = Set<String>()

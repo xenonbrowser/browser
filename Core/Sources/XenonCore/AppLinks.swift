@@ -30,6 +30,9 @@ public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
     public var direct: Bool?
     public var icon: URL?
     public var id: String { name }
+    /// Whether iOS finds the app by its site's links and is not asked about it. Xenon learns that such an app is
+    /// missing by trying it.
+    public var isTried: Bool { detect != true && !sites.isEmpty && rewrite == nil && direct != true }
 
     public init(name: String, sites: [String] = [], schemes: [String] = [], detect: Bool? = nil,
                 rewrite: String? = nil, follow: [String]? = nil, icon: URL? = nil) {
@@ -160,7 +163,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
     public var schemes: [String: LinkChoice] = [:]
     public var otherSites = LinkChoice.ask
     public var otherSchemes = LinkChoice.ask
-    /// Apps switched on or off by hand; the rest are offered when iOS reports them installed.
+    /// Apps switched on or off by hand; the rest are offered unless iOS reports them missing.
     public var offered: [String: Bool] = [:]
 
     public init() {}
@@ -182,7 +185,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
     }
 
     public func offers(_ app: LinkApp, installed: Set<String>) -> Bool {
-        offered[app.name] ?? installed.contains(app.name)
+        offered[app.name] ?? (app.isTried || installed.contains(app.name))
     }
 
     public mutating func setSiteChoice(_ choice: LinkChoice, for site: String) {
@@ -209,8 +212,9 @@ public struct LinkRules: Codable, Equatable, Sendable {
         return current.choice == .ask && (current.site == nil || current.site == prompt.key)
     }
 
-    /// Where a link the user followed goes.
-    public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
+    /// Where a link the user followed goes. It raises no question about the apps found `missing` when tried.
+    public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>,
+                        missing: Set<String> = []) -> LinkVerdict {
         guard url.scheme != nil else { return .stay }
         let (site, rule, choice) = policy(for: url)
         guard url.isHTTPOrHTTPS else {
@@ -229,10 +233,12 @@ public struct LinkRules: Codable, Equatable, Sendable {
         let apps = claiming.filter { $0.rewrite != nil } + claiming.filter { $0.rewrite == nil }
         switch choice {
         case .deny: return .stay
-        case .allow: return .open(apps.first)
+        // iOS picks among the apps that nobody chose and that may not be here.
+        case .allow: return .open(apps.first { !$0.isTried || offered[$0.name] == true })
         case .ask:
-            guard let key = site ?? apps.first?.site(covering: url) else { return .stay }
-            return .ask(LinkPrompt(url: url, key: key, isScheme: false, apps: apps))
+            let present = apps.filter { !missing.contains($0.name) }
+            guard present.isEmpty == apps.isEmpty, let key = site ?? present.first?.site(covering: url) else { return .stay }
+            return .ask(LinkPrompt(url: url, key: key, isScheme: false, apps: present))
         }
     }
 

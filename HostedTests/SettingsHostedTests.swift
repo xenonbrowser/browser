@@ -587,6 +587,19 @@ final class SettingsHostedTests: HostedView {
         XCTAssertEqual(taps, 1)
     }
 
+    func testYourAppsReadsOutWhetherIOSWasAskedAboutAnApp() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.openLinks), variant: .fastPadPortrait)
+        try await press(SettingsPage.Control.yourApps, in: window)
+        // Every simulator has Maps, and none has the App Store's apps.
+        try await awaitCondition("Maps was found") { host.browser.installedApps.contains("Apple Maps") }
+        for (name, status, isOn) in [("Airbnb", "Not checked", true), ("Amazon", "Not found", false), ("Apple Maps", "Found", true)] {
+            _ = try await requireElementScrolling("\(name), \(status)", in: window) { $0.accessibilityValue == (isOn ? "1" : "0") }
+        }
+        try await flip("Airbnb, Not checked", from: true, in: window)
+        XCTAssertEqual(host.browser.profile.linkRules.offered, ["Airbnb": false])
+    }
+
     func testUnrecordedSitesLockHidesTheEditor() async throws {
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set(true, forKey: PrivacyController.unrecordedSitesLockKey)

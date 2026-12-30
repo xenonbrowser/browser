@@ -1173,6 +1173,8 @@ final class BrowserStore {
     /// The catalog apps iOS reports installed.
     private var scannedApps: Set<String>?
     var installedApps: Set<String> { scannedApps ?? [] }
+    /// Apps that iOS was not asked about and that did not take a link. Forgotten when Xenon comes back to the front.
+    @ObservationIgnored private var missingApps: Set<String> = []
     private let defaults: UserDefaults
     let session: TabManager.Session
     private(set) var discarded = false
@@ -1630,11 +1632,16 @@ final class BrowserStore {
     /// nobody `wanted` it any more once its page was found.
     private func hand(_ url: URL, to app: LinkApp?, while wanted: @MainActor () -> Bool) async -> Bool {
         guard let page = await page(for: url, in: app), !retired, wanted() else { return false }
-        return await profile.handLink(page, app)
+        let opened = await profile.handLink(page, app)
+        if let app, app.isTried {
+            if opened { missingApps.remove(app.name) } else { missingApps.insert(app.name) }
+        }
+        return opened
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {
-        profile.linkRules.verdict(for: url, catalog: LinkApp.prepared ?? [], installed: installedApps)
+        profile.linkRules.verdict(for: url, catalog: LinkApp.prepared ?? [], installed: installedApps,
+                                  missing: missingApps)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -1747,6 +1754,7 @@ final class BrowserStore {
             }
         }
         if wasBackgrounded {
+            missingApps = []
             for tab in tabManager.tabs where tab !== tabManager.selectedTab && tab !== tabManager.splitTab {
                 tab.clearBackgroundSuspension()
             }
