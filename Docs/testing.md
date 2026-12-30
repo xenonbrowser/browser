@@ -447,8 +447,8 @@ attempt. The killed attempt leaves no readable result bundle, so any test it had
 Local runs use the Simlock recovery above instead.
 
 A hosted Mac can lose DNS for minutes. When an artifact upload fails, the job waits up to 10 minutes for GitHub to
-answer and uploads once more. Only a failed second try fails the job. A build that cannot download a filter list
-keeps trying for up to 10 minutes too, because a CI Mac has no saved copy.
+answer and uploads once more. Only a failed second try fails the job. When a filter list cannot be downloaded, a
+test build uses the copy main last saved to GitHub's cache.
 
 The phone selection and other Macs still report their own results after an iPad failure.
 

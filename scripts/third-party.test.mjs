@@ -49,13 +49,11 @@ function check(t, catalog, filters = sources, list = adBlock, adultList = adult,
 }
 
 // Copies into the app folder as a build does. `online` answers curl from the two lists; without it every download fails.
-// An `outage` lasts minutes: like curl, it answers only a request that may keep retrying for ten.
-function copy(t, { online = true, outage = false, ci = false, configuration = "Debug", cached = false, rules } = {}) {
+function copy(t, { online = true, configuration = "Debug", cached = false, rules } = {}) {
   const { cwd, write, run } = checkout(t, { rules });
   mkdirSync(join(cwd, "temp"));
   writeFileSync(join(cwd, "curl"), `#!/bin/sh
     echo "$*" >> "${cwd}/requests"
-    ${outage ? 'case "$*" in *"--retry-max-time 600"*) ;; *) exit 28 ;; esac' : ""}
     while [ "$#" -gt 1 ]; do [ "$1" = -o ] && file=$2; shift; done
     ${online ? `case "$1" in */ads.txt) cat "${cwd}/ads" ;; *) cat "${cwd}/adult" ;; esac > "$file"` : 'echo partial > "$file"; exit 22'}`, { mode: 0o755 });
   write("ads", adBlock);
@@ -65,7 +63,7 @@ function copy(t, { online = true, outage = false, ci = false, configuration = "D
     write(".build/AdultSites/oisd-nsfw-small.txt", adult);
   }
   write("Xenon.app/Rules.json", "[]");
-  const result = run("--copy", { TEMP_DIR: join(cwd, "temp"), CONFIGURATION: configuration, CI: String(ci) });
+  const result = run("--copy", { TEMP_DIR: join(cwd, "temp"), CONFIGURATION: configuration });
   const read = path => readFileSync(join(cwd, path), "utf8");
   return { ...result, read, left: readdirSync(join(cwd, "temp")), requests: () => read("requests").trim().split("\n") };
 }
@@ -139,17 +137,6 @@ test("only a development build may ship a saved list when the download fails", t
   assert.equal(release.status, 1, release.stderr);
   assert.match(release.stderr, /error: .*Ads/);
   assert.deepEqual(release.left, []);
-});
-
-test("a CI build without a saved list waits out a network outage, and a local one stops", t => {
-  const hosted = copy(t, { outage: true, ci: true });
-  assert.equal(hosted.status, 0, hosted.stderr);
-  assert.equal(hosted.read("Xenon.app/FilterLists/ads.txt"), adBlock);
-  assert.equal(hosted.read("Xenon.app/AdultSites.txt"), adult);
-  const local = copy(t, { outage: true });
-  assert.equal(local.status, 1, local.stderr);
-  assert.match(local.stderr, /error: Ads has no valid download or cached copy/);
-  assert.equal(local.requests().length, 1);
 });
 
 test("accepts AdGuard's commented Adblock header", (t) => {
