@@ -253,8 +253,7 @@ final class FeedbackHostedTests: HostedView {
         try await commitDisplay(of: window)
         let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
         XCTAssertLessThanOrEqual(body.accessibilityFrame.maxY, frame.maxY + 1)
-        let close = try await awaitElement("Close help", in: window)
-        XCTAssertTrue(isHittable(close, in: window))
+        try await settledElement("Close help", in: window) { self.isHittable($0, in: window) }
     }
 
     private func openGeneral(in window: UIWindow) async throws {

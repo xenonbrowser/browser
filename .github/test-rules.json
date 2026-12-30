@@ -393,6 +393,12 @@
       "patterns": ["openPageMenu\\([^\\n]*\\)\\s*\\n\\s*chooseMenuItem\\([^\\n]*\\)\\s*\\n(?:\\s*app\\.buttons\\[[^\\n]*\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*\\n)?    \\}"],
       "message": "test-audit heavy: end a journey at its last check. A menu walk after it only undoes what the next launch resets, about 5 s of a hosted iPad's budget."
     },
+    "snapshot-hittable-after-wait": {
+      "paths": ["HostedTests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = try await (?:settledElement|awaitElement)\\([^\\n]*\\n(?:\\s*XCTAssert[^\\n]*\\n)*?\\s*XCTAssertTrue\\(isHittable\\(\\1\\b"],
+      "message": "test-audit snapshot: wait for the element to be hittable with settledElement(name, in: window) { self.isHittable($0, in: window) }. A sheet that is arriving or making room for the keyboard reports its final frames at once, and its dimming view takes the touches until it rests."
+    },
     "heavy-menu-setup-tab": {
       "paths": ["UITests"],
       "multiline": true,

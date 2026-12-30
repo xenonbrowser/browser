@@ -21,9 +21,8 @@ final class BrowserFlowHostedTests: HostedView {
         var available = window.convert(window.bounds, to: window.screen.coordinateSpace)
         available.size.height = bar.accessibilityFrame.minY - available.minY
         for title in ["Open Once", "Always Open", "Never", "Close"] {
-            let button = try await settledElement(title, in: window)
+            let button = try await settledElement(title, in: window) { self.isHittable($0, in: window) }
             XCTAssertTrue(available.contains(button.accessibilityFrame), "\(title) \(button.accessibilityFrame) outside \(available)")
-            XCTAssertTrue(isHittable(button, in: window), title)
         }
         let question = try await awaitElement("Open maps:// links in Maps?", in: window)
         let scroll = try reader(for: question, in: window)
