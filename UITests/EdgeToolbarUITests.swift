@@ -288,20 +288,26 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(dismiss.appears())
         dismiss.tap()
         try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
-        let feedback = app.buttons["Send Feedback"]
-        XCTAssertTrue(feedback.appears())
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
         XCTAssertFalse(dismiss.exists)
-        feedback.tap()
-        XCTAssertTrue(app.buttons["This Page"].appears())
+        openFeedbackTopics()
         app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears())
     }
 
-    private func reportCurrentPage() {
+    /// The toolbar slides into place after a launch or a turn. A tap on Send Feedback resolved on the way landed on Tabs
+    /// beside it and opened the tab overview (run 51883778975).
+    private func openFeedbackTopics() {
         let feedback = app.buttons["Send Feedback"]
         XCTAssertTrue(feedback.appears())
+        feedback.waitForRest()
         feedback.tap()
+        XCTAssertTrue(app.buttons["This Page"].appears(), "Send Feedback must offer its topics")
+    }
+
+    private func reportCurrentPage() {
+        openFeedbackTopics()
         app.buttons["This Page"].tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
     }
