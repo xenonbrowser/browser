@@ -1,5 +1,5 @@
 diff --git a/darkreader.js b/darkreader.js
-index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..146eb9580695f65c165701d3943bed535862b7ec 100644
+index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..aa4e957e6cdc52866e80e07f00a243b84b645417 100644
 --- a/darkreader.js
 +++ b/darkreader.js
 @@ -5594,6 +5594,13 @@
@@ -65,3 +65,34 @@ index 36389f7ca8454de13b0e47ccc51b00f5c4a8b8dd..146eb9580695f65c165701d3943bed53
              );
              if (canUseSheetProxy$1) {
                  return;
+@@ -7154,7 +7174,7 @@
+                     return null;
+                 }
+                 isLoadingRules = true;
+-                loadingStart();
++                loadingStart(options.initial);
+                 getRulesAsync()
+                     .then((results) => {
+                         isLoadingRules = false;
+@@ -8689,7 +8709,7 @@
+             .filter((style) => !styleManagers.has(style))
+             .map((style) => createManager(style));
+         newManagers
+-            .map((manager) => manager.details({secondRound: false}))
++            .map((manager) => manager.details({secondRound: false, initial: true}))
+             .filter((detail) => detail && detail.rules.length > 0)
+             .forEach((detail) => {
+                 variablesStore.addRulesForMatching(detail.rules);
+@@ -8732,8 +8752,10 @@
+     const loadingStyles = new Set();
+     function createManager(element) {
+         const loadingStyleId = ++loadingStylesCounter;
+-        function loadingStart() {
+-            if (!isDOMReady() || !documentIsVisible()) {
++        function loadingStart(initial) {
++            // A live toggle needs the same contrast as a fresh load until
++            // existing sheets are themed. A failed link has no future load.
++            if ((initial && element.sheet) || !isDOMReady() || !documentIsVisible()) {
+                 loadingStyles.add(loadingStyleId);
+                 logInfo(
+                     `Current amount of styles loading: ${loadingStyles.size}`

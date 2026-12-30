@@ -17,9 +17,6 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private static let edges = WKUserScript(source: PageScripts.app.call("PageEdges", PageTools.authorDark),
                                             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient)
 
-    private static let frameRegistration = WKUserScript(source: PageScripts.app.call("DarkPageFrame"),
-                                                        injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
-
     private static let engine = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
@@ -35,11 +32,16 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     var heldHeight: (() -> Double?)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
+    // A removed iframe can miss pagehide. Keep the newest registrations so stale ones
+    // cannot fill the budget before the next toggle discovers them.
     private static let frameLimit = 64
-    private var frames: [(id: String, info: WKFrameInfo, unthemed: Bool)] = []
+    private var frames: [(id: String, info: WKFrameInfo)] = []
+    private var unthemedFrames: [WKFrameInfo] = []
+    private weak var historyItem: WKBackForwardListItem?
+    private let cachedFrames = NSMapTable<WKBackForwardListItem, NSArray>.weakToStrongObjects()
     private var hasTheme = false
-    // All frames share one document budget. Never queue excess work. Reserve bytes in
-    // bounded chunks as they arrive so pending requests don't starve another frame.
+    // All frames share the document's 32 attempts. Admit at most four at once,
+    // even when a live toggle discovers every stylesheet in a single turn.
     private static let sheetLimit = 4 * 1024 * 1024
     private static let documentLimit = 4 * sheetLimit
     private var remainingBytes = DarkPages.documentLimit
@@ -47,6 +49,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private var attempts = 0
     private var policyTransition = false
     private var fetches: [UUID: (owner: String?, task: Task<Void, Never>)] = [:]
+    private var waiting: [(id: UUID, turn: AsyncStream<Void>.Continuation)] = []
     private var library: WKUserScript?
     var hasLibrary: Bool { library != nil }
     private(set) var enabled = false
@@ -61,7 +64,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .defaultClient, name: "darkPages")
     }
 
-    deinit { session.invalidateAndCancel() }
+    deinit {
+        // Requests waiting for a turn have no URLSession task to invalidate yet.
+        for entry in fetches.values { entry.task.cancel() }
+        session.invalidateAndCancel()
+    }
 
     /// Called by navigation policy, outside view construction. Privacy refreshes reinstall the same scripts.
     func prepare() async {
@@ -79,21 +86,33 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
         controller.addUserScript(Self.edges)
-        if enabled, let library {
-            controller.addUserScript(ruleChanges)
-            controller.addUserScript(library)
-        }
-        controller.addUserScript(Self.frameRegistration)
-        guard enabled, library != nil else { return }
+        guard enabled, let library else { return }
+        controller.addUserScript(ruleChanges)
+        controller.addUserScript(library)
         controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .defaultClient))
     }
 
-    func committed() {
+    // Off documents run no frame scripts. Keep WebKit's navigation targets so the first
+    // live toggle can still reach a cross-origin frame, even before its load event.
+    func rememberFrame(_ frame: WKFrameInfo) {
+        guard !frame.isMainFrame, installed == false else { return }
+        if unthemedFrames.count == Self.frameLimit { unthemedFrames.removeFirst() }
+        unthemedFrames.append(frame)
+    }
+
+    func committed(item: WKBackForwardListItem? = nil) {
+        // Unthemed frames have no pageshow listener to register them again. Don't
+        // keep history items alive, or use their targets for an ordinary reload.
+        if let historyItem, !unthemedFrames.isEmpty {
+            cachedFrames.setObject(unthemedFrames as NSArray, forKey: historyItem)
+        }
+        historyItem = item
         enabled = installed ?? false
         hasTheme = enabled
         policyTransition = false
         frames.removeAll()
+        unthemedFrames.removeAll()
         document += 1
         cancelFetches()
         attempts = 0
@@ -103,8 +122,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private func cancelFetches(for owner: String? = nil) {
         // Release the slots synchronously. An old task cannot debit a subsequent document.
         for (id, entry) in fetches where owner == nil || entry.owner == owner {
-            fetches.removeValue(forKey: id)
             entry.task.cancel()
+            finishFetch(id)
+        }
+    }
+
+    private func finishFetch(_ id: UUID) {
+        // A cancelled task can finish after its slot has already been reassigned.
+        guard fetches.removeValue(forKey: id) != nil else { return }
+        if let index = waiting.firstIndex(where: { $0.id == id }) {
+            waiting.remove(at: index).turn.finish()
+        } else if !waiting.isEmpty {
+            waiting.removeFirst().turn.finish()
         }
     }
 
@@ -124,37 +153,29 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     func apply(to view: WKWebView, enabled: Bool) {
         self.enabled = enabled
         if !enabled { stopStylesheets(in: view) }
+        if enabled, let library, !hasTheme || !unthemedFrames.isEmpty {
+            let bootstrap = """
+            if (typeof globalThis.__xenonSetDark !== 'function') {
+              \(library.source)
+            }
+            __xenonSetDark(true); globalThis.__xenonReportBackground?.()
+            """
+            func start(in frame: WKFrameInfo?) {
+                view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
+                view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
+            }
+            for frame in unthemedFrames { start(in: frame) }
+            unthemedFrames.removeAll()
+            if !hasTheme { start(in: nil) }
+        }
         evaluate("globalThis.__xenonSetDark?.(\(enabled)); globalThis.__xenonReportBackground?.()", in: view,
                  includeMain: hasTheme)
-        if enabled, !hasTheme || frames.contains(where: \.unthemed) {
-            start(in: view, main: !hasTheme)
-            hasTheme = true
-        }
-    }
-
-    // Build the bootstrap once per toggle, even when several frames need it.
-    private func start(in view: WKWebView, main: Bool) {
-        guard let library else { return }
-        let bootstrap = """
-        if (typeof globalThis.__xenonSetDark !== 'function') {
-          \(library.source)
-        }
-        __xenonSetDark(true); globalThis.__xenonReportBackground?.()
-        """
-        func start(in frame: WKFrameInfo?) {
-            view.evaluateJavaScript(ruleChanges.source, in: frame, in: .page, completionHandler: nil)
-            view.evaluateJavaScript(bootstrap, in: frame, in: .defaultClient, completionHandler: nil)
-        }
-        for index in frames.indices where frames[index].unthemed {
-            frames[index].unthemed = false
-            start(in: frames[index].info)
-        }
-        if main { start(in: nil) }
+        if enabled { hasTheme = true }
     }
 
     private func evaluate(_ script: String, in view: WKWebView, includeMain: Bool = true) {
         if includeMain { view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil) }
-        for (id, frame, unthemed) in frames where !unthemed {
+        for (id, frame) in frames {
             view.evaluateJavaScript(script, in: frame, in: .defaultClient) { [weak self, weak frame] result in
                 guard case .failure(let error as WKError) = result, error.code == .javaScriptInvalidFrameTarget,
                       let self, let frame, frames.contains(where: { $0.id == id && $0.info === frame }) else { return }
@@ -179,14 +200,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
            let id = frame["id"] as? String, let active = frame["active"] as? Bool {
             if active {
                 frames.removeAll { $0.id == id }
-                let unthemed = frame["unthemed"] as? Bool == true
-                // A burst of short-lived embeds must not evict a still-visible form.
-                if frames.count == Self.frameLimit, let oldest = frames.first {
-                    if unthemed { return replyHandler(enabled, nil) }
-                    removeFrame(oldest.id)
-                }
-                frames.append((id, message.frameInfo, unthemed))
-                if unthemed, enabled, let view = message.webView { start(in: view, main: false) }
+                if frames.count == Self.frameLimit, let oldest = frames.first { removeFrame(oldest.id) }
+                frames.append((id, message.frameInfo))
             } else {
                 removeFrame(id)
             }
@@ -201,6 +216,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if message.frameInfo.isMainFrame, let restored = (message.body as? [String: Bool])?["restored"],
            let view = message.webView {
             hasTheme = restored
+            if let historyItem, let cached = cachedFrames.object(forKey: historyItem) as? [WKFrameInfo] {
+                unthemedFrames = cached
+                cachedFrames.removeObject(forKey: historyItem)
+            }
             if enabled || hasTheme { apply(to: view, enabled: enabled) }
             return replyHandler(nil, nil)
         }
@@ -213,16 +232,20 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
         }
-        guard attempts < 32, fetches.count < 4, remainingBytes > 0 else {
+        guard attempts < 32, remainingBytes > 0 else {
             return replyHandler(nil, "Stylesheet limit reached")
         }
         let id = UUID()
-        let limit = min(remainingBytes, Self.sheetLimit)
         attempts += 1
-        let task = Task { [weak self, session, authorize, document] in
-            defer { self?.fetches.removeValue(forKey: id) }
+        let turn = fetches.count < 4 ? nil : AsyncStream<Void>.makeStream()
+        if let turn { waiting.append((id, turn.continuation)) }
+        let task = Task { [weak self, session, authorize, document, gate = turn?.stream] in
+            defer { self?.finishFetch(id) }
             do {
+                if let gate { for await _ in gate {} }
                 try Task.checkCancellation()
+                let limit = min(self?.remainingBytes ?? 0, Self.sheetLimit)
+                guard limit > 0 else { return replyHandler(nil, "Stylesheet limit reached") }
                 // A document's own stylesheet policy still applies with Xenon's shields off.
                 guard let view = message.webView, try await authorize(address, message.frameInfo, view) else {
                     return replyHandler(nil, "Stylesheet not loaded by WebKit")

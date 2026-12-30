@@ -1807,7 +1807,7 @@ extension BrowserTab: WKNavigationDelegate {
         displayedScheme = webView.url?.scheme?.lowercased()
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
-        darkPages?.committed()
+        darkPages?.committed(item: item)
         lastDarkPreference = wantsDarkPage(url, in: webView)
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
@@ -2246,6 +2246,8 @@ extension BrowserTab: WKNavigationDelegate {
             dialogs.mainFrameDestination = url
             allowedNavigation = true
             traceNavigation("policy allowed", in: webView)
+        } else if let frame = navigationAction.targetFrame, webView === loadedWebView {
+            darkPages?.rememberFrame(frame)
         }
         if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
             // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.

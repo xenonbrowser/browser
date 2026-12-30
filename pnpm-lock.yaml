@@ -172,7 +172,7 @@ overrides:
   consent-o-matic>zip-webpack-plugin: '-'
 
 patchedDependencies:
-  darkreader: c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee
+  darkreader: ad5b8954f703aab1cfac6257f51ed1642a0dd5cc6ca7cbd5cf12c0adf7839960
 
 importers:
 
@@ -189,7 +189,7 @@ importers:
         version: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d
       darkreader:
         specifier: 4.9.135
-        version: 4.9.135(patch_hash=c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee)
+        version: 4.9.135(patch_hash=ad5b8954f703aab1cfac6257f51ed1642a0dd5cc6ca7cbd5cf12c0adf7839960)
       kagi-bangs:
         specifier: github:kagisearch/bangs#58f96cf1cd26b8b492b5d41e417adc5bbeacdb58
         version: https://codeload.github.com/kagisearch/bangs/tar.gz/58f96cf1cd26b8b492b5d41e417adc5bbeacdb58
@@ -279,7 +279,7 @@ snapshots:
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d: {}
 
-  darkreader@4.9.135(patch_hash=c12cb2c2a4742e6de4de51b0453fee19f0a658cd3e481f9d7f4493f3f7ad48ee):
+  darkreader@4.9.135(patch_hash=ad5b8954f703aab1cfac6257f51ed1642a0dd5cc6ca7cbd5cf12c0adf7839960):
     dependencies:
       malevic: 0.20.3
     optionalDependencies:
