@@ -1031,7 +1031,10 @@ final class BrowserStore {
             forgetBackup(for: Keys.history)
             for window in windows.allObjects {
                 window.tabManager.cancelLaunchPicture()
-                for tab in window.tabManager.tabs { tab.snapshots.clearLaunchPicture() }
+                for tab in window.tabManager.tabs {
+                    tab.snapshots.clearLaunchPicture()
+                    tab.dropWaitingVisit()
+                }
                 window.library.invalidateUndo(for: Keys.history)
             }
             // The system can reconnect a window that hasn't opened since the previous launch.

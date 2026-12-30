@@ -1728,7 +1728,9 @@ final class CoverClock: Clock, @unchecked Sendable {
     private var nextFinish: XCTestExpectation?
     private var asked: [Duration] = []
     private let expected: Duration?
-    private let ticks = AsyncStream<Void>.makeStream()
+    private var waiting: [UUID: AsyncStream<Void>.Continuation] = [:]
+    /// Advanced before anything slept, so the next sleep ends at once.
+    private var advancedEarly = false
 
     init(expected: Duration? = .seconds(3)) { self.expected = expected }
 
@@ -1756,12 +1758,33 @@ final class CoverClock: Clock, @unchecked Sendable {
             nextFinish = nil
             return pair
         }
+        // Each sleep has its own stream: cancelling one ends its stream, which would wake every later sleep.
+        let (stream, tick) = AsyncStream<Void>.makeStream()
+        let id = UUID()
+        tick.onTermination = { [weak self] _ in
+            guard let self else { return }
+            _ = lock.withLock { self.waiting.removeValue(forKey: id) }
+        }
+        let early = lock.withLock {
+            defer { advancedEarly = false }
+            if !advancedEarly { waiting[id] = tick }
+            return advancedEarly
+        }
+        if early { tick.yield() }
         (sleepExpectation ?? started).fulfill()
-        for await _ in ticks.stream { break }
+        for await _ in stream { break }
         try Task.checkCancellation()
         finishExpectation?.fulfill()
     }
 
-    func advance() { ticks.continuation.yield(()) }
+    /// Ends every sleep under way.
+    func advance() {
+        let sleeping = lock.withLock {
+            defer { waiting = [:] }
+            advancedEarly = waiting.isEmpty
+            return Array(waiting.values)
+        }
+        for tick in sleeping { tick.yield() }
+    }
 }
 #endif

@@ -73,7 +73,7 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     private var previousDays: [Date: Int]?
 
     // Fragments identify a position within the same page. Never trust a persisted derived key.
-    private static func key(_ url: URL) -> String {
+    public static func key(_ url: URL) -> String {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.fragment = nil
         return components?.string ?? url.absoluteString
