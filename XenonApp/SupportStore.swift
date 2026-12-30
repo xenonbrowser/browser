@@ -84,7 +84,7 @@ final class SupportStore {
         guard Self.canPreview else { return }
         defaults.set(on, forKey: key)
         // Until StoreKit answers, a real purchase may still own the icon. Its answer checks the icon by itself.
-        if !on, resolved { Task { await restoreFreeIconIfNeeded() } }
+        if !on, resolved { Task { await matchIconToAccess() } }
     }
     #endif
 
@@ -105,6 +105,8 @@ final class SupportStore {
     private(set) var busy = false
     private(set) var loading = false
     private static let freeIconKey = "xenon.support.freeIcon"
+    /// The paid icon a lapse replaced, kept until it returns or the person picks another.
+    private static let replacedIconKey = "xenon.support.replacedIcon"
     private(set) var iconName: String?
     var installedIconName: String? { application().alternateIconName }
     private var changingIcon = false
@@ -273,7 +275,7 @@ final class SupportStore {
             accessUntil = validUntil
             scheduleExpiry(validUntil)
         }
-        await restoreFreeIconIfNeeded()
+        await matchIconToAccess()
     }
 
     private func scheduleExpiry(_ validUntil: Date?) {
@@ -304,12 +306,13 @@ final class SupportStore {
         }
         do {
             try await install(icon)
+            defaults.removeObject(forKey: Self.replacedIconKey)
         } catch {
             // Access can change during either a successful or a rejected UIKit request.
-            await restoreFreeIconIfNeeded()
+            await matchIconToAccess()
             throw error
         }
-        if !availableIcons(in: catalog).icons.contains(icon) { await restoreFreeIconIfNeeded() }
+        if !availableIcons(in: catalog).icons.contains(icon) { await matchIconToAccess() }
     }
 
     private func install(_ icon: AppIconEntry) async throws {
@@ -320,15 +323,22 @@ final class SupportStore {
         iconName = app.alternateIconName
     }
 
-    private func restoreFreeIconIfNeeded(retry: Bool = true) async {
+    private func matchIconToAccess(retry: Bool = true) async {
         let app = application()
-        guard app.alternateIconName != nil, app.applicationState == .active else { return }
+        guard app.alternateIconName != nil || defaults.string(forKey: Self.replacedIconKey) != nil,
+              app.applicationState == .active else { return }
         let catalog = await AppIconCatalog.loadBundled()
-        guard !changingIcon, let name = app.alternateIconName,
-              let fallback = access.fallback(for: name, in: catalog, saved: defaults.string(forKey: Self.freeIconKey))
+        guard !changingIcon else { return }
+        let installed = app.alternateIconName
+        let saved = defaults.string(forKey: Self.freeIconKey)
+        let fallback = installed.flatMap { access.fallback(for: $0, in: catalog, saved: saved) }
+        guard let icon = fallback ?? access.returning(defaults.string(forKey: Self.replacedIconKey), over: installed,
+                                                      in: catalog, saved: saved)
         else { return }
+        if fallback != nil { defaults.set(installed, forKey: Self.replacedIconKey) }
         do {
-            try await install(fallback)
+            try await install(icon)
+            if fallback == nil { defaults.removeObject(forKey: Self.replacedIconKey) }
         } catch {
             // A closing sheet may temporarily prevent the change. Recheck the installed
             // icon and access before retrying. Further attempts wait for a fresh activation.
@@ -336,7 +346,7 @@ final class SupportStore {
             iconRetry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 self?.iconRetry = nil
-                await self?.restoreFreeIconIfNeeded(retry: false)
+                await self?.matchIconToAccess(retry: false)
             }
         }
     }

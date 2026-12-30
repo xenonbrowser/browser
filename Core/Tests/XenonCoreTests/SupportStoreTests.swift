@@ -13,9 +13,10 @@ import os
 @MainActor
 final class IconHost: IconApplication {
     private(set) var alternateIconName: String?
-    let applicationState = UIApplication.State.active
+    private(set) var changes = 0
+    var applicationState = UIApplication.State.active
     var changed: () -> Void = {}
-    private let refused: String?
+    var refused: String?
 
     init(showing name: String? = nil, refusing refused: String? = nil) {
         alternateIconName = name
@@ -25,6 +26,7 @@ final class IconHost: IconApplication {
     func setAlternateIconName(_ name: String?) async throws {
         if let refused, name == refused { throw CocoaError(.userCancelled) }
         alternateIconName = name
+        changes += 1
         changed()
     }
 }
@@ -779,6 +781,89 @@ final class SupportStoreTests: XCTestCase {
             XCTAssertEqual(error.code, .userCancelled)
         }
         XCTAssertNil(app.alternateIconName, "The unavailable icon must fall back to the primary icon")
+    }
+
+    private func subscribe(in session: SKTestSession) async throws {
+        _ = try await session.buyProduct(identifier: monthly)
+        try await AppStore.sync()
+    }
+
+    func testAPaidIconReturnsOnceWhenItsSubscriptionIsActiveAgain() async throws {
+        let session = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let app = IconHost(showing: "AuroraIcon")
+        let store = SupportStore(defaults: fixture.defaults, application: { app })
+        try await subscribe(in: session)
+        await store.refresh()
+        XCTAssertEqual(app.alternateIconName, "AuroraIcon")
+
+        try session.expireSubscription(productIdentifier: monthly)
+        try await AppStore.sync()
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName, "A lapsed subscription must fall back to a free icon")
+
+        let relaunched = SupportStore(defaults: fixture.defaults, application: { app })
+        await relaunched.refresh()
+        XCTAssertNil(app.alternateIconName, "A relaunch while lapsed must keep the free icon")
+        XCTAssertEqual(app.changes, 1)
+
+        try await subscribe(in: session)
+        await relaunched.refresh()
+        XCTAssertEqual(app.alternateIconName, "AuroraIcon", "The paid icon must return with its subscription")
+        await relaunched.refresh()
+        XCTAssertEqual(app.changes, 2, "Each return of access changes the icon once")
+    }
+
+    func testAnIconPickedDuringALapseReplacesThePaidOneForGood() async throws {
+        let session = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let app = IconHost(showing: "AuroraIcon")
+        let store = SupportStore(defaults: fixture.defaults, application: { app })
+        let catalog = AppIconCatalog.bundled
+        func pick(_ id: String?) async throws {
+            try await store.choose(XCTUnwrap(catalog.icons.first { $0.alternateIconName == id }), from: catalog)
+        }
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName)
+        try await pick("PrideIcon")
+        try await subscribe(in: session)
+        await store.refresh()
+        XCTAssertEqual(app.alternateIconName, "PrideIcon", "The icon picked during the lapse must stay")
+
+        // Leaving a paid icon for the free one used just before it looks the same as a lapse.
+        try await pick(nil)
+        try await pick("OrbitIcon")
+        try await pick(nil)
+        XCTAssertNil(app.alternateIconName)
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName, "A picked icon must not give way to one replaced earlier")
+    }
+
+    func testAReturningIconWaitsForAnActiveAppAndSurvivesARefusal() async throws {
+        let session = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let app = IconHost(showing: "AuroraIcon")
+        let store = SupportStore(defaults: fixture.defaults, application: { app })
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName)
+
+        try await subscribe(in: session)
+        app.applicationState = .background
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName, "The icon must not change while Xenon is in the background")
+
+        app.applicationState = .active
+        app.refused = "AuroraIcon"
+        await store.refresh()
+        XCTAssertNil(app.alternateIconName)
+        let returned = expectation(description: "The refused icon is tried again")
+        app.changed = { returned.fulfill() }
+        app.refused = nil
+        await fulfillment(of: [returned], timeout: 15)
+        XCTAssertEqual(app.alternateIconName, "AuroraIcon")
     }
 
     func testPrivateDefaultHasItsOwnColorsWithoutASubscription() {

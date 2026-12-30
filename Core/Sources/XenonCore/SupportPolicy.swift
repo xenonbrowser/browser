@@ -58,6 +58,17 @@ public struct SupportAccess: Sendable {
     public func fallback(for installed: String, in catalog: AppIconCatalog, saved: String?) -> AppIconEntry? {
         guard let icon = catalog.icons.first(where: { $0.alternateIconName == installed }),
               !availableIcons(in: catalog).icons.contains(icon) else { return nil }
+        return freeIcon(in: catalog, saved: saved)
+    }
+
+    /// The icon a lapse replaced, once it is available again and its fallback is still installed.
+    public func returning(_ replaced: String?, over installed: String?, in catalog: AppIconCatalog,
+                          saved: String?) -> AppIconEntry? {
+        guard let replaced, installed == freeIcon(in: catalog, saved: saved)?.alternateIconName else { return nil }
+        return availableIcons(in: catalog).icons.first { $0.id == replaced }
+    }
+
+    private func freeIcon(in catalog: AppIconCatalog, saved: String?) -> AppIconEntry? {
         let free = catalog.available(unlockedT3: unlockedT3)
         return free.icons.first { $0.id == saved } ?? free.primaryIcon
     }

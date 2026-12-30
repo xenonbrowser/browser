@@ -122,5 +122,13 @@ struct SupportPolicyTests {
         #expect(free.fallback(for: opal.id, in: catalog, saved: opal.id) == primary)
         #expect(free.fallback(for: saved.id, in: catalog, saved: nil) == nil)
         #expect(free.fallback(for: "Unknown", in: catalog, saved: nil) == nil)
+
+        let smallTip = SupportAccess(supporter: true, highestTipTier: 499, unlockedT3: false, tipIcons: [opal])
+        let tip = SupportAccess(supporter: false, highestTipTier: 999, unlockedT3: false, tipIcons: [opal])
+        #expect(smallTip.returning(opal.id, over: nil, in: catalog, saved: nil) == nil)
+        #expect(tip.returning(opal.id, over: nil, in: catalog, saved: nil) == opal)
+        #expect(tip.returning(opal.id, over: saved.id, in: catalog, saved: saved.id) == opal)
+        #expect(tip.returning(opal.id, over: saved.id, in: catalog, saved: nil) == nil)
+        #expect(tip.returning(nil, over: nil, in: catalog, saved: nil) == nil)
     }
 }
