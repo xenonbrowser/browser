@@ -75,6 +75,9 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
         back.tap()
         XCTAssertTrue(next.appears(), "Back follows the new tab's own history first")
+        // Forward arrives beside Back and slides Back along the toolbar. A tap meant for Back landed on Forward.
+        XCTAssertTrue(app.buttons["Forward"].firstMatch.appears(), "Back left a page ahead")
+        back.waitForRest()
         back.tap()
         XCTAssertTrue(result.appears(), "Back closes the new tab into the results")
         XCTAssertEqual(local.count("/"), 1, "The results page is not reloaded")

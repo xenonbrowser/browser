@@ -160,6 +160,12 @@
       "patterns": ["let (\\w+) = (?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.(?:tap\\(|coordinate\\(withNormalizedOffset: CGVector\\(dx: 0\\.5, dy: 0\\.5\\)\\)\\.tap\\()", "\\b(?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[[^\\n]*\\]\\.(?:firstMatch\\.)?tap\\("],
       "message": "test-audit ready: tap a control in a page with tapInPage. Accessibility lists it before WebKit draws the page, and WebKit drops a touch on a page it has not drawn."
     },
+    "ready-back-beside-forward": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\bback\\.tap\\(\\)(?:(?!\\n    \\}|\\bback\\.waitForRest\\()[\\s\\S])*?\\bback\\.tap\\(\\)"],
+      "message": "test-audit ready: after Back, wait for Forward to appear and for Back to rest before tapping Back again. Forward's arrival slides Back along the toolbar, so the tap lands on Forward."
+    },
     "host-private-tab-cards": {
       "paths": ["UITests"],
       "multiline": true,
