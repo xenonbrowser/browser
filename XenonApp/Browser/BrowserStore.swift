@@ -264,7 +264,7 @@ final class BrowserStore {
         let cachesDirectory: URL
         var started = false
         let needsWalkthrough: Bool
-        private var sceneIDs: Set<String>
+        private(set) var sceneIDs: Set<String>
         var isTestFlight = false
         private(set) var feedbackTipSeen: Bool
 
@@ -699,7 +699,23 @@ final class BrowserStore {
             }
             if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             retireOwner(of: session)
+            takeKeptEntries(into: session)
             return BrowserStore(session: session, profile: self)
+        }
+
+        private func saved<Element: Decodable>(_ type: [Element].Type, key: String) -> [Element] {
+            snapshots.pendingValue(forKey: key) ?? BrowserStore.read(defaults, type, key: key) ?? []
+        }
+
+        /// The next window to open lists what windows left behind while the profile had none open.
+        private func takeKeptEntries(into session: TabManager.Session) {
+            let key = TabManager.Session.keptClosed
+            let kept = saved([TabManager.ClosedTab].self, key: key)
+            guard !kept.isEmpty else { return }
+            let ranges = closedRanges.removeValue(forKey: key)?.dates ?? []
+            let entries = kept.filter { !$0.closed(in: ranges) } + saved([TabManager.ClosedTab].self, key: session.closed)
+            snapshots.save(TabManager.newestFirst(entries), key: session.closed)
+            snapshots.remove(key)
         }
 
         func detach(sceneID: String) -> BrowserStore? {
@@ -749,11 +765,51 @@ final class BrowserStore {
             if !supportsMultipleScenes, defaults.string(forKey: Keys.singleScene) != sceneID { return }
             let id = storageID(sceneID)
             let session = session(for: id)
+            let window = windows.allObjects.first { $0.session.tabs == session.tabs }
+            var closing: TabManager.ClosedWindow?
+            // iOS can report one closed window twice.
+            if sceneIDs.remove(id) != nil {
+                defaults.set(Array(sceneIDs), forKey: Keys.scenes)
+                closing = contents(of: session, in: window)
+            }
             retireOwner(of: session)
             closedRanges[session.closed] = nil
-            if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
-            for key in session.keys { snapshots.remove(key) }
+            let kept = closing.map(keep) ?? []
+            for key in session.keys where !kept.contains(key) { snapshots.remove(key) }
             snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
+            // iOS can suspend Xenon as soon as this returns.
+            (window ?? windows.allObjects.first)?.tabManager.protectChanges()
+        }
+
+        private func contents(of session: TabManager.Session, in window: BrowserStore?) -> TabManager.ClosedWindow {
+            let stored = { [self] in
+                let ranges = closedRanges[session.closed]?.dates ?? []
+                return TabManager.ClosedWindow(
+                    tabs: saved([TabManager.SavedTab].self, key: session.tabs),
+                    groups: saved([TabGroup].self, key: session.groups),
+                    closed: saved([TabManager.ClosedTab].self, key: session.closed).filter { !$0.closed(in: ranges) })
+            }
+            var contents = window?.tabManager.contents(over: stored) ?? stored()
+            // iOS reports windows closed while Xenon was not running before the rules have been read.
+            let rules = restoreSettings == nil ? unrecordedSites
+                : unrecordedSites.union(saved([String].self, key: Keys.unrecordedSites))
+            let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
+            contents.forget { PrivacyController.isUnrecorded($0, manual: rules, excludeAdultSites: excludeAdult) }
+            return contents
+        }
+
+        /// Returns the keys it saved to, which can be the closed window's own.
+        private func keep(_ closing: TabManager.ClosedWindow) -> Set<String> {
+            let isLast = !supportsMultipleScenes || sceneIDs.isEmpty
+            if !isLast, let heir = windows.allObjects.max(by: { $0.recency < $1.recency }) {
+                heir.tabManager.receive(closing.entries)
+                return []
+            }
+            if isLast { defaults.removeObject(forKey: Keys.originalScene) }
+            let lists = closing.saved(isLast: isLast, adding: { saved([TabManager.ClosedTab].self, key: TabManager.Session.keptClosed) },
+                                      in: cachesDirectory)
+            for (key, list) in lists { snapshots.save(list, key: key) }
+            return Set(lists.keys)
         }
 
         // A damaged list cannot be filtered reliably when the user asks to forget activity.
@@ -778,6 +834,12 @@ final class BrowserStore {
         // Include scenes UIKit hasn't reconnected yet, even if a rule is about to be removed.
         private func editClosedTabs(_ edit: (TabManager) -> Void, disconnected: (String) -> Void) {
             var keys = Set(sceneIDs.map { session(for: $0).closed })
+            // Lists that closed windows left for the next one count too.
+            let waiting = [TabManager.Session.keptClosed] + (sceneIDs.isEmpty ? [TabManager.Session.original(in: cachesDirectory).closed] : [])
+            for key in waiting {
+                let pending: [TabManager.ClosedTab]? = snapshots.pendingValue(forKey: key)
+                if pending != nil || defaults.object(forKey: key) != nil { keys.insert(key) }
+            }
             for window in windows.allObjects {
                 keys.remove(window.session.closed)
                 forgetBackup(for: window.session.closed)
@@ -1109,7 +1171,10 @@ final class BrowserStore {
     }
 
     @ObservationIgnored private var leftAt: Date?
+    @ObservationIgnored private var lastActiveAt = Date.distantPast
     private(set) var isBackgrounded = false
+    /// Orders windows by use: one on screen, then one in the background, then one showing another profile.
+    fileprivate var recency: (Int, Date) { (parked ? 0 : isBackgrounded ? 1 : 2, lastActiveAt) }
     /// A different system ID can take over the single window. A disk snapshot cannot
     /// carry an active document, an unfinished restore, an edit or a private pane.
     private var needsLiveHandoff: Bool {
@@ -1596,6 +1661,7 @@ final class BrowserStore {
     func noteBackgrounding() {
         profilePrompt = nil
         profile.resignedActive(self)
+        if !isBackgrounded, lastActiveAt != .distantPast { lastActiveAt = .now }
         isBackgrounded = true
         deferredHighlights = false
         if leftAt == nil { leftAt = .now }
@@ -1606,6 +1672,7 @@ final class BrowserStore {
     func returnToForeground(at now: Date = .now) {
         guard !retired, !covered else { return }
         profile.becameActive(self)
+        lastActiveAt = .now
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
         if let entry = deferredEntry {

@@ -631,8 +631,10 @@ final class TabManager {
     }
 
     private static func mergedClosedTabs(_ newer: [ClosedTab], before older: [ClosedTab]) -> [ClosedTab] {
-        Array((newer + older).prefix(100))
+        Array((newer + older).prefix(closedLimit))
     }
+
+    private nonisolated static let closedLimit = 100
 
     private func rememberClosedTabs(_ ids: Set<UUID>) {
         var positions: [TabSet: Int] = [:]
@@ -854,20 +856,97 @@ final class TabManager {
         let top: Double
     }
 
-    func persistSession() {
-        guard restoreSession == nil else { return }
+    private var savedTabs: [SavedTab] {
         let front = selectedTab?.isPrivate == true ? lastRegularTabID : selectedTabID
-        let saved = tabs.compactMap { tab -> SavedTab? in
+        return tabs.compactMap { tab in
             guard !tab.isPrivate, tab.canKeepPage else { return nil }
             return SavedTab(title: tab.title, url: tab.sessionURL, group: tab.group, pinned: tab.isPinned ? true : nil,
                             selected: tab.id == front ? true : nil)
         }
+    }
+
+    func persistSession() {
+        guard restoreSession == nil else { return }
+        let saved = savedTabs
         // A parked window can still close itself. Retry its rejected snapshot on the next active save.
         guard saved != lastSavedTabs, browser.persist(saved, key: browser.session.tabs) else { return }
         lastSavedTabs = saved
     }
 
-    fileprivate struct SavedTab: Codable, Equatable, Sendable {
+    /// What this window holds as iOS closes it. Until its saved lists are back, `saved` supplies the rest.
+    func contents(over saved: () -> ClosedWindow) -> ClosedWindow {
+        let live = ClosedWindow(tabs: savedTabs, groups: groups, closed: recentlyClosed)
+        guard restoreSession != nil || restoreMetadata != nil else { return live }
+        var window = saved()
+        if restoreMetadata == nil {
+            window.groups = groups
+            window.closed = recentlyClosed
+        } else {
+            window.groups += groups
+            let prior = clearedDuringRestore ? [] : window.closed.filter { !$0.closed(in: removedDuringRestore) }
+            window.closed = recentlyClosed + prior
+        }
+        guard restoreSession != nil else {
+            window.tabs = live.tabs
+            return window
+        }
+        // The start page shown meanwhile holds nothing to keep.
+        let opened = live.tabs.filter { $0.url != nil }
+        if opened.contains(where: { $0.selected == true }) {
+            for index in window.tabs.indices { window.tabs[index].selected = nil }
+        }
+        window.tabs += opened
+        return window
+    }
+
+    /// Lists pages from a window of this profile that iOS closed. A window that is still restoring merges them then.
+    func receive(_ moved: [ClosedTab]) {
+        recentlyClosed = Self.newestFirst(moved + recentlyClosed)
+        if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
+    }
+
+    nonisolated static func newestFirst(_ entries: [ClosedTab]) -> [ClosedTab] {
+        let dated = entries.enumerated().sorted {
+            let (left, right) = ($0.element.closedAt ?? .distantPast, $1.element.closedAt ?? .distantPast)
+            return left == right ? $0.offset < $1.offset : left > right
+        }
+        return Array(dated.lazy.map(\.element).prefix(closedLimit))
+    }
+
+    /// The regular tabs, groups and Recently Closed list of a window that iOS closed for good.
+    struct ClosedWindow: Sendable {
+        var tabs: [SavedTab]
+        var groups: [TabGroup]
+        var closed: [ClosedTab]
+
+        /// Closing a window closes its tabs, so sites that are never recorded stay out of what is kept.
+        mutating func forget(where unrecorded: (String?) -> Bool) {
+            tabs.removeAll { unrecorded($0.url?.host) }
+            closed.removeAll { unrecorded($0.url?.host) }
+        }
+
+        /// Its pages for another window's Recently Closed. Groups and positions belong to the window that is gone.
+        var entries: [ClosedTab] {
+            let now = Date.now
+            let open = tabs.reversed().compactMap { tab in
+                tab.url.map { ClosedTab(id: UUID(), title: tab.title, url: Kagi.withoutToken($0), pinned: tab.pinned, closedAt: now) }
+            }
+            return open + closed.map { ClosedTab(id: $0.id, title: $0.title, url: $0.url, pinned: $0.pinned, closedAt: $0.closedAt) }
+        }
+
+        /// What to save while no window of the profile is open. The last window's lists wait in the original slot,
+        /// where the next window restores them. Otherwise its pages wait for the next window's Recently Closed.
+        func saved(isLast: Bool, adding kept: () -> [ClosedTab], in directory: URL) -> [String: any Encodable & Sendable] {
+            if isLast {
+                let slot = Session.original(in: directory)
+                return [slot.tabs: tabs, slot.groups: groups, slot.closed: closed]
+            }
+            let entries = entries
+            return entries.isEmpty ? [:] : [Session.keptClosed: TabManager.newestFirst(entries + kept())]
+        }
+    }
+
+    struct SavedTab: Codable, Equatable, Sendable {
         let title: String
         let url: URL?
         var group: UUID?
@@ -897,6 +976,19 @@ final class TabManager {
             picture = Keys.launchPicture + suffix
             file = directory.appending(component: "LaunchPicture\(suffix).jpg")
         }
+
+        /// The slot of the first window, which the next one takes over once no window is left.
+        static func original(in directory: URL) -> Session { Session(id: "", original: "", directory: directory) }
+
+        /// Recently Closed entries of windows that iOS closed while no other window of the profile was open.
+        static let keptClosed = Keys.recentlyClosed + ".kept"
+    }
+}
+
+extension BrowserStore.SnapshotReader {
+    mutating func window(_ session: TabManager.Session) -> TabManager.ClosedWindow {
+        .init(tabs: tabs(key: session.tabs), groups: read([TabGroup].self, key: session.groups) ?? [],
+              closed: read([TabManager.ClosedTab].self, key: session.closed) ?? [])
     }
 }
 

@@ -498,10 +498,23 @@ final class BrowserProfiles: ObservableObject {
             if let singleScene { background(singleScene) }
             singleScene = scene
         }
+        if original.supportsMultipleScenes { openLastProfile(in: scene) }
         let window = owner(catalog.assignments[slot(scene)]).connect(scene)
         window.profiles = self
         window.profileScene = scene
         return window
+    }
+
+    /// The profile of the last window that closed. The next window opens in it, with the tabs it held.
+    private static let lastClosed = "last"
+
+    private func openLastProfile(in scene: String) {
+        guard let id = catalog.assignments[Self.lastClosed] else { return }
+        var next = catalog
+        next.assignments[Self.lastClosed] = nil
+        next.assignments[scene] = next.assignments[scene] ?? id
+        if let previous = next.beforeFocus?.removeValue(forKey: Self.lastClosed) { next.beforeFocus?[scene] = previous }
+        catalog = next
     }
 
     /// Keep the live document attached to its original owner. A suspended
@@ -526,12 +539,25 @@ final class BrowserProfiles: ObservableObject {
     func discard(_ scene: String) {
         if !original.supportsMultipleScenes, let singleScene, singleScene != scene { return }
         background(scene)
-        parked[slot(scene)] = nil
+        // Parked tabs stay alive until their profile has taken what it keeps of them.
+        defer { parked[slot(scene)] = nil }
         // The same UIKit session can have a saved workspace in several profiles.
         original.discard(sceneID: scene)
         let multiple = original.supportsMultipleScenes
+        if multiple {
+            var next = catalog
+            let id = next.assignments.removeValue(forKey: scene)
+            let previous = next.beforeFocus?.removeValue(forKey: scene)
+            if let id, next.assignments.isEmpty, original.sceneIDs.isEmpty {
+                next.assignments[Self.lastClosed] = id
+                next.beforeFocus?[Self.lastClosed] = previous
+            }
+            catalog = next
+        }
+        // The next window opens in this profile, perhaps before the worker below would have moved its tabs.
+        let opensNext = catalog.assignments[multiple ? Self.lastClosed : "single"]
         for id in catalog.ids {
-            if let profile = loaded[id] {
+            if let profile = id == opensNext ? owner(id) : loaded[id] {
                 profile.discard(sceneID: scene)
                 continue
             }
@@ -543,16 +569,30 @@ final class BrowserProfiles: ObservableObject {
                 let key = multiple ? scene : "single"
                 let session = TabManager.Session(id: key, original: defaults.string(forKey: BrowserStore.Keys.originalScene),
                                                  directory: cache)
+                let known = defaults.stringArray(forKey: BrowserStore.Keys.scenes) ?? []
+                let scenes = known.filter { $0 != key }
+                let isLast = !multiple || scenes.isEmpty
+                var lists: [String: Data] = [:]
+                if known.contains(key) {
+                    var reader = BrowserStore.SnapshotReader(defaults: defaults)
+                    var window = reader.window(session)
+                    let manual = Set(reader.read([String].self, key: BrowserStore.Keys.unrecordedSites) ?? [])
+                    let excludeAdult = defaults.bool(forKey: PrivacyController.excludeAdultSitesKey)
+                    window.forget { PrivacyController.isUnrecorded($0, manual: manual, excludeAdultSites: excludeAdult) }
+                    let kept = window.saved(isLast: isLast, adding: {
+                        reader.read([TabManager.ClosedTab].self, key: TabManager.Session.keptClosed) ?? []
+                    }, in: cache)
+                    lists = kept.compactMapValues { try? JSONEncoder().encode($0) }
+                }
                 guard await self?.stillDormant(id, discarding: scene) == true else { return }
-                let scenes = defaults.stringArray(forKey: BrowserStore.Keys.scenes) ?? []
-                if scenes.contains(key) { defaults.set(scenes.filter { $0 != key }, forKey: BrowserStore.Keys.scenes) }
-                for key in session.keys { defaults.removeObject(forKey: key) }
+                for (key, data) in lists { defaults.set(data, forKey: key) }
+                if known.contains(key) {
+                    defaults.set(scenes, forKey: BrowserStore.Keys.scenes)
+                    if isLast { defaults.removeObject(forKey: BrowserStore.Keys.originalScene) }
+                }
+                for key in session.keys where lists[key] == nil { defaults.removeObject(forKey: key) }
                 try? FileManager.default.removeItem(at: session.file)
             }
-        }
-        if original.supportsMultipleScenes {
-            catalog.assignments.removeValue(forKey: scene)
-            catalog.beforeFocus?[scene] = nil
         }
     }
 

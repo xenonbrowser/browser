@@ -373,6 +373,30 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty)
     }
 
+    /// Another window of the profile exists, but iOS has not connected it, so the pages wait for the next one.
+    func testClearingReachesPagesThatWaitForTheNextWindow() async throws {
+        let page = URL(string: "https://closed.example/")!
+        let clears: [(name: String, clear: @MainActor (BrowserStore.Profile) -> Void, left: [URL])] = [
+            ("nothing", { _ in }, [page]),
+            ("everything", { _ = $0.clearClosedTabs(in: nil) }, []),
+            ("a range", { _ = $0.clearClosedTabs(in: Date.distantPast..<Date.distantFuture) }, []),
+        ]
+        for (name, clear, left) in clears {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            fixture.defaults.set("away", forKey: BrowserStore.Keys.originalScene)
+            fixture.defaults.set(["away"], forKey: BrowserStore.Keys.scenes)
+            let window = fixture.launch(sceneID: "gone")
+            await window.tabManager.finishRestoration()
+            window.open(page)
+            window.profile.discard(sceneID: "gone")
+            clear(window.profile)
+            let next = fixture.launch(sceneID: "away", sharing: window)
+            await next.tabManager.finishRestoration()
+            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name)")
+        }
+    }
+
     func testRangeClearUsesCloseAndSearchTimesAcrossLaunches() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

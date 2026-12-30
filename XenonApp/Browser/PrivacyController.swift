@@ -38,7 +38,7 @@ final class PrivacyController {
     @ObservationIgnored private var lockGeneration = 0
 
     static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
-    static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
+    nonisolated static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
     static let historyLockKey = "xenon.privacy.lockHistory"
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"

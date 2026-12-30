@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Closing a window keeps its tabs. They move to Recently Closed in another window, or come back when you open Xenon again if it was the only one."}]}
