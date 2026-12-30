@@ -126,20 +126,24 @@ extension XCUIElement {
         XCTAssertTrue(disappears(), "The alert stayed after \(self)", file: file, line: line)
     }
 
-    /// Turns a paging scroll view to its next page by dragging across this element's row.
-    func dragPageLeft() { drag(by: -1, across: true) }
+    /// Turns a paging scroll view to its next page by dragging across this element's row, or just above `control`
+    /// when a drag across the middle would move something else.
+    func dragPageLeft(above control: XCUIElement? = nil) { drag(by: -1, across: true, above: control) }
 
-    /// Turns a paging scroll view to its previous page by dragging across this element's row.
-    func dragPageRight() { drag(by: 1, across: true) }
+    /// Turns a paging scroll view to its previous page by dragging across this element's row, or just above `control`.
+    func dragPageRight(above control: XCUIElement? = nil) { drag(by: 1, across: true, above: control) }
 
     /// Swipes left from this element for a custom pan that acts on where the touch began, such as a practice
     /// address or a tab in a stack.
     func dragLeft() { drag(by: -1, across: false) }
 
     /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so a pager or a
-    /// custom pan never follows the finger. This real drag lasts about half a second and still ends in motion.
-    private func drag(by direction: CGFloat, across: Bool) {
-        let center = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    /// custom pan never follows the finger. A drag without a velocity slows down before it lifts, so a pager turns only
+    /// if it passed the middle, and a loaded simulator that starts the pan late leaves it short (XEN-390). This real
+    /// drag lasts about half a second and still ends in motion.
+    private func drag(by direction: CGFloat, across: Bool, above control: XCUIElement? = nil) {
+        var center = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        if let control { center = center.withOffset(CGVector(dx: 0, dy: control.frame.minY - 12 - frame.midY)) }
         let reach: CGFloat = 334
         let start = across ? center.withOffset(CGVector(dx: -direction * reach / 2, dy: 0)) : center
         start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: direction * reach, dy: 0)),
@@ -949,13 +953,15 @@ class BrowserUITests: XCTestCase {
     /// Ends address editing with the field's Cancel. Cancel arrives with the rising keyboard, and on a loaded runner
     /// XCTest resolved it while it still slid in, then tapped beside where it settled (XEN-290). Tap it at rest, and
     /// check that editing ended before the keyboard, so a missed tap and a keyboard that stays each say which it was.
-    func endAddressEditing(file: StaticString = #filePath, line: UInt = #line) {
+    /// The toolbars slide back once the keyboard is gone, so pass the control the test reaches for next.
+    func endAddressEditing(resting control: XCUIElement? = nil,
+                           file: StaticString = #filePath, line: UInt = #line) {
         let cancel = app.buttons["Cancel"].firstMatch
         cancel.waitForRest(file: file, line: line)
         cancel.tap()
         XCTAssertTrue(cancel.disappears(), "Cancel did not end address editing",
                       file: file, line: line)
-        waitForKeyboardDismissal(file: file, line: line)
+        waitForKeyboardDismissal(resting: control, file: file, line: line)
     }
 
     /// On iPadOS 27, hiding the keyboard can minimize it offscreen while leaving a zero-height Keyboard element
