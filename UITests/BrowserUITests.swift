@@ -1005,6 +1005,8 @@ class BrowserUITests: XCTestCase {
     func endAddressEditing(resting control: XCUIElement? = nil,
                            file: StaticString = #filePath, line: UInt = #line) {
         let cancel = app.buttons["Cancel"].firstMatch
+        // The keyboard can be up before the field has drawn Cancel (XEN-851).
+        XCTAssertTrue(cancel.appears(), "Address editing never offered Cancel", file: file, line: line)
         cancel.waitForRest(file: file, line: line)
         cancel.tap()
         XCTAssertTrue(cancel.disappears(), "Cancel did not end address editing",
