@@ -302,7 +302,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let marker = navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
     }
-    private(set) var finished = false
+    private(set) var finished = false { didSet { idleTime = finished ? clock.stopwatch() : nil } }
+    /// How long the page has been finished. Nil while it loads.
+    private var idleTime: (() -> Duration)?
+    /// Whether the load under way takes the place of the page that started it. WebKit does that for a page that
+    /// redirects as it loads. A load of Xenon's own would leave that page in history, where Back only redirects again.
+    private var replacesPage = false
     /// The address history last heard from this document. Nil until the document appears.
     private var recordedPage: URL?
     /// The visit history took when a page appeared, with the page's step in the tab, until the page finishes.
@@ -680,6 +685,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         allowedResponse = false
         if !started {
+            replacesPage = false
             askedNavigation = false
             allowedNavigation = false
         }
@@ -1836,6 +1842,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 }
 
+private extension Clock<Duration> {
+    func stopwatch() -> () -> Duration {
+        let start = now
+        return { start.duration(to: now) }
+    }
+}
+
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
@@ -2316,6 +2329,11 @@ extension BrowserTab: WKNavigationDelegate {
             let began = await downloads?.begin(navigationAction.request, in: webView)
             if began == true || !current() { return (.cancel, preferences) }
         }
+        // A server's redirect asks again once the load has begun, and belongs to the same load. WebKit replaces a
+        // page that refreshes up to a second after it finished, and its ask arrives a little later than that.
+        if navigationAction.targetFrame?.isMainFrame == true, committed || navigationAction.navigationType != .other {
+            replacesPage = navigationAction.navigationType == .other && (idleTime?() ?? .zero) < .milliseconds(1500)
+        }
         let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
@@ -2392,7 +2410,7 @@ extension BrowserTab: WKNavigationDelegate {
         // Replacing a script window's initial request or any of its redirects severs window.opener.
         // A tapped link can arrive as .other in the child, but still needs the normal link policy.
         if action.navigationType == .other, action.targetFrame?.isMainFrame == true,
-           openerID != nil, linkSourceID == nil, documents == 0 { return url }
+           replacesPage || (openerID != nil && linkSourceID == nil && documents == 0) { return url }
         let destination = cleanLink(url)
         return action.navigationType == .other && cleanedLoads.contains(destination) ? url : destination
     }

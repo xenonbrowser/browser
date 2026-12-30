@@ -1774,10 +1774,11 @@ extension BrowserSessionTests {
 
 /// Holds every timer until the test moves one on. A nil `expected` takes any deadline.
 final class CoverClock: Clock, @unchecked Sendable {
-    let now: ContinuousClock.Instant = .now
+    var now: ContinuousClock.Instant { lock.withLock { time } }
     let minimumResolution: Duration = .nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")
     private let lock = NSLock()
+    private var time = ContinuousClock.now
     private var nextSleep: XCTestExpectation?
     private var nextFinish: XCTestExpectation?
     private var asked: [Duration] = []
@@ -1830,6 +1831,9 @@ final class CoverClock: Clock, @unchecked Sendable {
         try Task.checkCancellation()
         finishExpectation?.fulfill()
     }
+
+    /// Moves the time this clock reads. Sleeps still wait for `advance()`.
+    func pass(_ duration: Duration) { lock.withLock { time += duration } }
 
     /// Ends every sleep under way.
     func advance() {

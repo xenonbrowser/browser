@@ -870,13 +870,91 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertEqual(page.count("/article?q=swift&utm_source=mail"), 0)
     }
 
+    func testBackSkipsAPageThatRedirectsByScript() async throws {
+        try await checkBackSkips("<script>location.href = '\(Self.offer)'</script>")
+    }
+
+    func testBackSkipsAPageThatReplacesItself() async throws {
+        try await checkBackSkips("<script>location.replace('\(Self.offer)')</script>")
+    }
+
+    /// A second is the longest refresh for which WebKit replaces the page. It asks Xenon just after that.
+    func testBackSkipsAPageThatRefreshesAfterASecond() async throws {
+        try await checkBackSkips("<meta http-equiv=refresh content='1; url=\(Self.offer)'>", idle: .milliseconds(1100))
+    }
+
+    /// The server's redirect belongs to the load the page started, so it replaces that page too.
+    func testBackSkipsAPageThatRedirectsThroughAServer() async throws {
+        try await checkBackSkips("<script>location.href = '/hop'</script>")
+    }
+
+    func testAServerRedirectIsCleanedAndBackReturnsToTheLink() async throws {
+        let (tab, _, page) = try await followedLink(to: "/hop")
+        XCTAssertEqual(tab.url, try page.url("/offer?id=1"))
+        XCTAssertEqual(page.count(Self.offer), 0)
+        await completedNavigation(of: tab) { tab.goBack() }
+        XCTAssertEqual(tab.url, try page.url("/results"))
+    }
+
+    func testAScriptsLinkIsCleanedOnceItsPageHasBeenIdle() async throws {
+        let (tab, clock, page) = try await followedLink(to: "/offer")
+        clock.pass(.milliseconds(1500))
+        await completedNavigation(of: tab) {
+            tab.loadedWebView?.evaluateJavaScript("location.href = '\(Self.offer)'", completionHandler: nil)
+        }
+        XCTAssertEqual(tab.url, try page.url("/offer?id=1"))
+        XCTAssertEqual(page.count(Self.offer), 0)
+    }
+
+    private static let offer = "/offer?id=1&utm_source=mail"
+
+    private func checkBackSkips(_ redirect: String, idle: Duration = .zero, line: UInt = #line) async throws {
+        let (tab, _, page) = try await followedLink(to: "/redirect", redirect: redirect, idle: idle)
+        let results = try page.url("/results")
+        XCTAssertEqual(tab.loadedWebView?.backForwardList.backList.map(\.url), [results], line: line)
+        XCTAssertEqual(tab.shareableURL, try page.url("/offer?id=1"), line: line)
+        await completedNavigation(of: tab) { tab.goBack() }
+        XCTAssertEqual(tab.url, results, line: line)
+    }
+
+    /// Follows a link on a page of results and returns once the offer it leads to has loaded. `idle` passes on the
+    /// clock once the page at the link has finished.
+    private func followedLink(to path: String, redirect: String = "",
+                              idle: Duration = .zero) async throws -> (BrowserTab, CoverClock, LocalPageFixture) {
+        let fixture = try BrowserFixture()
+        let clock = CoverClock(expected: nil)
+        let browser = fixture.launch(clock: clock)
+        // The tab holds its browser weakly, and cleans nothing without it.
+        addTeardownBlock { @MainActor in withExtendedLifetime(browser) { fixture.remove() } }
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let page = try LocalPageFixture(redirects: ["/hop": XCTUnwrap(URL(string: Self.offer))]) { path in
+            ("text/html", Data((path == "/redirect" ? redirect : "<p>\(path)</p>").utf8))
+        }
+        let results = try page.url("/results")
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        guard await completedNavigation(of: tab, action: { tab.load(results) }) else { throw CancellationError() }
+        _ = try await view.evaluateJavaScript("""
+            const link = document.createElement('a');
+            link.href = '\(path)';
+            document.body.append(link);
+            link.click();
+            """)
+        if idle > .zero {
+            try await rendered("The page at the link") { tab.displayedPage != results && tab.finished }
+            clock.pass(idle)
+        }
+        try await rendered("The offer") { tab.displayedPage?.path == "/offer" && tab.finished && !view.isLoading }
+        return (tab, clock, page)
+    }
+
     func testASiteThatPutsItsParameterBackLoadsInsteadOfReloadingForever() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
-        let page = try LocalPageFixture { _ in
-            ("text/html", Data("<script>if (!location.search) location.replace('/needs?utm_source=site')</script>".utf8))
+        let page = try LocalPageFixture(redirects: ["/needs": XCTUnwrap(URL(string: "/needs?utm_source=site"))]) { _ in
+            ("text/html", Data("<p>Page</p>".utf8))
         }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         _ = tab.displayWebView()
