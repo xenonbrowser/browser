@@ -1248,8 +1248,10 @@ test("compact owners select the rail and keyboard cases without promoting other 
   assert.deepEqual(plan(["Core/Sources/XenonCore/BrowserLayout.swift"]).duo, cover());
   assert.deepEqual(plan(["XenonApp/UI/Settings/Personalization/ToolbarSettings.swift"]).duo, [flatSettings]);
   assert.deepEqual(plan(["XenonApp/UI/BrowserControls.swift"]).duo, layout);
-  assert.deepEqual(plan(["XenonApp/UI/Feedback/ScreenshotMarkup.swift"]).duo,
-    ["XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays"]);
+  assert.deepEqual(plan(["XenonApp/UI/Feedback/ScreenshotMarkup.swift"]).duo, [
+    "XenonUITests/EdgeToolbarUITests/testFeedbackColorPickerCoversTheMarkupRailOnTheDuoCover",
+    "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays",
+  ]);
   for (const owner of ["UI/BrowserChrome", "UI/BrowserRootView", "UI/AddressField", "UI/ToolbarEditor", "UI/TabOverview", "Browser/BrowserWebView"]) {
     const { pad, handset, duo } = plan(["XenonApp/" + owner + ".swift", profile, report]);
     assert.ok(pad.some(id => id.endsWith("/testFollowedFixOpensItsInstalledEntry")), owner);

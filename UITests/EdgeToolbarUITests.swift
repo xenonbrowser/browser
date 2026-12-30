@@ -288,20 +288,26 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(dismiss.appears())
         dismiss.tap()
         try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
-        let feedback = app.buttons["Send Feedback"]
-        XCTAssertTrue(feedback.appears())
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
         XCTAssertFalse(dismiss.exists)
-        feedback.tap()
-        XCTAssertTrue(app.buttons["This Page"].appears())
+        openFeedbackTopics()
         app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears())
     }
 
-    private func reportCurrentPage() {
+    /// The toolbar slides into place after a launch or a turn. A tap on Send Feedback resolved on the way landed on Tabs
+    /// beside it and opened the tab overview (run 51883778975).
+    private func openFeedbackTopics() {
         let feedback = app.buttons["Send Feedback"]
         XCTAssertTrue(feedback.appears())
+        feedback.waitForRest()
         feedback.tap()
+        XCTAssertTrue(app.buttons["This Page"].appears(), "Send Feedback must offer its topics")
+    }
+
+    private func reportCurrentPage() {
+        openFeedbackTopics()
         app.buttons["This Page"].tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
     }
@@ -452,10 +458,10 @@ final class EdgeToolbarUITests: BrowserUITests {
         attachScreenshot(named: "Reopened markup")
     }
 
-    func testFeedbackMarkupKeepsItsPensOnBothDuoDisplays() throws {
+    /// Opens a screenshot of the page with Apple's pens over it, and returns the pens.
+    private func openMarkupOnTheDuoCover() throws -> XCUIElement {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        _ = try launchOntoReadingFixture()
-        try requireDuoCover()
+        try requireDuoCover { _ = try launchOntoReadingFixture() }
         reportCurrentPage()
         app.buttons["Attach Current Page Screenshot"].tap()
         app.buttons["Current View"].firstMatch.tap()
@@ -463,15 +469,15 @@ final class EdgeToolbarUITests: BrowserUITests {
         screenshotMarkup.tap()
         let palette = app.otherElements["Drawing-Palette"]
         XCTAssertTrue(palette.appears())
-        let done = app.buttons["Done"].firstMatch, undo = app.buttons["Undo"].firstMatch
-        XCTAssertTrue(undo.appears())
-        for button in [done, undo, screenshotMarkup] {
-            XCTAssertGreaterThan(button.frame.minX, windowFrame.width * 0.8, "\(button.label) belongs in the side rail")
-        }
-        attachScreenshot(named: "Marking up on a Duo")
+        return palette
+    }
+
+    func testFeedbackColorPickerCoversTheMarkupRailOnTheDuoCover() throws {
+        let palette = try openMarkupOnTheDuoCover()
+        let done = app.buttons["Done"].firstMatch
         let colors = app.buttons["Color picker"].firstMatch
-        // The cover opens with the pens folded into one.
-        if !colors.isHittable { palette.tap() }
+        // The cover opens with the pens folded into one, and asking whether a folded pen is hittable takes over 2 s.
+        if palette.frame.width < app.frame.width / 2 { palette.tap() }
         XCTAssertTrue(settles { colors.isHittable })
         colors.waitForRest()
         let close = app.buttons["close"].firstMatch
@@ -484,16 +490,25 @@ final class EdgeToolbarUITests: BrowserUITests {
         close.tap()
         XCTAssertTrue(close.disappears())
         XCTAssertTrue(settles { done.isHittable })
+    }
+
+    func testFeedbackMarkupKeepsItsPensOnBothDuoDisplays() throws {
+        let palette = try openMarkupOnTheDuoCover()
+        let done = app.buttons["Done"].firstMatch, undo = app.buttons["Undo"].firstMatch
+        XCTAssertTrue(undo.appears())
+        let rail = app.frame.width * 0.8
+        for button in [done, undo, screenshotMarkup] {
+            XCTAssertGreaterThan(button.frame.minX, rail, "\(button.label) belongs in the side rail")
+        }
+        attachScreenshot(named: "Marking up on a Duo")
         func draw() {
             openedScreenshot.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: openedScreenshot.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
         }
         draw()
         XCTAssertTrue(settles { undo.isEnabled })
-        _ = try XCTUnwrap(simulatorHinge())
-        for (display, angle) in [("inner", CGFloat.pi), ("cover", .zero)] {
-            fold(to: angle)
-            app.windows.firstMatch.waitForFrame { ($0.width > 500) == (display == "inner") }
+        for (display, posture) in [("inner", DuoPosture.open), ("cover", .closed)] {
+            try setDuoPosture(posture)
             XCTAssertTrue(settles { undo.exists && undo.isEnabled }, "The drawing must stay on the \(display) display")
             XCTAssertTrue(palette.appears(), "The pens must stay out on the \(display) display")
             attachScreenshot(named: "Marking up on the \(display) display")
@@ -504,11 +519,15 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(settles { undo.isEnabled }, "The pen must still draw")
     }
 
+    /// iOS names the app a pasted image came from in a notice over the top of the screen, for about 3 s and in a process
+    /// XCTest cannot see. Across an upright iPhone it covers Markup, which still reads as hittable, and takes its tap.
+    /// This test stays on its side, where the notice is in the middle and clear of the buttons.
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
-        orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.private.lock": "YES"])
-        _ = try openReadingFixture()
+        // The lock covers a private tab with or without a page, and typing an address took a quarter of the time budget.
+        openPrivateTab()
+        endAddressEditing(resting: app.buttons["Send Feedback"])
         reportCurrentPage()
         addTeardownBlock { @MainActor in UIPasteboard.general.items = [] }
         UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { context in
@@ -520,6 +539,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
         paste(into: message)
         openScreenshot(app.buttons["View screenshot"].firstMatch)
+        screenshotMarkup.waitForRest()
+        attachScreenshot(named: "Markup clear of the paste notice")
         // The pens have a window of their own.
         screenshotMarkup.tap()
         let palette = app.otherElements["Drawing-Palette"]
