@@ -753,7 +753,8 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
-        let browser = await fixture.browser()
+        let browser = fixture.launch(clock: StoppedClock())
+        await browser.tabManager.finishRestoration()
         await browser.privacy.prepareContentRules()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
@@ -796,22 +797,23 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         let page = try local.url()
         guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         _ = try await view.evaluateJavaScript("scrollTo(0, 100); frames[0].document.querySelector('input').value = 'Draft'")
-        func paint(_ stage: String, settled: Bool = false) async throws -> [String] {
-            let result = try await underHostCeiling("Form colours at " + stage) {
+        func paint(_ stage: String? = nil, settled: Bool = false) async throws -> [String] {
+            let result = try await underHostCeiling("Form colours at " + (stage ?? "repeat toggle")) {
                 try await view.callAsyncJavaScript("""
                     const w = frames[0], doc = w.document, card = doc.getElementById('card');
                     const css = node => w.getComputedStyle(node);
                     do { await new Promise(requestAnimationFrame); }
-                    while (settled && (doc.querySelector('.darkreader--fallback')?.textContent ||
-                                       css(doc.body).color === 'rgb(29, 29, 31)'));
+                    while (settled && doc.querySelector('.darkreader--fallback')?.textContent);
                     return [getComputedStyle(document.body).backgroundColor, css(card).backgroundColor,
                             css(card).color, css(doc.querySelector('p')).color];
                     """, arguments: ["settled": settled], contentWorld: .page) as? [String] ?? []
             }
-            let shot = XCTAttachment(image: try await view.takeSnapshot(configuration: nil))
-            shot.name = stage
-            shot.lifetime = .keepAlways
-            add(shot)
+            if let stage {
+                let shot = XCTAttachment(image: try await view.takeSnapshot(configuration: nil))
+                shot.name = stage
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
             return try XCTUnwrap(result)
         }
         let original = try await paint("Original")
@@ -819,12 +821,25 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         tab.toggleDarkPage()
         await fulfillment(of: [occupied], timeout: 15)
         let live = try await paint("Live")
+        XCTAssertFalse(view.superview?.subviews.last === view, "Do not show controls in temporary colours")
         XCTAssertEqual(reads, 4)
         XCTAssertEqual(live.first, "rgb(24, 26, 27)")
         XCTAssertEqual(live.suffix(2), ["rgb(232, 230, 227)", "rgb(232, 230, 227)"], "Pending form: \(live)")
         gates.forEach { $0.continuation.finish() }
         let themed = try await paint("Themed", settled: true)
         XCTAssertEqual(themed, ["rgb(24, 26, 27)", "rgb(24, 26, 27)", "rgb(232, 230, 227)", "rgb(213, 209, 204)"])
+        try await waitForUncoveredPage(view)
+        // Seven more activations would exhaust the document's 32 reads if each fetched five sheets.
+        for _ in 0..<7 {
+            tab.toggleDarkPage()
+            let light = try await paint()
+            XCTAssertEqual(light, original)
+            tab.toggleDarkPage()
+            let repeated = try await paint(settled: true)
+            try await waitForUncoveredPage(view)
+            XCTAssertEqual(repeated, themed)
+        }
+        XCTAssertEqual(reads, 5, "The same document already supplied all five sheets")
         let state = try await view.evaluateJavaScript("[String(scrollY), frames[0].document.querySelector('input').value]")
         XCTAssertEqual(state as? [String], ["100", "Draft"])
         tab.toggleDarkPage()

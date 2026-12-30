@@ -1,5 +1,19 @@
 () => {
   const bridge = webkit.messageHandlers.darkPages;
+  const loading = () => globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent;
+  globalThis.__xenonThemeReady = () => {
+    if (!loading()) return;
+    return new Promise(resolve => {
+      const observer = new MutationObserver(() => { if (!loading()) finish(); });
+      function finish() {
+        observer.disconnect();
+        removeEventListener('pagehide', finish);
+        resolve();
+      }
+      observer.observe(document.head ?? document.documentElement, {childList: true, subtree: true});
+      addEventListener('pagehide', finish, {once: true});
+    });
+  };
   // A page-cache restore reuses the original script and its theme, including one-off toggles.
   if (window !== top) {
     const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
@@ -17,7 +31,6 @@
     // keeps the dark page it left on screen until then. Watching ends when the document is ready.
     const reportThemed = () => {
       if (document.readyState === 'loading') return;
-      const loading = () => globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent;
       if (loading()) return;
       // A check still waiting can turn Dark Reader on, which then has its own styles to load.
       __xenonSetDark.settle();

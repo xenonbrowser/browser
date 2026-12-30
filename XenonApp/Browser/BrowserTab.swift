@@ -1326,7 +1326,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // A one-off change belongs to the displayed document. Keep a provisional load's
         // document-start preference intact until WebKit commits or cancels that load.
         if committed || currentNavigation == nil { stageTheme(enabled, in: view) }
-        darkPages?.apply(to: view, enabled: enabled)
+        let reveal = snapshots.holdForThemeChange(in: view, enabling: enabled)
+        darkPages?.apply(to: view, enabled: enabled, reveal: reveal)
         isDarkPage = enabled
     }
 

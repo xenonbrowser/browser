@@ -150,8 +150,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         evaluate("globalThis.__xenonPreloads?.forEach(cancel => cancel())", in: view)
     }
 
-    func apply(to view: WKWebView, enabled: Bool) {
+    func apply(to view: WKWebView, enabled: Bool, reveal: (@MainActor () -> Void)? = nil) {
         self.enabled = enabled
+        let targets = reveal == nil ? [] : unthemedFrames + frames.map(\.info)
         if !enabled { stopStylesheets(in: view) }
         if enabled, let library, !hasTheme || !unthemedFrames.isEmpty {
             let bootstrap = """
@@ -171,6 +172,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         evaluate("globalThis.__xenonSetDark?.(\(enabled)); globalThis.__xenonReportBackground?.()", in: view,
                  includeMain: hasTheme)
         if enabled { hasTheme = true }
+        guard let reveal else { return }
+        // A frame's loading palette can outlive the main document's. Wait for every
+        // targeted frame, then for WebKit to paint. The picture has its own native deadline.
+        var remaining = targets.count + 1
+        func wait(in frame: WKFrameInfo?) {
+            view.callAsyncJavaScript("await globalThis.__xenonThemeReady?.()", in: frame, in: .defaultClient) { [weak view] _ in
+                remaining -= 1
+                if remaining == 0 { view?.afterDrawnFrame { _ in reveal() } }
+            }
+        }
+        for frame in targets { wait(in: frame) }
+        wait(in: nil)
     }
 
     private func evaluate(_ script: String, in view: WKWebView, includeMain: Bool = true) {
