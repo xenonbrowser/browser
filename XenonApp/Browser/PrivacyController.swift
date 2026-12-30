@@ -435,7 +435,7 @@ final class PrivacyController {
         tab.loadedWebView?.stopLoading()
         profile.updatePrivacy(reload: tab)
         // A parent domain's exception can still cover this site.
-        if feedback == .actionOwned, allowsBlocking(isPrivate: tab.isPrivate),
+        if feedback == .actionOwned,
            wasEnabled != shieldsAreEnabled(for: tab.url, isPrivate: tab.isPrivate) {
             browser.haptics.play(.tap)
         }
@@ -503,20 +503,19 @@ final class PrivacyController {
     }
 
     func cleanLink(_ url: URL, isPrivate: Bool) -> URL {
-        guard url.query != nil, shieldsAreEnabled(for: url, isPrivate: isPrivate), allowsBlocking(isPrivate: isPrivate) else { return url }
+        guard url.query != nil, shieldsAreEnabled(for: url, isPrivate: isPrivate) else { return url }
         return profile.preferences.privacy.cleanedLink(url, rules: profile.filterLists.linkRules)
-    }
-
-    private func allowsBlocking(isPrivate: Bool) -> Bool {
-        !isPrivate || profile.flag(Self.privateBlockingKey, unset: true)
     }
 
     func configure(_ tab: BrowserTab) {
         let privacy = profile.preferences.privacy
-        let blocks = privacy.shieldLevel != .off && allowsBlocking(isPrivate: tab.isPrivate)
+        let shields = privacy.shieldLevel != .off
+        // The private switch covers ads and trackers, which only the filter lists block. The built-in rules
+        // (cookies, scripts, fingerprinting) follow their own switches.
+        let blocksAds = shields && (!tab.isPrivate || profile.flag(Self.privateBlockingKey, unset: true))
         tab.configurePrivacy(
-            ruleList: blocks ? (tab.isPrivate ? profile.privateRuleList : profile.currentRuleList) : nil,
-            filters: blocks ? profile.activeFilters : [],
+            ruleList: shields ? (tab.isPrivate ? profile.privateRuleList : profile.currentRuleList) : nil,
+            filters: blocksAds ? profile.activeFilters : [],
             settings: privacy
         )
     }

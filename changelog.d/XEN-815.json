@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Clean Tracking Links now cleans links that also carry a stray state, token, error or code field. Sign-in links stay as they are."},
+  {"category": "Fixed", "summary": "Turning off Block Ads and Trackers in private tabs no longer turns off third-party cookie blocking, script blocking or link cleaning."}
+]}
