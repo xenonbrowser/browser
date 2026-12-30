@@ -37,7 +37,7 @@ async () => {
       twin.toggleAttribute('checked', node.checked);
     } else if (node instanceof HTMLOptionElement) twin.toggleAttribute('selected', node.selected);
     else if (node instanceof HTMLTextAreaElement) twin.textContent = node.value;
-    else if (node instanceof HTMLStyleElement && node.sheet && !node.textContent.trim()) twin.textContent = rules(node.sheet);
+    else if (node instanceof HTMLStyleElement && node.sheet) twin.textContent = rules(node.sheet);
   });
   function rules(sheet) { return [...sheet.cssRules].map(rule => rule.cssText).join('\n'); }
   copy.querySelectorAll('script, noscript').forEach(node => node.remove());

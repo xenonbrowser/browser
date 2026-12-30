@@ -597,8 +597,9 @@ extension BrowserSessionTests {
             _ = try await view.evaluateJavaScript("""
                 const frame = document.body.appendChild(document.createElement('iframe')), said = [];
                 const ticket = frame.contentDocument;
-                ticket.write('<p>Ticket</p><input><canvas width=9 height=9></canvas>');
+                ticket.write('<style>b { color: red }</style><b>Draft</b><p>Ticket</p><input><canvas width=9 height=9></canvas>');
                 ticket.close();
+                ticket.querySelector('style').sheet.insertRule('b { display: none }');
                 ticket.querySelector('input').value = '12A';
                 ticket.querySelector('canvas').getContext('2d').fillRect(0, 0, 9, 9);
                 frame.contentWindow.onbeforeprint = () => { said.push('before'); ticket.body.append('Admit one'); };
