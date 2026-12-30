@@ -52,7 +52,8 @@ struct BrowserRootView: View {
     @State private var viewportSize = CGSize.zero
     @State private var keyboardElsewhere = false
     @State private var windowDivision: CGRect?
-    @State private var halfOpen = false
+    /// Where a half-open hinge last counted as moved, in degrees.
+    @State private var halfOpenAngle: Double?
     @State private var restsHalfOpen = false
     @State private var innerDisplay = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
@@ -165,13 +166,18 @@ struct BrowserRootView: View {
         }
         .onHinge { old, new, isHalfOpen in
             browser.noteHinge(from: old, to: new)
-            halfOpen = isHalfOpen
-            if !isHalfOpen { restsHalfOpen = false }
+            guard isHalfOpen, let new else {
+                halfOpenAngle = nil
+                restsHalfOpen = false
+                return
+            }
+            // A hinge at rest reports small changes too.
+            if abs(new - (halfOpenAngle ?? .infinity)) >= 10 { halfOpenAngle = new }
         }
-        .task(id: halfOpen) {
-            // iOS marks the fold active about half a second after the hinge stops, and never while it opens flat.
-            guard halfOpen, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-            restsHalfOpen = halfOpen
+        .task(id: halfOpenAngle) {
+            // iOS marks the fold active about half a second after the hinge stops, and keeps it until the Duo is flat.
+            guard halfOpenAngle != nil, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            restsHalfOpen = halfOpenAngle != nil
         }
         .task(id: refreshReports ? pendingReport : nil) {
             guard refreshReports, let request = pendingReport, let reports = reportInbox else { return }
