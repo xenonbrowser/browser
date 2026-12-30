@@ -129,14 +129,14 @@ private struct YourApps: View {
                 ForEach(catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in
                     let detected = browser.installedApps.contains(app.name)
                     Toggle(isOn: Binding { browser.profile.linkRules.offers(app, installed: browser.installedApps) } set: { on in
-                        // The same as what iOS reports needs no note of its own.
-                        browser[editing: \.linkRules].offered[app.name] = on == detected ? nil : on
+                        // The same as without a choice needs no note of its own.
+                        browser[editing: \.linkRules].offered[app.name] = on == (detected || app.isTried) ? nil : on
                     }) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.name)
-                                Text(detected ? "Found" : browser.profile.linkRules.offered[app.name] == true
-                                     ? "Added by you" : "Not found")
+                                Text(detected ? "Found" : browser.profile.linkRules.offered[app.name] == true ? "Added by you"
+                                     : app.detect == true ? "Not found" : "Not checked")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -147,7 +147,7 @@ private struct YourApps: View {
                 }
             } header: {
                 SettingHelpLabel(title: "Available Apps",
-                                 explanation: "Xenon can’t detect every installed app. Turn one on to include it when you open links.")
+                                 explanation: "iOS lets Xenon check for only a few apps. Xenon offers the others too, and opens the page itself if the app is missing. Turn an app off to leave it out.")
             }
         }
         .searchable(text: $search)

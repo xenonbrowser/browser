@@ -4,13 +4,42 @@ import Testing
 
 @Suite("Open Links in Apps")
 struct AppLinksTests {
-    private let reddit = LinkApp(name: "Reddit", sites: ["reddit.com"], schemes: ["reddit"])
+    private let reddit = LinkApp(name: "Reddit", sites: ["reddit.com"], schemes: ["reddit"], detect: true)
     private let apollo = LinkApp(name: "Apollo", sites: ["reddit.com", "redd.it"], schemes: ["apollo"],
                                  rewrite: "apollo://reddit.com{path}", follow: ["reddit.com/*/*/s", "redd.it"])
-    private let maps = LinkApp(name: "Google Maps", sites: ["google.com/maps"])
+    private let maps = LinkApp(name: "Google Maps", sites: ["google.com/maps"], detect: true)
     private let store = LinkApp(name: "App Store", sites: ["apps.apple.com"], schemes: ["itms-apps"])
     private var catalog: [LinkApp] { [reddit, apollo, maps, store] }
     private let post = URL(string: "https://www.reddit.com/r/swift/comments/1")!
+
+    @Test func anAppIOSWasNotAskedAboutIsOfferedUntilItIsMissing() {
+        let discord = LinkApp(name: "Discord", sites: ["discord.com"])
+        let invite = URL(string: "https://discord.com/invite/1")!
+        var rules = LinkRules()
+        func verdict(missing: Set<String> = []) -> LinkVerdict {
+            rules.verdict(for: invite, catalog: [discord], installed: [], missing: missing)
+        }
+        let asked = LinkVerdict.ask(LinkPrompt(url: invite, key: "discord.com", isScheme: false, apps: [discord]))
+        #expect(verdict() == asked)
+        #expect(verdict(missing: ["Discord"]) == .stay)
+        rules.sites["discord.com"] = LinkRule(opens: true)
+        rules.setSiteChoice(.ask, for: "discord.com")
+        #expect(verdict() == asked)
+        #expect(verdict(missing: ["Discord"]) == .stay)
+
+        // Always was answered for this app, which can refuse one link and take the next.
+        rules.sites["discord.com"] = LinkRule(opens: true, app: "Discord")
+        #expect(verdict(missing: ["Discord"]) == .open(discord))
+        rules.offered["Discord"] = false
+        #expect(verdict() == .stay)
+
+        // With other sites allowed, iOS picks an app that nobody chose.
+        rules = LinkRules()
+        rules.otherSites = .allow
+        #expect(verdict() == .open(nil))
+        rules.offered["Discord"] = true
+        #expect(verdict() == .open(discord))
+    }
 
     @Test func otherLinksAskOnlyAboutAnAppThatIsOffered() {
         var rules = LinkRules()
@@ -509,6 +538,51 @@ final class LinkConsentTests: XCTestCase {
         clock.advance()
         let opened = await opening.value
         XCTAssertFalse(opened)
+    }
+
+    /// iOS answers for 25 apps at most. Trying a link is the only way to learn about the rest.
+    func testAnAppIOSWasNotAskedAboutIsOfferedUntilItTurnsOutMissing() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var installed = true
+        var handed: [String] = []
+        let browser = await fixture.browser(handLink: { _, app in
+            handed.append(app?.name ?? "none")
+            return installed
+        })
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let invite = URL(string: "https://discord.com/invite/swift")!
+        let first = await tab.route(invite)
+        let prompt = try XCTUnwrap(first.prompt, "An app that may be installed is offered")
+        XCTAssertEqual(prompt.apps.map(\.name), ["Discord"])
+        let opened = await browser.open(prompt, in: prompt.apps.first, always: false)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(handed, ["Discord"])
+
+        installed = false
+        let refused = await browser.open(prompt, in: prompt.apps.first, always: true)
+        XCTAssertFalse(refused)
+        XCTAssertTrue(browser.profile.linkRules.sites.isEmpty)
+        let later = await tab.route(invite)
+        XCTAssertFalse(later.handed, "The page loads in Xenon")
+        XCTAssertNil(later.prompt)
+        XCTAssertEqual(handed.count, 2, "A missing app is not tried again")
+
+        // It may have been installed while Xenon was away.
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        let returned = await tab.route(invite)
+        XCTAssertEqual(returned.prompt, prompt)
+
+        // Always goes straight to the app, and the page loads in the same tap when it is gone.
+        browser.profile.linkRules.remember(opens: true, in: prompt.apps.first, for: prompt)
+        for present in [false, true] {
+            installed = present
+            let always = await tab.route(invite)
+            XCTAssertEqual(always.handed, present)
+            XCTAssertNil(always.prompt)
+        }
+        XCTAssertEqual(handed.count, 4)
     }
 
     func testALinkFromAnotherAppStaysWithoutARuleThatOpensIt() async throws {

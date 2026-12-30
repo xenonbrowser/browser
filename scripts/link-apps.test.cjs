@@ -31,3 +31,23 @@ test("a store reply that is not JSON writes no list and is asked again on the ne
   assert.equal(run("offline").status, 0);
   assert.equal(readFileSync(join(cwd, "requests"), "utf8"), requests);
 });
+
+test("Xenon asks iOS about 25 apps at most, those that no site link can open first", t => {
+  const root = join(__dirname, "..");
+  const apps = JSON.parse(readFileSync(join(root, "XenonApp/Resources/LinkApps.json"), "utf8"));
+  const [, declared] = readFileSync(join(root, "Config/Info.plist"), "utf8")
+    .match(/<key>LSApplicationQueriesSchemes<\/key>\s*<array>(.*?)<\/array>/s);
+  const schemes = [...declared.matchAll(/<string>(.*?)<\/string>/g)].map(match => match[1]);
+  assert.ok(schemes.length <= 25, `${schemes.length} schemes`);
+  assert.deepEqual(schemes, apps.filter(app => app.detect).map(app => app.schemes[0]).sort());
+  assert.deepEqual(apps.filter(app => app.sites.length && (app.rewrite || app.direct) && !app.detect).map(app => app.name), []);
+
+  const cwd = mkdtempSync(join(tmpdir(), "link-apps-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, "scripts"));
+  cpSync(join(__dirname, "link-apps.cjs"), join(cwd, "scripts/link-apps.cjs"));
+  writeFileSync(join(cwd, "scripts/link-apps.txt"), Array.from({ length: 26 }, (_, n) => `App ${n} | | app${n}!`).join("\n"));
+  const refused = spawnSync(process.execPath, ["scripts/link-apps.cjs"], { cwd, encoding: "utf8" });
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr, 'link-apps: 26 apps are marked with "!", and iOS answers for 25 schemes.\n');
+});

@@ -11,6 +11,8 @@ const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("
 const { join } = require("node:path");
 
 const root = join(__dirname, "..");
+// What iOS 27 answers for. It ignores the schemes after these.
+const askable = 25;
 const stores = ["us", "gb", "de", "fr", "se", "jp", "kr", "cn"];
 const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
 
@@ -98,6 +100,8 @@ function listed() {
 
 async function main() {
   const apps = listed();
+  const marked = apps.filter(({ app }) => app.detect).length;
+  if (marked > askable) throw new Error(`${marked} apps are marked with "!", and iOS answers for ${askable} schemes.`);
   const claims = [];
   for (let start = 0; start < apps.length; start += 8) {
     const batch = apps.slice(start, start + 8).map(({ app, bundle }) => {
@@ -126,14 +130,10 @@ async function main() {
   });
 
   const detect = kept.filter((app) => app.detect).map((app) => app.schemes[0]).sort();
-  if (detect.length > 50) {
-    console.error(`${detect.length} apps are marked with "!"; iOS answers for 50 schemes`);
-    process.exit(1);
-  }
   const key = (app) => app.name.toLowerCase();
   kept.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   writeFileSync(join(root, "XenonApp/Resources/LinkApps.json"), `${JSON.stringify(kept, null, 1)}\n`);
-  console.log(`${kept.length} apps written, ${detect.length} asked about by scheme (iOS allows 50):`);
+  console.log(`${kept.length} apps written, ${detect.length} asked about by scheme (iOS allows ${askable}), for LSApplicationQueriesSchemes in Config/Info.plist:`);
   console.log(detect.map((scheme) => `\t\t<string>${scheme}</string>`).join("\n"));
   console.error(["dropped:", ...dropped].join("\n  "));
 }

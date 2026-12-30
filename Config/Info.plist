@@ -109,56 +109,31 @@
 	<string>public.app-category.utilities</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>airbnb</string>
 		<string>apollo</string>
-		<string>barcelona</string>
-		<string>bluesky</string>
 		<string>com.amazon.mobile.shopping</string>
 		<string>comgooglemaps</string>
-		<string>discord</string>
 		<string>ebay</string>
-		<string>etsy</string>
 		<string>fb</string>
-		<string>fb-messenger</string>
 		<string>github</string>
-		<string>googlegmail</string>
-		<string>homeassistant</string>
-		<string>imdb</string>
+		<string>ibooks</string>
 		<string>instagram</string>
+		<string>itms</string>
 		<string>itms-apps</string>
-		<string>itms-beta</string>
 		<string>linkedin</string>
-		<string>ms-outlook</string>
-		<string>msteams</string>
+		<string>maps</string>
+		<string>music</string>
 		<string>nflx</string>
-		<string>notion</string>
-		<string>obsidian</string>
-		<string>overcast</string>
-		<string>paypal</string>
 		<string>pinterest</string>
-		<string>pktc</string>
+		<string>podcasts</string>
 		<string>reddit</string>
-		<string>sgnl</string>
-		<string>slack</string>
-		<string>snapchat</string>
+		<string>shortcuts</string>
 		<string>snssdk1233</string>
-		<string>soundcloud</string>
 		<string>spotify</string>
-		<string>strava</string>
-		<string>tg</string>
-		<string>tumblr</string>
-		<string>twitch</string>
 		<string>twitter</string>
-		<string>uber</string>
-		<string>venmo</string>
-		<string>waze</string>
+		<string>videos</string>
 		<string>whatsapp</string>
 		<string>wikipedia</string>
-		<string>working-copy</string>
-		<string>yelp</string>
 		<string>youtube</string>
-		<string>youtubemusic</string>
-		<string>zoomus</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

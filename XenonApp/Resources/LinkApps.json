@@ -23,7 +23,6 @@
   "schemes": [
    "airbnb"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/80/99/b4/8099b43f-63f9-6fcd-1759-3b7a873d8fcb/AppIcon-0-0-1x_U007epad-0-1-0-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -140,6 +139,7 @@
   "schemes": [
    "ibooks"
   ],
+  "detect": true,
   "direct": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/58/33/db/5833dbdb-b7fd-4638-f028-dec268a4ab8b/booksCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -151,6 +151,7 @@
   "schemes": [
    "maps"
   ],
+  "detect": true,
   "direct": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/98/53/2e/98532ed4-879d-02f7-5021-84082f28593e/mapsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -162,6 +163,7 @@
   "schemes": [
    "music"
   ],
+  "detect": true,
   "rewrite": "music://{rest}",
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ef/cf/1e/efcf1ef2-c20a-0363-c9eb-4f1de6bad7ec/musicValkyrie-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -183,6 +185,7 @@
   "schemes": [
    "podcasts"
   ],
+  "detect": true,
   "direct": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e8/0a/f3/e80af3fc-6a6b-35c6-1931-272745ed02e7/podcastsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -202,6 +205,7 @@
   "schemes": [
    "videos"
   ],
+  "detect": true,
   "direct": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
  },
@@ -323,7 +327,6 @@
   "schemes": [
    "bluesky"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/16/bd/16/16bd163d-228b-780b-b7e6-3f9ed6803a44/ios_icon_default-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
  },
  {
@@ -546,7 +549,6 @@
   "schemes": [
    "discord"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ba/3e/be/ba3ebe50-eeef-1d18-4e11-4bf28f57cdf6/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -638,7 +640,6 @@
   "schemes": [
    "etsy"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ef/ab/b8/efabb80b-0d5e-67bf-3e89-d752a2fa278f/BOEAppIcon-0-0-1x_U007epad-0-1-0-0-0-0-GLES2_U002c0-85-220.png/100x100bb.jpg"
  },
  {
@@ -792,7 +793,6 @@
   "schemes": [
    "googlegmail"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/45/d4/e9/45d4e97b-63f4-944f-b523-477e218b633e/gmail_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -911,7 +911,6 @@
   "schemes": [
    "homeassistant"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/19/4a/f0/194af056-1a16-b082-8309-f9654eb4aed8/AppIcon-0-0-1x_U007epad-0-0-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -980,7 +979,6 @@
   "schemes": [
    "imdb"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6a/42/d5/6a42d57b-d9ac-f744-27a2-bdc479f22a48/IMDbAppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -1029,6 +1027,7 @@
    "itms",
    "itms-itunes"
   ],
+  "detect": true,
   "rewrite": "itms://{rest}",
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1e/64/e2/1e64e26f-f163-2000-19dc-4882225a1f6f/itunesstoreCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -1248,7 +1247,6 @@
   "schemes": [
    "fb-messenger"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/80/fd/0f/80fd0f47-2376-1fd9-696e-ddde88dbf3e8/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -1260,7 +1258,6 @@
   "schemes": [
    "msteams"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/eb/d0/ed/ebd0ed22-43d7-a281-005f-5b762c1cdb82/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1332,7 +1329,6 @@
   "schemes": [
    "notion"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8d/ec/27/8dec27c9-db42-d7f2-f028-6e8b4f856964/AppIconProd-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1367,7 +1363,6 @@
   "schemes": [
    "obsidian"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/9f/6e/41/9f6e419e-d85c-d3b6-550b-40c51bf9ff26/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
  },
  {
@@ -1406,7 +1401,6 @@
   "schemes": [
    "ms-outlook"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/21/e1/8b/21e18b81-fb95-d644-136f-2e7eb13c70d4/AppIcon-outlook.prod-0-0-1x_U007epad-0-1-0-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1417,7 +1411,6 @@
   "schemes": [
    "overcast"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/a6/f8/ab/a6f8ab8c-1672-2744-a713-96eaf743f86d/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -1455,7 +1448,6 @@
   "schemes": [
    "paypal"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2e/29/14/2e2914a1-2f28-a62d-4583-09cfc55feaf7/AppIcon-0-0-1x_U007ephone-0-1-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1504,7 +1496,6 @@
   "schemes": [
    "pktc"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/75/36/70/75367060-28c5-3180-49bb-22ad710debfb/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1664,6 +1655,7 @@
   "schemes": [
    "shortcuts"
   ],
+  "detect": true,
   "direct": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f6/5b/c6/f65bc62e-7203-4812-a481-3d6204e10896/shortcutsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
@@ -1676,7 +1668,6 @@
   "schemes": [
    "sgnl"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f1/ef/bd/f1efbdad-d24b-c242-5cd9-970a15de8904/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1696,7 +1687,6 @@
   "schemes": [
    "slack"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ad/0f/54/ad0f54f9-c1fe-8e2e-62f6-d38f9644a95d/slack_icon_prod-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
  },
  {
@@ -1707,7 +1697,6 @@
   "schemes": [
    "snapchat"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/09/47/55/0947558f-8384-67f1-9d92-0a6544dc7a43/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1718,7 +1707,6 @@
   "schemes": [
    "soundcloud"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e5/4f/8d/e54f8dcb-452d-6085-d8de-ae7e13fa5b02/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1758,7 +1746,6 @@
   "schemes": [
    "strava"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2a/20/e4/2a20e460-3a85-e284-6894-74bbf8a22c12/AppIcon-Primary-0-0-1x_U007ephone-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -1810,7 +1797,6 @@
   "schemes": [
    "tg"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/56/ac/ad/56acad2f-4fe5-20f6-3ef3-e6a4f7de6a30/Telegram-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -1829,7 +1815,6 @@
   "schemes": [
    "itms-beta"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/b3/ed/fb/b3edfb91-3ac2-080e-f4a1-49b5f93c7f31/AppIcon-0-1x_U007epad-0-1-0-P3-85-220-0.png/100x100bb.jpg"
  },
  {
@@ -1889,7 +1874,6 @@
   "schemes": [
    "barcelona"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d1/5d/5f/d15d5fd2-d1a8-80f1-d19f-19cc11e2435b/Prod-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -1985,7 +1969,6 @@
   "schemes": [
    "tumblr"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/89/58/bb/8958bbad-9919-8d0b-b2da-1948aa6c8b50/TumblrIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2004,7 +1987,6 @@
   "schemes": [
    "twitch"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2f/18/30/2f1830a3-850d-2348-ac3e-be27bfb7efcc/TwitchAppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-0-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2016,7 +1998,6 @@
   "schemes": [
    "uber"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/94/20/78/94207816-60a2-d250-48bc-2343508b4ff0/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2061,7 +2042,6 @@
   "schemes": [
    "venmo"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d4/f1/8d/d4f18dd9-c6eb-6851-6ae2-12eaaff39ead/AppIcon-0-0-1x_U007emarketing-0-8-0-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -2126,7 +2106,6 @@
   "schemes": [
    "waze"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/de/b0/7a/deb07aad-7487-c72d-ba34-17128ea4edff/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2186,7 +2165,6 @@
   "schemes": [
    "working-copy"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/02/7a/b9/027ab974-b327-9453-51bd-bbe1a143b8f1/Regular-Icon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
  },
  {
@@ -2217,7 +2195,6 @@
   "schemes": [
    "yelp"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4c/0c/8c/4c0c8cc3-289c-9ddd-f489-262585bac5a7/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2240,7 +2217,6 @@
   "schemes": [
    "youtubemusic"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/c7/64/d3/c764d335-d622-11f4-da72-2838f643f1c9/logo_youtube_music_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/100x100bb.jpg"
  },
  {
@@ -2284,7 +2260,6 @@
   "schemes": [
    "zoomus"
   ],
-  "detect": true,
   "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8e/8d/83/8e8d8334-d896-6873-9823-8a7ac6d41b3d/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
  },
  {
