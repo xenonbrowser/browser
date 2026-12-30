@@ -629,6 +629,14 @@ public struct BrowserLayout {
     public let companion: CGRect?
     public let supportsSplit: Bool
 
+    /// The fold that divides `window`, from the ones iOS reports for it. A flat hinge has an inactive one, and an app
+    /// opened while the Duo unfolds can get one that stays inactive. A hinge at rest half open counts that one too.
+    public static func division(among folds: [(frame: CGRect, isActive: Bool)], restsHalfOpen: Bool, in window: CGRect) -> CGRect? {
+        // The previous display can report its fold after the cover has already resized.
+        guard let fold = folds.first(where: \.isActive) ?? (restsHalfOpen ? folds.first : nil) else { return nil }
+        return window.contains(fold.frame) ? fold.frame : nil
+    }
+
     public init(size: CGSize, division: CGRect?, split: Bool, onRight: Bool = true,
                 window: CGSize? = nil, keyboardHeight: CGFloat = 0) {
         let window = window ?? size

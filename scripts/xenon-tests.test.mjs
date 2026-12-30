@@ -1237,11 +1237,12 @@ test("compact owners select the rail and keyboard cases without promoting other 
     "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnSplitView",
   ];
   const flatSettings = "XenonUITests/SettingsUITests/testFirstFlatDuoLaunchNamesBothToolbarLayouts";
-  const cover = (...settings) => [
+  const bookStack = "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide";
+  const cover = (...others) => [
     "XenonUITests/EdgeToolbarUITests/testLaptopKeyboardKeepsSplitPagesStacked",
     "XenonUITests/EdgeToolbarUITests/testClosingDuoKeepsTheRightAddressSelection",
     ...layout,
-    ...settings,
+    ...others,
     ...resize,
     "XenonUITests/ViewportUITests/testFixedBarsFollowTheCameraWhenTurningTheDuoCover",
   ];
@@ -1259,9 +1260,9 @@ test("compact owners select the rail and keyboard cases without promoting other 
     assert.ok(pad.includes(shortRail) && !handset.includes(shortRail) && handset.includes(phoneKeyboard), owner);
     assert.equal(handset.length, 4, owner);
     const expected = {
-      "UI/TabOverview": ["XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"],
+      "UI/TabOverview": [bookStack],
       "UI/BrowserChrome": cover(),
-      "UI/BrowserRootView": cover(flatSettings),
+      "UI/BrowserRootView": cover(flatSettings, bookStack),
       "Browser/BrowserWebView": resize,
     };
     assert.deepEqual(duo, expected[owner] ?? [], owner);

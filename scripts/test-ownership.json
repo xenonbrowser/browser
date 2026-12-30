@@ -1724,7 +1724,11 @@
     "BrowserLayout": "@coverLayout",
     "UI/TabOverview": "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide",
     "UI/WalkthroughPages": "XenonUITests/SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold",
-    "UI/BrowserRootView": ["@coverLayout", "@duoLayoutNames"],
+    "UI/BrowserRootView": [
+      "@coverLayout",
+      "@duoLayoutNames",
+      "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"
+    ],
     "UI/Settings/Personalization/ToolbarSettings": "@duoLayoutNames",
     "Browser/BrowserWebView": "@duoResize",
     "UI/BrowserChrome": "@coverLayout",
