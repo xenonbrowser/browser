@@ -518,8 +518,15 @@ extension HostedView {
             field.insertText(String(character))
             try await commitDisplay(of: window)
         }
-        try await awaitCondition("Only the completed ending is selected") {
-            field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
+        do {
+            try await awaitCondition("Only the completed ending is selected") {
+                field.text == "wikipedia.org" && field.selectedRange == NSRange(location: 5, length: 8)
+            }
+        } catch {
+            // A lost letter, a missing completion and a wrong selection all end here.
+            XCTFail("The address field held \(field.text ?? "nothing") with \(field.selectedRange) selected, "
+                + (field.isFirstResponder ? "still editing" : "no longer editing"))
+            throw error
         }
     }
 
