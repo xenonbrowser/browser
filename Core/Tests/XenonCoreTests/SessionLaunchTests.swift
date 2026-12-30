@@ -1308,12 +1308,21 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
         let tabs = browser.tabManager
+        // WebKit suspends a page that is off screen, and a loaded host can take longer than a wait to wake it. Every page
+        // has to answer the playback check here, so keep them all on screen. The limit goes by each window's tabs.
+        let window = try hosting(UIViewController())
+        defer { window.isHidden = true; window.rootViewController = nil }
+        func show(_ tab: BrowserTab) {
+            let view = tab.displayWebView()
+            view.frame = window.bounds
+            window.rootViewController?.view.addSubview(view)
+        }
         let recent = tabs.newTab(url: try site.url("/recent"))
-        await completedNavigation(of: recent) { _ = recent.displayWebView() }
+        await completedNavigation(of: recent) { show(recent) }
         let previous = try site.url("/previous")
         let current = try site.url("/current")
         let oldest = tabs.newTab(url: previous)
-        await completedNavigation(of: oldest) { _ = oldest.displayWebView() }
+        await completedNavigation(of: oldest) { show(oldest) }
         await completedNavigation(of: oldest) { oldest.load(current) }
         tabs.select(recent)
 
@@ -1323,7 +1332,7 @@ extension BrowserSessionTests {
         await other.privacy.prepareContentRules()
         for index in 0..<8 {
             let tab = other.tabManager.newTab(url: try site.url("/page-\(index)"))
-            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+            await completedNavigation(of: tab) { show(tab) }
         }
         XCTAssertNotNil(oldest.loadedWebView)
         tabs.newTab()
@@ -1335,7 +1344,7 @@ extension BrowserSessionTests {
         guard oldest.loadedWebView == nil else { return }
 
         tabs.select(oldest)
-        await completedNavigation(of: oldest) { _ = oldest.displayWebView() }
+        await completedNavigation(of: oldest) { show(oldest) }
         let restored = try XCTUnwrap(oldest.loadedWebView)
         XCTAssertEqual(restored.url, current)
         XCTAssertEqual(browser.profile.history.first { $0.url == current }?.visitCount, 1)

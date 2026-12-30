@@ -84,6 +84,10 @@ struct BrowserFixture {
             systemLibrary: systemLibrary, downloads: downloads, supportDirectory: directory,
             requestPlaybackState: { [playingMedia] view, reply in
                 if playingMedia.count == 0 {
+                    // WebKit suspends a page that is off screen. A loaded host can take longer than a wait to wake it.
+                    XCTAssertNotNil(view.window, """
+                        Keep \(view.url?.path ?? "the page") on screen while WebKit answers its playback check
+                        """)
                     BrowserStore.Profile.webKitPlaybackState(view, reply)
                 } else {
                     reply(playingMedia.contains(view) ? .playing : .none)
