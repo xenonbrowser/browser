@@ -1891,8 +1891,6 @@ extension BrowserSessionTests {
         let left = expectation(description: "Undo Close left")
         let observer = onNextChange(of: browser.tabManager.undoTabs) { left.fulfill() }
         defer { observer.cancel() }
-        // Once for each notice in sight.
-        clock.advance()
         clock.advance()
         await fulfillment(of: [left], timeout: 10)
     }

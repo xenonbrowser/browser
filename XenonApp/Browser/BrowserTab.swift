@@ -297,6 +297,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
     }
     private(set) var finished = false
+    /// The address history last heard from this document. Nil until the document finishes loading.
+    private var recordedPage: URL?
+    /// The visit waiting for a changed address to stay put.
+    private var addressVisit: Task<Void, Never>?
     private(set) var hasRenderedDocument = false
     // A provisional link may fail or turn into a download, leaving the old document on screen.
     private var submittingForm = false
@@ -562,6 +566,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pageDialogs?.cancelPanel()
         processRiskGrace?.cancel()
         readableDeadline?.cancel()
+        addressVisit?.cancel()
         cancelTabTasks()
         observations.forEach { $0.invalidate() }
     }
@@ -600,6 +605,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         reloadsByAddress = false
         readableDeadline?.cancel()
         readableDeadline = nil
+        addressVisit?.cancel()
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         historyReload = nil
@@ -941,6 +947,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func noteDisplayedPage(in webView: WKWebView) {
         guard loadedWebView === webView, pendingLoad == nil else { return }
         let settled = !webView.isLoading
+        addressVisit?.cancel()
         if settled, pickedAddress != nil { pickedAddress = nil }
         guard let raw = webView.url, displayedPage != nil || openerID == nil else { return }
         let page = Self.publicURL(raw)
@@ -949,6 +956,27 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard settled || ownChange else { return }
         displayedScheme = raw.scheme?.lowercased()
         if displayedPage != page { displayedPage = page }
+        if settled { awaitVisit(to: page, in: webView) }
+    }
+
+    /// Sites such as YouTube move to another page without loading one. A second at rest gives the site time to
+    /// name the page, and passes over the addresses a feed goes through as it scrolls.
+    private func awaitVisit(to page: URL, in webView: WKWebView) {
+        guard finished, let recordedPage, HistoryEntry.key(page) != HistoryEntry.key(recordedPage) else { return }
+        addressVisit = Task { [weak self, weak webView, clock] in
+            do { try await clock.sleep(for: .seconds(1)) } catch { return }
+            guard !Task.isCancelled, let self, let webView else { return }
+            recordVisit(to: page, title: name(of: page, in: webView), countsAsVisit: true)
+        }
+    }
+
+    private func recordVisit(to page: URL, title: String, countsAsVisit: Bool) {
+        recordedPage = page
+        host?.recordNavigation(of: self, to: page, title: title, countsAsVisit: countsAsVisit)
+    }
+
+    private func name(of page: URL, in webView: WKWebView) -> String {
+        webView.title?.nilIfEmpty ?? page.host ?? page.absoluteString
     }
 
     enum Connection {
@@ -1455,6 +1483,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = true
         allowedResponse = true
         finished = true
+        // The load that ended here may have cut short the wait of an address the page had just moved to.
+        if let loadedWebView { noteDisplayedPage(in: loadedWebView) }
     }
 
     func goForward() {
@@ -1791,7 +1821,7 @@ extension BrowserTab: WKNavigationDelegate {
         pendingSearchQuery = nil
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
-        let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
+        let resolvedTitle = name(of: url, in: webView)
         let countsAsVisit = navigation == nil || reconstruction !== navigation
         if !countsAsVisit { reconstruction = nil }
         if rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme { attemptedBundledRecovery = false }
@@ -1799,7 +1829,7 @@ extension BrowserTab: WKNavigationDelegate {
         noteDisplayedPage(in: webView)
         if title != resolvedTitle { title = resolvedTitle }
         if rawURL.scheme == ReleaseNotes.bundledScheme { updateReportedNotes() }
-        host?.recordNavigation(of: self, to: url, title: resolvedTitle, countsAsVisit: countsAsVisit)
+        recordVisit(to: url, title: resolvedTitle, countsAsVisit: countsAsVisit)
         if !isDisplayedInWindow() {
             onEvictionEligibilityChange?()
             guard loadedWebView === webView else { return }
@@ -1836,6 +1866,7 @@ extension BrowserTab: WKNavigationDelegate {
     private func replaceDocument() {
         activeFrames.removeAll()
         documents += 1
+        recordedPage = nil
         hasPageZoom = false
         reader.pageReplaced()
         translator.pageReplaced()

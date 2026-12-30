@@ -588,6 +588,95 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testAPageTheSiteOpensWithoutLoadingItIsRecorded() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>First</title><p>Video</p>".utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let first = try local.url("/watch?v=1"), second = try local.url("/watch?v=2")
+        guard await completedNavigation(of: tab, action: { tab.load(first) }) else { return }
+        await browser.tabManager.noteLeaving().value
+
+        _ = try await view.evaluateJavaScript("history.pushState({}, '', '/watch?v=2'); document.title = 'Second'; 0")
+        try await rendered("The second video in history") { browser.profile.history.first?.url == second }
+        XCTAssertEqual(browser.profile.history.map(\.url), [second, first])
+        XCTAssertEqual(browser.profile.history.first?.title, "Second")
+        XCTAssertEqual(browser.profile.history.map(\.visitCount), [1, 1])
+        let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+        XCTAssertEqual(saved.map(\.url), [second], "A relaunch would reopen the first video")
+
+        tab.goBack()
+        try await rendered("Back at the first video in history") { browser.profile.history.first?.url == first }
+        XCTAssertEqual(browser.profile.history.map(\.visitCount), [2, 1])
+        withExtendedLifetime(local) {}
+    }
+
+    /// A finished page whose changed addresses wait on the test's clock.
+    private func pageAwaitingVisits(noContent: String? = nil) async throws
+        -> (fixture: BrowserFixture, local: LocalPageFixture, browser: BrowserStore, tab: BrowserTab, clock: CoverClock) {
+        let fixture = try BrowserFixture()
+        addTeardownBlock { @MainActor in fixture.remove() }
+        let clock = CoverClock(expected: nil)
+        let browser = fixture.launch(clock: clock)
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture(noContent: noContent) { _ in ("text/html", Data("<p>Feed</p>".utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        _ = tab.displayWebView()
+        let page = try local.url("/start")
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { throw CancellationError() }
+        return (fixture, local, browser, tab, clock)
+    }
+
+    /// Runs `script` in the page and returns once the address it leaves is waiting to be recorded.
+    private func move(_ tab: BrowserTab, on clock: CoverClock, _ script: String) async throws {
+        let waiting = clock.expectSleep("The new address is waiting: \(script)")
+        _ = try await XCTUnwrap(tab.loadedWebView).evaluateJavaScript(script + "; 0")
+        await fulfillment(of: [waiting], timeout: 15)
+        XCTAssertEqual(clock.deadlines.last, .seconds(1))
+    }
+
+    func testOnlyTheAddressASiteStopsAtIsRecorded() async throws {
+        let (_, local, browser, tab, clock) = try await pageAwaitingVisits()
+        for path in ["/one", "/two", "/three"] {
+            try await move(tab, on: clock, "history.replaceState({}, '', '\(path)')")
+        }
+        await completedNavigation(of: tab) { clock.advance() }
+        XCTAssertEqual(browser.profile.history.map(\.url.path), ["/three", "/start"])
+
+        // A new fragment starts no wait, so the next one belongs to the next page.
+        let waits = clock.deadlines.count
+        let section = try local.url("/three#comments")
+        _ = try await XCTUnwrap(tab.loadedWebView).evaluateJavaScript("location.hash = 'comments'; 0")
+        try await rendered("The tab moved to the comments") { tab.displayedPage == section }
+        try await move(tab, on: clock, "history.pushState({}, '', '/four')")
+        XCTAssertEqual(clock.deadlines.count, waits + 1)
+        await completedNavigation(of: tab) { clock.advance() }
+        XCTAssertEqual(browser.profile.history.map(\.url.path), ["/four", "/three", "/start"])
+        XCTAssertEqual(browser.profile.history.map(\.visitCount), [1, 1, 1])
+    }
+
+    func testAnAddressLeftForAnotherPageIsNotRecorded() async throws {
+        let (_, local, browser, tab, clock) = try await pageAwaitingVisits()
+        try await move(tab, on: clock, "history.pushState({}, '', '/passed')")
+        let next = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(next) }
+        try await move(tab, on: clock, "history.pushState({}, '', '/last')")
+        await completedNavigation(of: tab) { clock.advance() }
+        XCTAssertEqual(browser.profile.history.map(\.url.path), ["/last", "/next", "/start"])
+    }
+
+    func testALinkThatOpensNothingKeepsTheVisitWaiting() async throws {
+        let (_, local, browser, tab, clock) = try await pageAwaitingVisits(noContent: "/empty")
+        try await move(tab, on: clock, "history.pushState({}, '', '/article')")
+        try await move(tab, on: clock, "location.href = '/empty'")
+        await completedNavigation(of: tab) { clock.advance() }
+        XCTAssertEqual(browser.profile.history.map(\.url.path), ["/article", "/start"])
+        withExtendedLifetime(local) {}
+    }
+
     func testAWindowAPageOpensShowsNoSiteUntilItsPageArrives() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -2471,7 +2560,9 @@ extension BrowserSessionTests {
         let local = try LocalPageFixture { path in
             ("text/html", Data("<title>\(path)</title><p>Finished</p>".utf8))
         }
-        let browser = await fixture.browser()
+        let clock = CoverClock(expected: nil)
+        let browser = fixture.launch(clock: clock)
+        await browser.tabManager.finishRestoration()
         await browser.privacy.prepareContentRules()
         let source = try XCTUnwrap(browser.tabManager.selectedTab)
         let page = try local.url("/article?code=ordinary")
@@ -2508,11 +2599,9 @@ extension BrowserSessionTests {
         try await checkSavedPages()
         // Removing the result from the address does not replace the callback document or its title.
         let clean = try local.url("/return")
-        let rewritten = expectation(description: "The callback replaced its history entry")
-        let address = child.$url.first { $0 == clean }.sink { _ in rewritten.fulfill() }
-        defer { address.cancel() }
-        _ = try await view.evaluateJavaScript("history.replaceState(null, '', '/return')")
-        await fulfillment(of: [rewritten], timeout: 15)
+        try await move(child, on: clock, "history.replaceState(null, '', '/return')")
+        XCTAssertEqual(child.url, clean)
+        await completedNavigation(of: child) { clock.advance() }
         try await checkSavedPages()
         view.uiDelegate?.webViewDidClose?(view)
         XCTAssertTrue(browser.tabManager.selectedTab === source)
