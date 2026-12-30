@@ -899,14 +899,28 @@ final class LinkConsentTests: XCTestCase {
     func testAScriptsLinkIsCleanedOnceItsPageHasBeenIdle() async throws {
         let (tab, clock, page) = try await followedLink(to: "/offer")
         clock.pass(.milliseconds(1500))
-        await completedNavigation(of: tab) {
-            tab.loadedWebView?.evaluateJavaScript("location.href = '\(Self.offer)'", completionHandler: nil)
-        }
-        XCTAssertEqual(tab.url, try page.url("/offer?id=1"))
-        XCTAssertEqual(page.count(Self.offer), 0)
+        try await checkScriptIsCleaned(tab, page)
+    }
+
+    func testAnIdlePageStaysIdleThroughALinkThatOpensNothing() async throws {
+        let (tab, clock, page) = try await followedLink(to: "/offer")
+        clock.pass(.milliseconds(1500))
+        let view = try XCTUnwrap(tab.loadedWebView), sent = page.nextResponse(for: "/empty")
+        _ = try await view.evaluateJavaScript("location.href = '/empty'; 0")
+        await fulfillment(of: [sent], timeout: 15)
+        try await rendered("WebKit returned to the page after a 204") { !view.isLoading && tab.finished }
+        try await checkScriptIsCleaned(tab, page)
     }
 
     private static let offer = "/offer?id=1&utm_source=mail"
+
+    private func checkScriptIsCleaned(_ tab: BrowserTab, _ page: LocalPageFixture, line: UInt = #line) async throws {
+        await completedNavigation(of: tab) {
+            tab.loadedWebView?.evaluateJavaScript("location.href = '\(Self.offer)'", completionHandler: nil)
+        }
+        XCTAssertEqual(tab.url, try page.url("/offer?id=1"), line: line)
+        XCTAssertEqual(page.count(Self.offer), 0, line: line)
+    }
 
     private func checkBackSkips(_ redirect: String, idle: Duration = .zero, line: UInt = #line) async throws {
         let (tab, _, page) = try await followedLink(to: "/redirect", redirect: redirect, idle: idle)
@@ -918,7 +932,7 @@ final class LinkConsentTests: XCTestCase {
     }
 
     /// Follows a link on a page of results and returns once the offer it leads to has loaded. `idle` passes on the
-    /// clock once the page at the link has finished.
+    /// clock as a page that redirects finishes.
     private func followedLink(to path: String, redirect: String = "",
                               idle: Duration = .zero) async throws -> (BrowserTab, CoverClock, LocalPageFixture) {
         let fixture = try BrowserFixture()
@@ -928,22 +942,20 @@ final class LinkConsentTests: XCTestCase {
         addTeardownBlock { @MainActor in withExtendedLifetime(browser) { fixture.remove() } }
         await browser.tabManager.finishRestoration()
         await browser.privacy.prepareContentRules()
-        let page = try LocalPageFixture(redirects: ["/hop": XCTUnwrap(URL(string: Self.offer))]) { path in
+        let page = try LocalPageFixture(redirects: ["/hop": XCTUnwrap(URL(string: Self.offer))], noContent: "/empty") { path in
             ("text/html", Data((path == "/redirect" ? redirect : "<p>\(path)</p>").utf8))
         }
         let results = try page.url("/results")
         let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
         guard await completedNavigation(of: tab, action: { tab.load(results) }) else { throw CancellationError() }
+        // WebKit's refresh runs on real time, so the clock moves within the finish itself.
+        tab.standIn.onNavigation = { _, url, _, _ in if url.path == "/redirect" { clock.pass(idle) } }
         _ = try await view.evaluateJavaScript("""
             const link = document.createElement('a');
             link.href = '\(path)';
             document.body.append(link);
             link.click();
             """)
-        if idle > .zero {
-            try await rendered("The page at the link") { tab.displayedPage != results && tab.finished }
-            clock.pass(idle)
-        }
         try await rendered("The offer") { tab.displayedPage?.path == "/offer" && tab.finished && !view.isLoading }
         return (tab, clock, page)
     }

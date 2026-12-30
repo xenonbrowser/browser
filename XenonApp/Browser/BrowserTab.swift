@@ -302,8 +302,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let marker = navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
     }
-    private(set) var finished = false { didSet { idleTime = finished ? clock.stopwatch() : nil } }
-    /// How long the page has been finished. Nil while it loads.
+    private(set) var finished = false { didSet { if finished, idleTime == nil { idleTime = clock.stopwatch() } } }
+    /// How long ago this document finished, kept through a load that ends without replacing it. Nil until then.
     private var idleTime: (() -> Duration)?
     /// Whether the load under way takes the place of the page that started it. WebKit does that for a page that
     /// redirects as it loads. A load of Xenon's own would leave that page in history, where Back only redirects again.
@@ -1874,6 +1874,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard !committed, accepts(webView, navigation) else { return }
         popUps.pageCommitted(navigation, in: webView)
         drewDocument = false
+        idleTime = nil
         committed = true
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
