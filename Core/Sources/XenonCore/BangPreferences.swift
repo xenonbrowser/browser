@@ -44,8 +44,16 @@ public struct BangPreferences: Codable, Equatable, Sendable {
 
     public func isCustom(_ key: String) -> Bool { byKey[key] != nil }
 
-    public mutating func save(_ bang: BangShortcut, replacing original: BangShortcut? = nil, table: BangTable = .shared) {
-        if let original, original.key != bang.key, byKey[original.key] != nil { delete(original, table: table) }
+    public mutating func save(_ shortcut: BangShortcut, replacing original: BangShortcut? = nil, table: BangTable = .shared) {
+        if let original, original.key != shortcut.key, byKey[original.key] != nil { delete(original, table: table) }
+        // Renaming doesn't change how this site reads spaces or what a bare bang opens.
+        let bang: BangShortcut
+        if let original, original.destinationTemplate == shortcut.destinationTemplate {
+            bang = BangShortcut(key: shortcut.key, name: shortcut.name, destinationTemplate: shortcut.destinationTemplate,
+                                homepage: original.homepage, format: original.format)
+        } else {
+            bang = shortcut
+        }
         if let index = custom.firstIndex(where: { $0.key == bang.key }) { custom[index] = bang }
         else { custom.append(bang) }
         byKey[bang.key] = bang

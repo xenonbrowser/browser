@@ -15,11 +15,13 @@ public struct BangFilter: Equatable, Sendable {
 struct BangIndex: Sendable {
     struct Entry: Sendable {
         let bang: BangShortcut
+        let aliases: [String]
         let text: String
 
-        init(_ bang: BangShortcut) {
+        init(_ bang: BangShortcut, aliases: [String]) {
             self.bang = bang
-            text = fold(([bang.key, bang.name, bang.host] + (bang.aliases ?? [])).joined(separator: " "))
+            self.aliases = aliases
+            text = fold(([bang.key, bang.name, bang.host] + aliases).joined(separator: " "))
         }
     }
 
@@ -31,7 +33,9 @@ struct BangIndex: Sendable {
     let entries: [Entry]
 
     @concurrent static func build(_ table: BangTable) async -> Self {
-        Self(table: table, entries: table.keys.compactMap { table[$0].map(Entry.init) })
+        Self(table: table, entries: table.keys.compactMap { key in
+            table[key].map { Entry($0, aliases: $0.aliases ?? []) }
+        })
     }
 
     @MainActor private static var cached: (table: BangTable, task: Task<Self, Never>)?
@@ -54,7 +58,13 @@ struct BangIndex: Sendable {
         var keys = [String]()
         var custom = [String: Entry]()
         for bang in bangs.custom {
-            let entry = previous[bang.key].flatMap { $0.bang == bang ? $0 : nil } ?? Entry(bang)
+            // An override inherits the listed aliases except those with their own destination.
+            let listed = table[bang.key]
+            let aliases = listed?.key == bang.key ? (listed?.aliases ?? []).filter {
+                bangs.byKey[$0.lowercased()] == nil && table[$0.lowercased()]?.key == bang.key
+            } : []
+            let entry = previous[bang.key].flatMap { $0.bang == bang && $0.aliases == aliases ? $0 : nil }
+                ?? Entry(bang, aliases: aliases)
             custom[bang.key] = entry
             if (filter.source == .all || filter.source == .yours) && accepts(entry) { keys.append(bang.key) }
         }

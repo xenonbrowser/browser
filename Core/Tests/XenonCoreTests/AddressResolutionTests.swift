@@ -630,7 +630,7 @@ extension AddressResolutionTests {
     struct Bangs {
         // The shape scripts/third-party-bangs.js writes.
         private static let list = #"""
-        [{"k":"plus","a":["p"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
+        [{"k":"plus","a":["p","alternate"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
           "f":["url_encode_placeholder","url_encode_space_to_plus"]},
          {"k":"raw","n":"Raw","u":"https://example.com/{query}","h":"https://example.com/","f":[]},
          {"k":"p","n":"Later","u":"https://later.example/{query}","h":"https://later.example/"}]
@@ -668,6 +668,20 @@ extension AddressResolutionTests {
             #expect(resolve() == SearchEngine.brave.searchURL(for: "!w cats"))
             profile.bangs.restore(original)
             #expect(resolve() == original.destination(for: "cats"))
+        }
+
+        @Test func renamingAListedBangPreservesHowItsSiteReceivesSearches() throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let listed = try #require(table["plus"])
+            let renamed = try BangShortcut.custom(key: listed.key, name: "Work", template: listed.destinationTemplate)
+            var bangs = BangPreferences()
+            bangs.save(renamed, replacing: listed, table: table)
+            let resolver = BangResolver(table: table, bangs: bangs)
+            #expect(resolver.resolve("!plus")?.url.absoluteString == "https://example.com/home")
+            #expect(resolver.resolve("!plus a b")?.url.absoluteString == "https://example.com/?q=a+b")
+            let changed = try BangShortcut.custom(key: listed.key, name: "Work", template: "https://new.example/{query}")
+            bangs.save(changed, replacing: try #require(bangs.custom.first), table: table)
+            #expect(BangResolver(table: table, bangs: bangs).resolve("!plus a b")?.url.absoluteString == "https://new.example/a%20b")
         }
 
         @Test func favoritesFollowTheActiveKeyAcrossAliasesEditsAndRelaunch() throws {
@@ -751,6 +765,13 @@ extension AddressResolutionTests {
             filter.query = "!p"
             #expect(await results().first == "plus")
             bangs.delete(try #require(bangs.custom.first), table: table)
+            let override = try BangShortcut.custom(key: "plus", name: "Work", template: "https://work.example/{query}")
+            bangs.save(override)
+            filter.query = "altern"
+            filter.source = .yours
+            #expect(await results() == ["plus"])
+            bangs.delete(override, table: table)
+            filter.source = .all
             filter.category = "Tech"
             filter.query = "EXAMPLE.COM"
             #expect(await results() == ["plus"])
