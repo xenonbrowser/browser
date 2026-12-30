@@ -183,9 +183,13 @@ final class BrowserPrivacyTests: XCTestCase {
             let capture = NavigationCapture()
             capture.policyTab = tab
             view.navigationDelegate = capture
+            let entry = try XCTUnwrap(view.backForwardList.currentItem)
             defer { view.navigationDelegate = tab }
             try await trigger()
             await fulfillment(of: [capture.captured], timeout: 15)
+            // WebKit selects the entry it is asked for first. Until the page process hears that Back was refused, the
+            // next Back would start one entry too far.
+            try await rendered("The refused navigation left the page's history entry") { view.backForwardList.currentItem === entry }
             let action = try XCTUnwrap(capture.action)
             XCTAssertEqual(action.request.url?.absoluteString, "xenon-bundled://xenonbrowser.com/changelog")
             return try XCTUnwrap(capture.policy)
