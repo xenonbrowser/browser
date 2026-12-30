@@ -152,9 +152,11 @@ final class TabManager {
     /// never shows it half-built or ahead of the website that was in front.
     private(set) var startPageReady = false
     @ObservationIgnored private var startPageReveal: Task<Void, Never>?
-    private(set) var recentlyClosed: [ClosedTab]
+    private(set) var recentlyClosed: [ClosedTab] { didSet { trimClosedHistories() } }
     /// One operation, including blank start pages. Only visited pages enter the persistent list.
-    private(set) var undoTabs: [ClosedTab] = []
+    private(set) var undoTabs: [ClosedTab] = [] { didSet { trimClosedHistories() } }
+    /// Back and Forward of the closed tabs above, by their IDs, until Xenon quits.
+    @ObservationIgnored private var closedHistories: [UUID: BrowserTab.HeldHistory] = [:]
     private(set) var groups: [TabGroup]
     /// The tab group the overview and new regular tabs use; `nil` is the ungrouped set.
     private(set) var currentGroup: UUID?
@@ -195,9 +197,9 @@ final class TabManager {
         guard !browser.discarded else { return }
         var restored: [BrowserTab] = []
         for entry in saved {
-            restored.append(browser.makeTab(url: entry.url, title: entry.title, isPrivate: false,
+            restored.append(browser.makeTab(id: entry.id, url: entry.url, title: entry.title, isPrivate: false,
                                             group: entry.group, pinned: entry.pinned == true,
-                                            prefersBundled: true, restoring: true))
+                                            prefersBundled: true, restoring: true, history: entry.id.map(savedHistory)))
             if restored.count.isMultiple(of: 16) { await Task.yield() }
         }
         guard !browser.discarded else { return }
@@ -611,8 +613,10 @@ final class TabManager {
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let transferring = destination != nil
         let remaining = tabs.filter { !ids.contains($0.id) }
+        let histories = transferring ? [:] : takeHistories(of: ids)
         if !transferring, !scripted {
             rememberClosedTabs(ids)
+            keepClosed(histories)
             browser.haptics.play(swiped || tabs.count - remaining.count > 1 ? .swipeOrBulkClose : .close)
             tabCloseEvents += 1
         }
@@ -671,6 +675,82 @@ final class TabManager {
             recentlyClosed = Self.mergedClosedTabs(recents, before: recentlyClosed)
             browser.persist(recentlyClosed, key: browser.session.closed)
         }
+    }
+
+    // MARK: Back and Forward
+
+    /// Keeps the tab's Back and Forward for the next launch, or removes what an earlier page left once one must not be kept.
+    func saveHistory(of tab: BrowserTab) {
+        guard !browser.retired, !tab.isPrivate, tabs.contains(where: { $0 === tab }) else { return }
+        let id = tab.id
+        switch tab.heldHistory {
+        case .ready(let history)? where history.keep == .forNextLaunch && tab.canKeepPage && !profile.holdsUnrecorded(history.pages):
+            profile.snapshots.editTabHistories { $0.save(history, for: id) }
+        case .stored(let read)?:
+            // A reopened tab that has not been shown yet.
+            profile.snapshots.editTabHistories { files in
+                if let history = await read() { files.save(history, for: id) }
+            }
+        case nil where tab.loadedWebView?.backForwardList.currentItem == nil:
+            // WebKit has not taken the saved list yet.
+            break
+        default: profile.snapshots.editTabHistories { $0.remove([id]) }
+        }
+    }
+
+    private func savedHistory(of id: UUID) -> BrowserTab.HeldHistory {
+        let reader = BrowserStore.SnapshotReader(defaults: profile.defaults)
+        let files = profile.snapshots.tabHistories
+        return checked { await reader.offPool { _ in files.load(id) } }
+    }
+
+    /// A rule can reach storage before the lists it removes have gone. Enforce it as they are read too.
+    private func checked(_ read: @escaping @Sendable () async -> TabHistory?) -> BrowserTab.HeldHistory {
+        .stored { [weak profile] in
+            guard let history = await read() else { return nil }
+            await profile?.restoreSettings?.value
+            return await profile?.holdsUnrecorded(history.pages) == false ? history : nil
+        }
+    }
+
+    /// Hands over what closed tabs hold and removes their files.
+    private func takeHistories(of ids: Set<UUID>) -> [UUID: BrowserTab.HeldHistory] {
+        var histories: [UUID: BrowserTab.HeldHistory] = [:]
+        for tab in tabs where ids.contains(tab.id) && !tab.isPrivate {
+            let id = tab.id
+            switch tab.heldHistory {
+            case .stored?:
+                let taken = profile.snapshots.takeTabHistory(of: id)
+                histories[id] = checked { await taken.value }
+                continue
+            case .ready(let history)? where history.keep > .whileOpen && history.state.count <= TabHistory.maxSize: histories[id] = .ready(history)
+            default: break
+            }
+            profile.snapshots.editTabHistories { $0.remove([id]) }
+        }
+        return histories
+    }
+
+    /// Everything this window can still go back to, for the window that lists its pages once iOS has closed it.
+    func handOverHistories() -> [UUID: BrowserTab.HeldHistory] {
+        closedHistories.merging(takeHistories(of: Set(tabs.map(\.id)))) { _, open in open }
+    }
+
+    private func keepClosed(_ histories: [UUID: BrowserTab.HeldHistory]) {
+        closedHistories.merge(histories) { $1 }
+        trimClosedHistories()
+    }
+
+    private func trimClosedHistories() {
+        guard !closedHistories.isEmpty else { return }
+        let listed = Set((undoTabs + recentlyClosed).map(\.id))
+        closedHistories = closedHistories.filter { listed.contains($0.key) }
+    }
+
+    /// Clearing drops the lists of closed tabs. An open tab keeps its own, which is not saved again.
+    func forgetHistories(where matches: @escaping @Sendable ([URL]) -> Bool) {
+        closedHistories = closedHistories.compactMapValues { $0.unless(matches) }
+        for tab in tabs { tab.forgetHistory(where: matches) }
     }
 
     func close(_ tab: BrowserTab, swiped: Bool = false) {
@@ -747,10 +827,13 @@ final class TabManager {
         guard !entries.isEmpty else { return }
         var restored = tabs
         var front: BrowserTab?
+        var reopened: [BrowserTab] = []
         for entry in entries {
             let group = groups.first { $0.id == entry.group }?.id
-            let tab = browser.makeTab(url: entry.url, title: entry.title, group: group,
-                                      pinned: entry.pinned == true, prefersBundled: true)
+            let history = closedHistories[entry.id]
+            let tab = browser.makeTab(url: entry.url, title: entry.title, group: group, pinned: entry.pinned == true,
+                                      prefersBundled: true, restoring: history != nil, history: history)
+            if history != nil { reopened.append(tab) }
             let members = restored.indices.filter { restored[$0].set == tab.set }
             let position = entry.position ?? members.count
             restored.insert(tab, at: members.indices.contains(position) ? members[position] : restored.endIndex)
@@ -761,6 +844,7 @@ final class TabManager {
         removeClosed(Set(entries.map(\.id)))
         if let front { select(front) }
         persistSession()
+        reopened.forEach(saveHistory)
         browser.haptics.play(.reopen)
     }
 
@@ -801,11 +885,13 @@ final class TabManager {
         persistSession()
         cancelLaunchPicture()
         profile.forgetPicture(for: browser.session)
+        // The most recently used tab is written last, so it is the last to lose its file.
+        let open = tabs.filter { $0.loadedWebView != nil }.sorted { $0.lastSelectedAt < $1.lastSelectedAt }
+        open.forEach(saveHistory)
         let save = protectChanges()
         guard !browser.covered, let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
               let url = tab.url, let webView = tab.loadedWebView else { return save }
-        let scroll = webView.scrollView
-        let picture = LaunchPicture(url: url, top: scroll.contentOffset.y + scroll.contentInset.top)
+        let picture = LaunchPicture(url: url, top: tab.snapshots.scrolledTop(of: webView))
         let request = launchPictureRequest
         let generation = tab.snapshots.previewGeneration
         tab.snapshots.capturePagePreview { [weak self, weak tab] image in
@@ -884,7 +970,7 @@ final class TabManager {
         let front = selectedTab?.isPrivate == true ? lastRegularTabID : selectedTabID
         return tabs.compactMap { tab in
             guard !tab.isPrivate, tab.canKeepPage else { return nil }
-            return SavedTab(title: tab.title, url: tab.sessionURL, group: tab.group, pinned: tab.isPinned ? true : nil,
+            return SavedTab(id: tab.id, title: tab.title, url: tab.sessionURL, group: tab.group, pinned: tab.isPinned ? true : nil,
                             selected: tab.id == front ? true : nil)
         }
     }
@@ -922,10 +1008,11 @@ final class TabManager {
     }
 
     /// Lists pages from a window of this profile that iOS closed. A window that is still restoring merges them then.
-    func receive(_ moved: [ClosedTab], closedAt: Date) {
+    func receive(_ moved: [ClosedTab], closedAt: Date, histories: [UUID: BrowserTab.HeldHistory] = [:]) {
         // Clearing this list after that window closed clears its pages too, even if they arrive later.
         if let clearedAt, clearedAt >= closedAt { return }
         recentlyClosed = Self.newestFirst(moved + recentlyClosed)
+        keepClosed(histories)
         persistClosed()
     }
 
@@ -943,6 +1030,8 @@ final class TabManager {
         var groups: [TabGroup]
         var closed: [ClosedTab]
 
+        var tabIDs: Set<UUID> { Set(tabs.compactMap(\.id)) }
+
         /// Closing a window closes its tabs, so sites that are never recorded stay out of what is kept.
         mutating func forget(where unrecorded: (String?) -> Bool) {
             tabs.removeAll { unrecorded($0.url?.host) }
@@ -952,7 +1041,7 @@ final class TabManager {
         /// Its pages for another window's Recently Closed. Groups and positions belong to the window that is gone.
         func entries(closedAt: Date) -> [ClosedTab] {
             let open = tabs.reversed().compactMap { tab in
-                tab.url.map { ClosedTab(id: UUID(), title: tab.title, url: Kagi.withoutToken($0), pinned: tab.pinned, closedAt: closedAt) }
+                tab.url.map { ClosedTab(id: tab.id ?? UUID(), title: tab.title, url: Kagi.withoutToken($0), pinned: tab.pinned, closedAt: closedAt) }
             }
             return open + closed.map { ClosedTab(id: $0.id, title: $0.title, url: $0.url, pinned: $0.pinned, closedAt: $0.closedAt) }
         }
@@ -969,6 +1058,8 @@ final class TabManager {
     }
 
     struct SavedTab: Codable, Equatable, Sendable {
+        /// Names the file with the tab's Back and Forward. Sessions saved by older versions have none.
+        var id: UUID?
         let title: String
         let url: URL?
         var group: UUID?

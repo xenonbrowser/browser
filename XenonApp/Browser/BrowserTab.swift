@@ -319,6 +319,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var submittingForm = false
     private var loadedFromForm = false
     private let formPages = NSHashTable<WKBackForwardListItem>.weakObjects()
+    /// Pages with a form sent from a frame.
+    private let formFramePages = NSHashTable<WKBackForwardListItem>.weakObjects()
+    /// Pages the person cleared since they were opened.
+    private let forgottenPages = NSHashTable<WKBackForwardListItem>.weakObjects()
+    /// What the list that came back allowed. WebKit made new entries for all its pages.
+    private var restoredKeep = TabHistory.Keep.forNextLaunch
     /// Whether the reload under way is one Xenon offered, which must never send a form again.
     private var reloadsByAddress = false
     /// Shows the error when the page cannot say whether it has anything to read.
@@ -337,8 +343,27 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let prefersBundled: Bool
         let countsAsVisit: Bool
         var deferredUntilForeground = false
-        // WebKit's opaque session belongs only to this live tab, never to SavedTab.
-        var interactionState: Any?
+        var history: HeldHistory?
+        /// The read under way for a stored history.
+        var historyRead: UUID?
+    }
+
+    /// Back and Forward for a tab whose web view does not have them yet.
+    enum HeldHistory {
+        case ready(TabHistory)
+        /// Read once the tab is shown, never on the main actor.
+        case stored(@Sendable () async -> TabHistory?)
+
+        /// The same list, unless it holds one of these pages.
+        func unless(_ matches: @escaping @Sendable ([URL]) -> Bool) -> HeldHistory? {
+            switch self {
+            case .ready(let history): matches(history.pages) ? nil : self
+            case .stored(let read): .stored {
+                guard let history = await read(), !matches(history.pages) else { return nil }
+                return history
+            }
+            }
+        }
     }
 
     init(
@@ -349,6 +374,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         group: UUID? = nil,
         prefersBundled: Bool = false,
         restoring: Bool = false,
+        history: HeldHistory? = nil,
         defaults: UserDefaults = .standard,
         clock: any Clock<Duration> = ContinuousClock(),
         websiteDataStore: WKWebsiteDataStore = .default()
@@ -363,7 +389,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.isPrivate = isPrivate
         self.defaults = defaults
         self.regularWebsiteDataStore = websiteDataStore
-        pendingLoad = url.map { PendingLoad(url: $0, prefersBundled: prefersBundled, countsAsVisit: !restoring) }
+        pendingLoad = url.map { PendingLoad(url: $0, prefersBundled: prefersBundled, countsAsVisit: !restoring, history: history) }
         super.init()
     }
 
@@ -566,11 +592,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 // Never replay a form submission or an authorization response.
                 showEndedProcess(of: url)
             } else {
-                let state = view.backForwardList.currentItem.map { Self.publicURL($0.url) } == url
-                    ? view.interactionState : nil
                 pendingLoad = PendingLoad(url: url, prefersBundled: displayedScheme == ReleaseNotes.bundledScheme,
                                           countsAsVisit: !committed && reconstruction == nil,
-                                          deferredUntilForeground: true, interactionState: state)
+                                          deferredUntilForeground: true,
+                                          history: capturedHistory(in: view).map(HeldHistory.ready))
+                host?.saveHistory(of: self)
             }
         }
         clearBackgroundSuspension()
@@ -588,6 +614,54 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         historyDestination = nil
         bundledLoad = nil
         releaseWebView(view)
+    }
+
+    /// The tab's Back and Forward, from its web view or still waiting for one.
+    var heldHistory: HeldHistory? {
+        pendingLoad?.history ?? loadedWebView.flatMap(capturedHistory).map(HeldHistory.ready)
+    }
+
+    /// Nil when showing the page again could send a form or a sign-in reply again, or when WebKit's list is not at the
+    /// tab's address.
+    private func capturedHistory(in view: WKWebView) -> TabHistory? {
+        let list = view.backForwardList
+        guard let url, let current = list.currentItem, Self.publicURL(current.url) == url,
+              !holdsCallback, !submittingForm, !loadedFromForm, Self.canDisplay(url),
+              let state = view.interactionState as? Data else { return nil }
+        let items = [current] + list.backList + list.forwardList
+        let keep: TabHistory.Keep = if items.contains(where: { formPages.contains($0) || formFramePages.contains($0) }) {
+            .whileOpen
+        } else if isPrivate || !canKeepPage || items.contains(where: forgottenPages.contains) {
+            .untilQuit
+        } else {
+            .forNextLaunch
+        }
+        return TabHistory(state: state, pages: items.flatMap(Self.addresses), top: snapshots.scrolledTop(of: view), keep: min(keep, restoredKeep))
+    }
+
+    /// An entry keeps the address it was asked for beside the one it reached.
+    private static func addresses(of item: WKBackForwardListItem) -> [URL] {
+        item.url == item.initialURL ? [item.url] : [item.url, item.initialURL]
+    }
+
+    /// The person cleared these pages. The open tab can still go back to them, but they are not saved again.
+    func forgetHistory(where matches: @escaping @Sendable ([URL]) -> Bool) {
+        if let list = loadedWebView?.backForwardList {
+            for item in list.backList + list.forwardList where matches(Self.addresses(of: item)) { forgottenPages.add(item) }
+        }
+        switch pendingLoad?.history {
+        case .ready(var history):
+            guard matches(history.pages) else { return }
+            history.keep = min(history.keep, .untilQuit)
+            pendingLoad?.history = .ready(history)
+        case .stored(let read)?:
+            pendingLoad?.history = HeldHistory.stored(read).unless(matches)
+            guard pendingLoad?.historyRead != nil else { return }
+            // The reply under way can still hold what was cleared.
+            pendingLoad?.historyRead = nil
+            resumePendingLoad()
+        case nil: break
+        }
     }
 
     private func releaseWebView(_ webView: WKWebView) {
@@ -886,17 +960,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func startPendingLoad(in webView: WKWebView) {
         guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
-        if let state = pendingLoad.interactionState {
+        switch pendingLoad.history {
+        case .stored(let read)?: return readHistory(read, for: pendingLoad.url)
+        case .ready(let history)?:
             guard privacySettings != nil else { return }
             // The setter starts a navigation but returns no WKNavigation. Match it at
             // didStart. If WebKit rejects the state it installs no history entry.
-            webView.interactionState = state
+            webView.interactionState = history.state
             if webView.backForwardList.currentItem != nil {
                 self.pendingLoad = nil
                 restoringInteraction = !pendingLoad.countsAsVisit
+                restoredKeep = history.keep
+                snapshots.restoreScroll(history.top)
                 return
             }
-            self.pendingLoad?.interactionState = nil
+            self.pendingLoad?.history = nil
+        case nil: break
         }
         if pendingLoad.prefersBundled, changelogIndex.pages.current == nil {
             let load = changelogIndex.load
@@ -921,6 +1000,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webProcessWarmup = nil
         traceNavigation("load", in: webView)
         track(navigation, restoring: !pendingLoad.countsAsVisit, picked: pickedAddress)
+    }
+
+    /// A history that is missing, damaged or saved at another page leaves the saved address to load.
+    private func readHistory(_ read: @escaping @Sendable () async -> TabHistory?, for address: URL) {
+        guard pendingLoad?.historyRead == nil else { return }
+        let request = UUID()
+        pendingLoad?.historyRead = request
+        Task { [weak self] in
+            let history = await read()
+            guard let self, pendingLoad?.historyRead == request else { return }
+            pendingLoad?.historyRead = nil
+            pendingLoad?.history = history.flatMap { history in
+                history.pages.first.map(Self.publicURL) == Self.publicURL(address) ? .ready(history) : nil
+            }
+            resumePendingLoad()
+        }
     }
 
     static func publicURL(_ url: URL) -> URL {
@@ -1046,6 +1141,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func recordVisit(to page: URL, title: String, countsAsVisit: Bool) -> Bool {
         addressVisit?.cancel()
         recordedPage = page
+        if finished { host?.saveHistory(of: self) }
         return host?.recordNavigation(of: self, to: page, title: title, countsAsVisit: countsAsVisit) == true
     }
 
@@ -2380,6 +2476,7 @@ extension BrowserTab: WKNavigationDelegate {
             traceNavigation("policy allowed", in: webView)
         } else if let frame = navigationAction.targetFrame, webView === loadedWebView {
             darkPages?.rememberFrame(frame)
+            if navigationAction.request.httpMethod != "GET", let page = webView.backForwardList.currentItem { formFramePages.add(page) }
         }
         if navigationAction.targetFrame?.isMainFrame == true {
             let agent = layout.flatMap { $0 == Self.prefersDesktopSite ? nil : SafariAgent.full(desktop: $0) }

@@ -34,6 +34,21 @@
       "@undoNotice",
       "@cutShort"
     ],
+    "backForward": [
+      "@backForwardPrivacy",
+      "XenonTests/BrowserSessionTests/testARestartKeepsBackForwardAndTheScrollPosition",
+      "XenonTests/BrowserSessionTests/testUndoCloseAndRecentlyClosedKeepBackAndForward",
+      "XenonTests/BrowserSessionTests/testReopeningATabNeverSendsItsFormAgain",
+      "XenonTests/BrowserSessionTests/testAnUnusableFileLoadsTheSavedAddress",
+      "XenonTests/BrowserSessionTests/testSavedListsAreReadOnlyWhenTheirTabIsShown",
+      "XenonTests/BrowserSessionTests/testAListStillBeingReadNeverHoldsTheControls",
+      "XenonTests/BrowserSessionTests/testPagesOfAClosedWindowKeepBackAndForwardInRecentlyClosed"
+    ],
+    "backForwardPrivacy": [
+      "XenonTests/BrowserSessionTests/testNoFileKeepsAPrivateTabASentFormOrASignInReply",
+      "XenonTests/BrowserSessionTests/testEveryRemovalDeletesTheFileAndLeavingDoesNotWriteItAgain",
+      "XenonTests/BrowserSessionTests/testClearingHistoryForgetsClosedAndUnopenedTabs"
+    ],
     "undoNotice": "XenonTests/BrowserSessionTests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
     "cutShort": "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",
     "failedAddress": [
@@ -820,6 +835,7 @@
       "@profilePages"
     ],
     "Browser/TabManager": [
+      "@backForward",
       "XenonTests/BrowserSessionTests/testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory",
       "XenonTests/BrowserSessionTests/testLaunchBringsInTheKeptIconsOfALibraryListsFirstRows",
       "XenonTests/BrowserSessionTests/testOpeningALibraryListBringsInTheKeptIconsOfItsLaterRows",
@@ -832,6 +848,7 @@
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
     ],
     "Browser/LibraryStore": [
+      "@backForwardPrivacy",
       "@libraryPersistence",
       "@readingUndo",
       "XenonTests/PageToolsHostedTests/testSecondPaneBookmarkKeepsTheFirstFormAndScroll",
@@ -844,6 +861,7 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@backForwardPrivacy",
       "@lockedCommands",
       "@privateShare",
       "@privateSites",
@@ -924,6 +942,7 @@
       "@widgetTheme"
     ],
     "Browser/BrowserTab": [
+      "@backForward",
       "XenonTests/SessionAppearanceTests/testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance",
       "@reportFix",
       "@formSignIn",
@@ -1639,7 +1658,11 @@
     "AdultSiteList": [
       "XenonTests/BrowserSessionTests/testAutomaticAdultSiteExclusionIsOptInAndUsesUnrecordedChokepoint"
     ],
+    "TabHistory": [
+      "@backForward"
+    ],
     "LibraryModels": [
+      "@backForward",
       "@libraryPersistence",
       "@shared"
     ],
@@ -1795,6 +1818,7 @@
     "ReleaseNotesTests",
     "SiteSettingsTests",
     "SupportPolicyTests",
+    "TabHistoryTests",
     "WalkthroughModelTests",
     "WebAddressTests"
   ]

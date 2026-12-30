@@ -51,6 +51,11 @@ final class TabSnapshotController: TabController {
 
     func restoreScroll(_ top: Double) { launchScroll = top }
 
+    /// How far down the page is, or will be once a restored page is laid out.
+    func scrolledTop(of webView: WKWebView) -> Double {
+        launchScroll > 0 ? launchScroll : webView.scrollView.contentOffset.y + webView.scrollView.contentInset.top
+    }
+
     func clearLaunchPicture() {
         launchScroll = 0
         if launchPicture != nil { launchPicture = nil }

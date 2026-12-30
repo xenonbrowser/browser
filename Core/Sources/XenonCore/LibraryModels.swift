@@ -419,12 +419,14 @@ public final class BrowserSnapshots {
     private var picture: Task<Void, Never>?
 
     public nonisolated let libraryDirectory: URL
+    public nonisolated let tabHistories: TabHistoryFiles
     private var libraryWriter: Task<Void, Never>?
     private var legacyKeys: Set<String> = []
 
     public init(defaults: UserDefaults, supportDirectory: URL = .applicationSupportDirectory) {
         self.defaults = defaults
         libraryDirectory = supportDirectory.appending(path: "Library", directoryHint: .isDirectory)
+        tabHistories = TabHistoryFiles(supportDirectory: supportDirectory)
     }
 
     public nonisolated func libraryFile(_ key: String) -> URL {
@@ -440,14 +442,26 @@ public final class BrowserSnapshots {
     }
 
     private nonisolated func writeLibrary(_ data: Data, key: String, verify: Bool) throws {
-        var directory = libraryDirectory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
         let file = libraryFile(key)
-        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try data.writeOutsideBackups(to: file)
         if verify, try Data(contentsOf: file) != data { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// Saves and removals of Back and Forward lists run off the main actor, in the order they were asked for.
+    public func editTabHistories(_ edit: @escaping @Sendable (TabHistoryFiles) async -> Void) {
+        enqueue { [tabHistories] in await edit(tabHistories) }
+    }
+
+    /// Reads a list and removes its file, after every edit asked for before.
+    public func takeTabHistory(of tab: UUID) -> Task<TabHistory?, Never> {
+        let taken = Task.detached(priority: .utility) { [previous = libraryWriter, tabHistories] in
+            await previous?.value
+            let history = tabHistories.load(tab)
+            tabHistories.remove([tab])
+            return history
+        }
+        enqueue { _ = await taken.value }
+        return taken
     }
 
     public func migrateLibrary(_ values: [String: Data]) async {

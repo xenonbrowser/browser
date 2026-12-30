@@ -565,6 +565,7 @@ final class BrowserProfiles: ObservableObject {
             }
             let suite = suite(id)
             let cache = directory(original.cachesDirectory, id)
+            let support = directory(support, id)
             original.snapshots.updatePicture { [weak self] in
                 guard let defaults = UserDefaults(suiteName: suite),
                       multiple || defaults.string(forKey: BrowserStore.Keys.singleScene) == scene else { return }
@@ -575,9 +576,11 @@ final class BrowserProfiles: ObservableObject {
                 let scenes = known.filter { $0 != key }
                 let isLast = !multiple || scenes.isEmpty
                 var lists: [String: Data] = [:]
+                var gone = Set<UUID>()
                 if known.contains(key) {
                     var reader = BrowserStore.SnapshotReader(defaults: defaults)
                     var window = reader.window(session)
+                    gone = window.tabIDs
                     let manual = Set(reader.read([String].self, key: BrowserStore.Keys.unrecordedSites) ?? [])
                     let excludeAdult = defaults.bool(forKey: PrivacyController.excludeAdultSitesKey)
                     if excludeAdult { await self?.holdAdultSites() }
@@ -585,6 +588,7 @@ final class BrowserProfiles: ObservableObject {
                     if excludeAdult { await self?.releaseAdultSites() }
                     let kept = window.saved(isLast: isLast, entries: window.entries(closedAt: closedAt),
                                             waiting: reader.keptEntries(), in: cache)
+                    if isLast { gone.subtract(window.tabIDs) }
                     lists = kept.compactMapValues { try? JSONEncoder().encode($0) }
                 }
                 guard await self?.stillDormant(id, discarding: scene) == true else { return }
@@ -595,6 +599,7 @@ final class BrowserProfiles: ObservableObject {
                 }
                 for key in session.keys where lists[key] == nil { defaults.removeObject(forKey: key) }
                 try? FileManager.default.removeItem(at: session.file)
+                TabHistoryFiles(supportDirectory: support).remove(gone)
             }
         }
     }
@@ -633,7 +638,7 @@ final class BrowserProfiles: ObservableObject {
         _ = await erasing?.value
         let profiles = [original] + Array(loaded.values)
         var folders = [downloadsFolder, original.snapshots.libraryDirectory, support.appending(path: "Reading"),
-                       support.appending(path: "Totals"), pictureDirectory(nil)]
+                       support.appending(path: "Totals"), TabHistoryFiles(supportDirectory: support).directory, pictureDirectory(nil)]
         for profile in profiles {
             profile.indexing?.cancel()
             profile.painting?.cancel()

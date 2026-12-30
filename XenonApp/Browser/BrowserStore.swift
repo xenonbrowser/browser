@@ -840,6 +840,8 @@ final class BrowserStore {
                 if isLast { defaults.removeObject(forKey: Keys.originalScene) }
             }
             let live = window?.tabManager.closingContents()
+            // The last window's tabs come back with the next one, so their files stay.
+            let histories = isLast ? [:] : window?.tabManager.handOverHistories() ?? [:]
             let ranges = closedRanges.removeValue(forKey: session.closed)?.dates ?? []
             let closedAt = Date.now
             retireOwner(of: session)
@@ -851,7 +853,7 @@ final class BrowserStore {
                     guard !profile.disposed else { return }
                     closing.closed.removeAll { $0.closed(in: ranges) }
                     if let live { closing = live(closing) }
-                    kept = profile.keep(closing, closedAt: closedAt, isLast: isLast, waiting: waiting)
+                    kept = profile.keep(closing, closedAt: closedAt, isLast: isLast, waiting: waiting, histories: histories)
                 }
                 for key in session.keys where !kept.contains(key) { profile.snapshots.remove(key) }
                 profile.snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
@@ -870,14 +872,16 @@ final class BrowserStore {
 
         /// Returns the keys it saved to, which can be the closed window's own.
         private func keep(_ window: TabManager.ClosedWindow, closedAt: Date, isLast: Bool,
-                          waiting: [TabManager.ClosedTab]) -> Set<String> {
+                          waiting: [TabManager.ClosedTab], histories: [UUID: BrowserTab.HeldHistory]) -> Set<String> {
             var closing = window
             let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
             closing.forget { PrivacyController.isUnrecorded($0, manual: unrecordedSites, excludeAdultSites: excludeAdult) }
             closing.closed = unerased(closing.closed)
             let entries = unerased(closing.entries(closedAt: closedAt))
+            let gone = window.tabIDs.subtracting(isLast ? closing.tabIDs : [])
+            snapshots.editTabHistories { $0.remove(gone) }
             if !isLast, let heir = windows.allObjects.max(by: { $0.recency < $1.recency }) {
-                heir.tabManager.receive(entries, closedAt: closedAt)
+                heir.tabManager.receive(entries, closedAt: closedAt, histories: histories)
                 return []
             }
             let lists = closing.saved(isLast: isLast, entries: entries,
@@ -963,7 +967,30 @@ final class BrowserStore {
             return changed
         }
 
+        /// Removes every Back and Forward list with a matching page: of this profile's windows, open or not, and of the
+        /// tabs they closed. With no rule all of them go.
+        func forgetTabHistories(where matches: (@Sendable ([URL]) -> Bool)? = nil) {
+            for window in windows.allObjects { window.tabManager.forgetHistories(where: matches ?? { _ in true }) }
+            snapshots.editTabHistories { $0.remove(where: matches) }
+        }
+
+        func forgetTabHistories(of records: [WKWebsiteDataRecord]) {
+            let sites = records.map(\.displayName)
+            forgetTabHistories { pages in
+                pages.contains { page in sites.contains { page.host?.isHost(within: $0) == true } }
+            }
+        }
+
+        /// Whether any page is on an Unrecorded Site, by the rules at the time this is read.
+        var holdsUnrecorded: @Sendable ([URL]) -> Bool {
+            let (manual, excludeAdult) = (unrecordedSites, flag(PrivacyController.excludeAdultSitesKey))
+            return { pages in
+                pages.contains { PrivacyController.isUnrecorded($0.host, manual: manual, excludeAdultSites: excludeAdult) }
+            }
+        }
+
         func purgeClosedTabs() {
+            forgetTabHistories(where: holdsUnrecorded)
             forgetBackup(for: Keys.history)
             editClosedTabs { manager in
                 manager.forgetUnrecorded()
@@ -1825,17 +1852,19 @@ final class BrowserStore {
     }
 
     func makeTab(
+        id: UUID? = nil,
         url: URL? = nil,
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
         group: UUID? = nil,
         pinned: Bool = false,
         prefersBundled: Bool = false,
-        restoring: Bool = false
+        restoring: Bool = false,
+        history: BrowserTab.HeldHistory? = nil
     ) -> BrowserTab {
         let destination = restoring ? url : url.map { privacy.cleanLink($0, isPrivate: isPrivate) }
-        let tab = BrowserTab(url: destination, title: title, isPrivate: isPrivate, group: group,
-                             prefersBundled: prefersBundled, restoring: restoring, defaults: defaults,
+        let tab = BrowserTab(id: id ?? UUID(), url: destination, title: title, isPrivate: isPrivate, group: group,
+                             prefersBundled: prefersBundled, restoring: restoring, history: history, defaults: defaults,
                              clock: profile.clock, websiteDataStore: profile.websiteDataStore)
         tab.isPinned = pinned && !isPrivate
         bind(tab)
@@ -2063,6 +2092,8 @@ extension BrowserStore: BrowserTabHost {
     }
 
     func retitleVisit(to url: URL, title: String) { library.retitleVisit(url: url, title: title) }
+
+    func saveHistory(of tab: BrowserTab) { tabManager.saveHistory(of: tab) }
 
     func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool {
         library.withdrawVisit(tab: tab, url: url, since: date)
