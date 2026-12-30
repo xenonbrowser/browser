@@ -128,8 +128,7 @@ final class SettingsHostedTests: HostedView {
         try await press("Toolbar Buttons", in: window)
         try await settledElement("Show Share", in: window)
         _ = try await requireElementScrolling("Show Markup", in: window)
-        let neighbor = try await settledElement("Show Export PDF", in: window)
-        XCTAssertTrue(isHittable(neighbor, in: window))
+        try await settledElement("Show Export PDF", in: window) { self.isHittable($0, in: window) }
 
         try await press("Show Markup", in: window)
         try await awaitNoElement("Show Markup", in: window)
@@ -220,9 +219,8 @@ final class SettingsHostedTests: HostedView {
             }).first else { return false }
             return !toggle.accessibilityTraits.contains(.notEnabled)
         })
-        let second = try await awaitElement("About " + cleaning, in: window)
+        let second = try await settledElement("About " + cleaning, in: window) { self.isHittable($0, in: window) }
         XCTAssertTrue(isHittable(button, in: window))
-        XCTAssertTrue(isHittable(second, in: window))
         XCTAssertLessThanOrEqual(button.accessibilityFrame.maxX, switchFrame.minX)
         let target = second.accessibilityActivationPoint
         // A transparent interception layer must invalidate the same accessible help button.
@@ -231,8 +229,7 @@ final class SettingsHostedTests: HostedView {
         XCTAssertFalse(isHittable(button, in: window), "An overlay is intercepting the help button")
         blocker.removeFromSuperview()
         try await commitDisplay(of: window)
-        let uncovered = try await awaitElement("About " + privacy, in: window)
-        XCTAssertTrue(isHittable(uncovered, in: window))
+        let uncovered = try await settledElement("About " + privacy, in: window) { self.isHittable($0, in: window) }
         let frame = uncovered.accessibilityFrame
         try await gesture(in: window, from: CGPoint(x: frame.midX, y: frame.midY))
         let explanation = try await help("sell or share", in: window)
@@ -293,8 +290,7 @@ final class SettingsHostedTests: HostedView {
         try await commitDisplay(of: window)
         let last = try await awaitElement(text, in: window)
         XCTAssertLessThanOrEqual(last.accessibilityFrame.maxY, scroll.convert(scroll.bounds, to: window.screen.coordinateSpace).maxY + 1)
-        let close = try await awaitElement("Close help", in: window)
-        XCTAssertTrue(isHittable(close, in: window))
+        let close = try await settledElement("Close help", in: window) { self.isHittable($0, in: window) }
         XCTAssertEqual(close.accessibilityFrame.midY, start.midY, accuracy: 1)
         try await press("Close help", in: window)
         try await awaitNoElement(text, in: window)
@@ -607,8 +603,7 @@ final class SettingsHostedTests: HostedView {
         await host.scene.receive(BrowserEntry.link("bookmarks"))?.value
         // The window holds the page it was asked for only while the report is up.
         try await awaitCondition("Bookmarks waiting for the report") { host.browser.libraryDestination == .bookmarks }
-        let report = try await settledElement(address, in: window)
-        XCTAssertTrue(isHittable(report, in: window), "The link covered or closed the report")
+        try await settledElement(address, in: window) { self.isHittable($0, in: window) }
         try await press("Close", in: window)
         try await navigationBar("Bookmarks", in: window)
     }
@@ -620,8 +615,7 @@ final class SettingsHostedTests: HostedView {
             $0.defaults.set("history,downloads,settings", forKey: ToolbarButton.overflowKey)
         }
         let window = try host.mount(.settings(), variant: .init(size: HostedSize.duoInner))
-        let search = try await awaitElement("Search Settings", in: window)
-        XCTAssertTrue(isHittable(search, in: window))
+        let search = try await settledElement("Search Settings", in: window) { self.isHittable($0, in: window) }
         XCTAssertFalse(search is UITextField)
         let done = try await awaitElement("Done", in: window)
         // In a cold process the list's first frame sits lower than where it rests.
