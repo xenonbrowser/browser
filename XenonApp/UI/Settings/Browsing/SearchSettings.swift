@@ -16,6 +16,7 @@ struct SearchSettings: View {
     @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
     @AppStorage(ToolbarOptions.openTabsKey) private var openTabs = true
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
+    @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.startPageKey) private var startPage = false
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
     @AppStorage(ToolbarOptions.addressSignInKey) private var addressSignIn = false
@@ -41,6 +42,7 @@ struct SearchSettings: View {
                     "Suggests earlier searches as you type. Turning this off hides suggestions but keeps saving searches in regular tabs.")
                 Toggle(SettingsPage.Control.openTabs, isOn: $openTabs)
                 Toggle(SettingsPage.Control.fillInAddresses, isOn: $fillIn)
+                Toggle(SettingsPage.Control.showBangButton, isOn: $showBangButton)
                 Toggle(SettingsPage.Control.showStartPageWhenTapped, isOn: $startPage)
                 settingToggle(SettingsPage.Control.addressSignIn, isOn: $addressSignIn,
                     "When you enter a user name and password in an address, Xenon fills them in if the site asks you to sign in. Check the site name before you confirm.")

@@ -13,6 +13,7 @@ struct OnboardingWalkthrough: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
+    @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     private var toolbarButtons = ToolbarButtonPreferences()
@@ -63,7 +64,8 @@ struct OnboardingWalkthrough: View {
                 : atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in \(SettingsPage.toolbars.directions)."
                 : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
-            "Type a bang, a shortcut like \(BangShortcut.inText("w")), before or after a search to send it straight to another site."
+            "Use a shortcut like \(BangShortcut.inText("w")) before or after a search to go straight to a site."
+                + (showBangButton ? " Tap ! in the address field to start a bang." : "")
                 + (browser.profile.preferences.searchEngine == .kagi ? " Kagi’s own bangs work too." : "")
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
@@ -145,12 +147,7 @@ struct OnboardingWalkthrough: View {
         } else if step == .feedback {
             FeedbackTip.Artwork(width: size.width)
         } else {
-            Image(systemName: step.symbol)
-                .font(.system(size: 46, weight: .semibold, design: .rounded))
-                .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
-                .frame(width: 100, height: 100)
-                .floatingBrowserControl(in: Circle())
-                .accessibilityHidden(true)
+            WalkthroughSymbol(name: step.symbol)
         }
     }
 
@@ -321,7 +318,7 @@ struct FeedbackTip: View {
         case .privacy: "shield.lefthalf.filled"
         case .darkPages: PageMenuItem.darkPage.symbol
         case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
-        case .bangs: "exclamationmark.circle"
+        case .bangs: BrowserControl.bangSymbol
         case .groups: SettingsPage.tabGroups.symbol
         case .tabLayout: "square.grid.2x2"
         case .website: PageMenuItem.shields.symbol

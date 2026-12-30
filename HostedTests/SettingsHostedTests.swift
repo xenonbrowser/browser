@@ -524,6 +524,24 @@ final class SettingsHostedTests: HostedView {
         XCTAssertTrue(restored.accessibilityTraits.contains(.notEnabled))
     }
 
+    func testBangButtonDefaultsOnAndPersistsFromSearch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(), variant: .fastPadPortrait)
+        try await searchSettings("bang", in: window)
+        let title = "Show ! Button"
+        let result = title + ", in Search & Address Bar"
+        try await awaitCondition("Settings finished searching for bang") {
+            self.accessible(result, in: window) != nil || self.accessible("No matching settings", in: window) != nil
+        }
+        let row = try XCTUnwrap(accessible(result, in: window), "Missing bang setting in search results")
+        XCTAssertTrue(HostedAccessibility.activate(row))
+        try await flip(title, from: true, in: window)
+        hostedScene.dismantleWindows()
+        let reopened = try host.mount(.settings(.search), variant: .fastPadPortrait)
+        try await flip(title, from: false, in: reopened)
+        XCTAssertTrue(host.defaults.bool(forKey: "xenon.address.showBangButton"))
+    }
+
     func testClearingSettingsSearchAcceptsANewQuery() async throws {
         let window = try await settings()
         try await searchSettings("private", in: window)

@@ -352,7 +352,7 @@ struct WalkthroughSymbol: View {
     let name: String
 
     var body: some View {
-        Image(systemName: name)
+        BrowserControl.glyph(name, size: 56)
             .font(.system(size: 46, weight: .semibold, design: .rounded))
             .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
             .frame(width: 100, height: 100)

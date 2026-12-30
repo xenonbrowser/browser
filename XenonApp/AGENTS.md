@@ -161,7 +161,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Dark Pages | Live page sample and the Website Settings picker for Off, Match Appearance and Always On. Skip leaves a new install off and replay preserves the current choice. |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
 | Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
-| Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, Kagi’s own bangs |
+| Bangs | Search shortcuts and names from BangShortcut defaults that mean the same in the bundled list, a bang before or after the search, the optional ! button, Kagi’s own bangs |
 | Tab groups and Search Tabs | Settings → Tabs → Tab Groups, group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Tabs → Tab Layout, Stack and Tiles |
 | Website Settings | Per-site page menu controls, the pop-up banner setting, Page Tools and blocked pop-ups in Connection and Settings → Site Protections |

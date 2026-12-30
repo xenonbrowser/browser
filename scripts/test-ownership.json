@@ -970,6 +970,9 @@
     ],
     "UI/AddressField": [
       "@address",
+      "XenonTests/AddressHostedTests/testBangReplacesSelectedTextAndKeepsThePrivateDraftFocused",
+      "XenonTests/AddressHostedTests/testBangDiscardsTheCompletedSuffixAndSubmitsTheEditedSearch",
+      "XenonTests/AddressHostedTests/testHiddenBangButtonLeavesManualBangsAvailable",
       "XenonTests/AddressHostedTests/testSwitchingAppsDismissesAnUntouchedAddress",
       "XenonTests/AddressHostedTests/testSwitchingAppsLowersTheAddressAndKeepsTheDraft",
       "XenonTests/AddressHostedTests/testDividerResizeHoldsTheAddressAboveTheReturningKeyboard",
@@ -1025,7 +1028,8 @@
       "@savedSettings"
     ],
     "UI/Settings/Browsing/SearchSettings": [
-      "@search"
+      "@search",
+      "XenonTests/SettingsHostedTests/testBangButtonDefaultsOnAndPersistsFromSearch"
     ],
     "UI/Settings/Browsing/SearchEngineSettings": [
       "@search"

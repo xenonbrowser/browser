@@ -30,6 +30,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @State private var filled: String?
     @State private var completionURL: URL?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
+    @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
     var body: some View {
@@ -44,6 +45,16 @@ struct AddressField<Leading: View, Tools: View>: View {
                     if showsProfile, let addressProfile {
                         ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
                     }
+                } else if showBangButton {
+                    BrowserControl(title: "Insert bang", symbol: BrowserControl.bangSymbol,
+                                   feedback: .actionOwned, symbolSize: 22, action: insertBang)
+                        .foregroundStyle(theme.tint)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(theme.tint.opacity(0.25))
+                                .frame(width: 1, height: 22)
+                                .allowsHitTesting(false)
+                        }
+                        .padding(.trailing, 7)
                 } else {
                     Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
                         .font(.subheadline)
@@ -74,6 +85,10 @@ struct AddressField<Leading: View, Tools: View>: View {
             .frame(minHeight: BrowserLayout.addressHeight)
             .background {
                 if onStartPage { outline.fill(theme.panel(opacity: 0.72)) }
+                if isEditing && tab.isPrivate && showBangButton {
+                    outline.fill(theme.tint.opacity(0.09))
+                    outline.strokeBorder(theme.tint.opacity(0.22), lineWidth: 1)
+                }
             }
             .floatingBrowserControl(in: outline)
             .geometryGroup()
@@ -109,11 +124,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         .onChange(of: refill) { _, wanted in
             guard let wanted else { return }
             refill = nil
-            completionURL = nil
-            // It counts as typed, so no ending is filled in and selected after it.
-            typed = wanted
-            text = wanted
-            selection = TextSelection(insertionPoint: wanted.endIndex)
+            replaceDraft(wanted, caret: wanted.endIndex)
         }
         // Let the expanding page reach the window before the keyboard changes its geometry.
         .onChange(of: tab.wantsAddressFocus && overview != nil, initial: true) { _, wanted in
@@ -171,6 +182,36 @@ struct AddressField<Leading: View, Tools: View>: View {
     }
 
     private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: BrowserLayout.addressHeight / 2) }
+
+    private func insertBang() {
+        // The initial URL is editable text. Only an inline completion adds a generated ending.
+        let draft = text == filled && completionURL != nil ? typed : text
+        var range = draft.endIndex..<draft.endIndex
+        if case .selection(let selected) = selection?.indices {
+            range = selected.clamped(to: draft.startIndex..<draft.endIndex)
+        }
+        var before = draft[..<range.lowerBound]
+        if range.isEmpty {
+            let atEnd = range.lowerBound == draft.endIndex
+            if atEnd {
+                while before.last?.isWhitespace == true { before.removeLast() }
+            }
+            if before.last == "!", before.count == 1 || before.dropLast().last?.isWhitespace == true { return }
+            if atEnd && !before.isEmpty { before.append(" ") }
+        }
+        let prefix = String(before) + "!"
+        replaceDraft(prefix + draft[range.upperBound...], caret: prefix.endIndex)
+        browser.haptics.play(.tap)
+    }
+
+    private func replaceDraft(_ value: String, caret: String.Index) {
+        // Count this as typed without inviting a new completion over the edit.
+        completionURL = nil
+        filled = nil
+        typed = value
+        text = value
+        selection = TextSelection(insertionPoint: caret)
+    }
 
     private func edited(_ new: String) -> Bool {
         guard isEditing, new != filled else { return false }

@@ -201,6 +201,91 @@ final class AddressHostedTests: HostedView {
         try await replaceSuffix(field)
     }
 
+    private func insertBang(in window: UIWindow) async throws {
+        try await settledElement("Cancel", in: window)
+        let button = try XCTUnwrap(accessible("Insert bang", in: window), "Missing bang button while editing")
+        XCTAssertTrue(HostedAccessibility.activate(button))
+    }
+
+    func testBangReplacesSelectedTextAndKeepsThePrivateDraftFocused() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.duoOuter, style: .dark, textSize: .extraExtraLarge))
+        let field = try await edit(tab, in: window)
+        func insert(expect draft: String, caret: Int) async throws {
+            try await insertBang(in: window)
+            try await awaitCondition("Focused draft \(draft)") {
+                field.isFirstResponder && field.text == draft && field.selectedRange == NSRange(location: caret, length: 0)
+            }
+        }
+        var taps = 0
+        host.browser.haptics.output = { _ in taps += 1 }
+        try await insert(expect: "!", caret: 1)
+        try await insert(expect: "!", caret: 1)
+        XCTAssertEqual(taps, 1)
+        field.insertText("sr news")
+        try await awaitElement("!sr news, Search", in: window)
+        try await press("Clear address", in: window)
+        try await awaitNoElement("Clear address", in: window)
+        field.insertText("news   ")
+        try await commitDisplay(of: window)
+        try await insert(expect: "news !", caret: 6)
+        field.insertText("sr")
+        try await awaitElement("news !sr, Search", in: window)
+        field.selectedRange = NSRange(location: 0, length: 4)
+        try await commitDisplay(of: window)
+        try await insert(expect: "! !sr", caret: 1)
+        try await awaitElement("Address, Private Browsing", in: window)
+        try await press("Cancel", in: window)
+        try await awaitNoElement("Insert bang", in: window)
+        XCTAssertEqual(tab.url?.host, "127.0.0.1")
+    }
+
+    func testBangDiscardsTheCompletedSuffixAndSubmitsTheEditedSearch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let work = host.profiles.create(name: "Work")
+        host.profiles.setWebsite("github.com", profile: work.uuidString)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        try await complete(field, in: window)
+        try await insertBang(in: window)
+        try await awaitCondition("Only the typed prefix and bang remain") {
+            field.text == "wikip !" && field.selectedRange == NSRange(location: 7, length: 0) && field.isFirstResponder
+        }
+        field.insertText("gh")
+        try await awaitElement("wikip !gh, Search", in: window)
+        field.insertText("\n")
+        try await awaitCondition("Go offered the GitHub search to Work") { host.browser.profilePrompt != nil }
+        XCTAssertEqual(host.browser.profilePrompt?.url.absoluteString, "https://github.com/search?q=wikip")
+    }
+
+    func testHiddenBangButtonLeavesManualBangsAvailable() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set(false, forKey: "xenon.address.showBangButton")
+            $0.defaults.set(true, forKey: ToolbarOptions.standardKeyboardKey)
+        }
+        for isPrivate in [false, true] {
+            // Let the new tab focus its own editor before checking its keyboard and controls.
+            host.browser.tabManager.newTab(isPrivate: isPrivate)
+            let window = try host.mount(.browser)
+            let label = isPrivate ? "Address, Private Browsing" : "Address"
+            let editor = try await control(label, in: window) { ($0 as? UITextView)?.isFirstResponder == true }
+            let field = try XCTUnwrap(editor as? UITextView)
+            try await settledElement("Cancel", in: window)
+            XCTAssertNil(accessible("Insert bang", in: window))
+            XCTAssertEqual(field.keyboardType, .default)
+            let query = isPrivate ? "news !sr" : "!sr news"
+            field.insertText(query)
+            try await awaitElement(query + ", Search", in: window)
+            try await press("Cancel", in: window)
+            try await awaitNoElement("Cancel", in: window)
+            hostedScene.dismantleWindows()
+        }
+    }
+
     func testFillingInASearchContinuesTypingAtItsEnd() async throws {
         let short = "tanabata 🎋 七夕", completed = "wikip 七夕"
         let long = short + " wishes" + String(repeating: " paper lanterns", count: 6)

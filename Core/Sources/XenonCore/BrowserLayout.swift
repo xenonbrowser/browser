@@ -1167,6 +1167,7 @@ public enum ToolbarOptions {
     public static let pastSearchesKey = "xenon.address.pastSearches"
     public static let openTabsKey = "xenon.address.openTabs"
     public static let fillInKey = "xenon.address.fillIn"
+    public static let showBangButtonKey = "xenon.address.showBangButton"
     public static let startPageKey = "xenon.address.startPage"
     public static let standardKeyboardKey = "xenon.address.standardKeyboard"
     public static let addressSignInKey = "xenon.address.allowSignIn"
