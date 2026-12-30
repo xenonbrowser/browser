@@ -381,6 +381,12 @@
       "patterns": ["buttons\\[\"New (?:private )?tab\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s*waitForAddressKeyboard\\(\\)\\s*endAddressEditing\\(\\)"],
       "message": "test-audit heavy: open the blank tab a stack check needs with openBlankPrivateTab, from the toolbar button the suite places, not through the overview's New tab and back. Each round trip adds a Tabs tap and the overview's presentation."
     },
+    "heavy-page-to-name-a-card": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["openReadingFixture\\([^\\n]*\\)\\s+(?:let\\s+\\w+|_)\\s*=\\s*openBlankPrivateTab\\("],
+      "message": "test-audit heavy: do not load a page only to tell two tab cards apart. Open two blank tabs and pick the card by its selected trait, as centerOlderPrivateTab does. Opening the page took 4 to 10 s of a hosted iPad's 30 s budget."
+    },
     "heavy-trailing-menu-walk": {
       "paths": ["UITests"],
       "multiline": true,

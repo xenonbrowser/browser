@@ -117,8 +117,8 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(regular.isHittable)
     }
 
-    /// A private tab on its Start Page, for checks of the stack itself. Load a page only when a check reads it or
-    /// must tell two cards apart: on hosted iPads its load was the stage that failed before any gesture ran.
+    /// A private tab on its Start Page, for checks of the stack itself. Load a page only when a check reads it: on
+    /// hosted iPads its load was the stage that failed before any gesture ran.
     /// Tabs is at rest on return: tapped while the toolbar slid back, the tap once landed on the button above it.
     @MainActor
     private func openBlankPrivateTab() -> XCUIElement {
@@ -127,26 +127,33 @@ final class TabOverviewUITests: BrowserUITests {
         return app.buttons["Private tab, Start Page"].firstMatch
     }
 
+    /// Two blank private tabs, the older one centered. The stack opens on the tab in use, whose card is the selected
+    /// one, so the two tell apart without a page. Opening a page took up to a third of a hosted iPad's 30 s budget.
     @MainActor
-    private func centerPrivateArticle() throws -> (start: XCUIElement, article: XCUIElement) {
-        _ = try openReadingFixture()
-        let start = openBlankPrivateTab()
+    private func centerOlderPrivateTab() -> (older: XCUIElement, current: XCUIElement) {
+        _ = openBlankPrivateTab()
+        _ = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
-        let article = app.buttons["Private tab, Reading fixture"].firstMatch
+        func card(inUse: Bool) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label == 'Private tab, Start Page' AND isSelected == %@",
+                                             NSNumber(value: inUse)))
+                .firstMatch
+        }
+        let (older, current) = (card(inUse: false), card(inUse: true))
         let center = windowFrame.midX
-        start.waitForFrame { abs($0.midX - center) <= 2 }
-        start.dragPageRight()
-        article.waitForFrame { abs($0.midX - center) <= 2 }
-        return (start, article)
+        current.waitForFrame { abs($0.midX - center) <= 2 }
+        current.dragPageRight()
+        older.waitForFrame { abs($0.midX - center) <= 2 }
+        return (older, current)
     }
 
     @MainActor
-    func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
-        let (start, article) = try centerPrivateArticle()
-        article.swipeUp()
-        XCTAssertTrue(article.disappears())
-        XCTAssertTrue(start.isHittable)
-        XCTAssertEqual(start.frame.midX, windowFrame.midX, accuracy: 2)
+    func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() {
+        let (older, current) = centerOlderPrivateTab()
+        older.swipeUp()
+        XCTAssertTrue(older.disappears())
+        XCTAssertTrue(current.isHittable)
+        XCTAssertEqual(current.frame.midX, windowFrame.midX, accuracy: 2)
     }
 
     @MainActor
@@ -169,16 +176,16 @@ final class TabOverviewUITests: BrowserUITests {
     }
 
     @MainActor
-    func testConfirmingAPullInPrivateClosesOnlyThePrivateStack() throws {
-        let (start, article) = try centerPrivateArticle()
+    func testConfirmingAPullInPrivateClosesOnlyThePrivateStack() {
+        let (older, current) = centerOlderPrivateTab()
         let regular = app.segmentedControls.buttons.element(boundBy: 1)
         let before = regular.label
-        pullPastFirstCard(article)
+        pullPastFirstCard(older)
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
         XCTAssertTrue(confirm.appears())
         confirm.answerAlert()
-        XCTAssertTrue(article.disappears())
-        XCTAssertTrue(start.disappears())
+        XCTAssertTrue(older.disappears())
+        XCTAssertTrue(current.disappears())
         XCTAssertTrue(app.buttons["New private tab"].exists)
         XCTAssertEqual(regular.label, before)
     }
