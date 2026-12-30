@@ -644,7 +644,11 @@ final class BrowserProfiles: ObservableObject {
             await profile.indexing?.value
             await profile.painting?.value
             await profile.systemLibrary?.finishPublishing()
-            await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            // A store in memory goes with its profile. Clearing it waits for WebKit's processes, which can be suspended
+            // once no page is on screen.
+            if profile.websiteDataStore.isPersistent {
+                await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            }
         }
         // Profile.windows holds weak references. Retain every parked store through retirement.
         parked.removeAll()
