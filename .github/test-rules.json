@@ -257,8 +257,8 @@
     "heavy-settings-launch": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,
-      "patterns": ["sendFollowedSample\\([^\\n]*\\)\\s*closeWithDone\\(\\)\\s*(?:sendFollowedSample|openSettings)\\("],
-      "message": "test-audit heavy: seed reports through launchSettings for downstream Settings checks. Reserve live submissions for journeys that exercise them."
+      "patterns": ["\\[\"(?:feedback\\.sendButton|Send Report)\"\\]"],
+      "message": "test-audit heavy: seed reports through launchSettings. Filling in and sending the form takes 13 s on a hosted iPad, and FeedbackHostedTests owns it."
     },
     "ready-profile-settings-return": {
       "paths": ["UITests/SettingsUITests.swift"],

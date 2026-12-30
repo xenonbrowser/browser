@@ -327,6 +327,21 @@ final class FeedbackHostedTests: HostedView {
         try await control("First seen", in: window, prefix: true)
     }
 
+    func testDoneKeepsFeedbackSentUntilItsSheetCloses() async throws {
+        let window = try await general(try await browser())
+        try await submit(in: window)
+        try await press("Send Report", in: window)
+        try await awaitElement("Feedback Sent", in: window)
+        let sheet = try await presentedController(UIViewController.self, in: window)
+        try await press("Done", in: window)
+        var formReturned = false
+        try await awaitCondition("Feedback Sent closed") {
+            formReturned = formReturned || self.accessible("feedback.message", in: window) != nil
+            return sheet.presentingViewController == nil
+        }
+        XCTAssertFalse(formReturned, "The empty form must not come back in the closing sheet")
+    }
+
     func testAlwaysFollowSettingOffersSkipAfterRelaunch() async throws {
         let host = try await browser()
         let settings = try host.mount(.settings(.feedback), variant: portrait)
