@@ -94,8 +94,9 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         XCTAssertTrue(app.staticTexts["Private Browsing"].appears())
         // A new tab starts with its address being typed; the swipe belongs to the address at rest.
-        endAddressEditing()
-        app.textFields.firstMatch.swipeRight()
+        let address = app.textFields.firstMatch
+        endAddressEditing(resting: address)
+        address.dragPageRight()
         XCTAssertTrue(article.appears())
     }
 
@@ -105,26 +106,24 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(regular.appears())
         // A drag across a card browses the stack. Drag the group page above its picker instead.
         let pager = app.scrollViews["browser.previewGrid"]
-        let y = app.segmentedControls.firstMatch.frame.minY - pager.frame.minY - 12
-        let left = pager.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: y))
-        let right = left.withOffset(CGVector(dx: pager.frame.width * 0.6, dy: 0))
-        left.press(forDuration: 0.05, thenDragTo: right)
+        let picker = app.segmentedControls.firstMatch
+        pager.dragPageRight(above: picker)
         // A page with no tabs says what it is for, and has no tab to go back to.
         let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
         XCTAssertTrue(app.staticTexts[purpose].appears())
         XCTAssertTrue(app.buttons["New private tab"].exists)
-        right.press(forDuration: 0.05, thenDragTo: left)
+        pager.dragPageLeft(above: picker)
         XCTAssertTrue(app.buttons["New tab"].appears())
         XCTAssertTrue(regular.isHittable)
     }
 
     /// A private tab on its Start Page, for checks of the stack itself. Load a page only when a check reads it or
     /// must tell two cards apart: on hosted iPads its load was the stage that failed before any gesture ran.
+    /// Tabs is at rest on return: tapped while the toolbar slid back, the tap once landed on the button above it.
     @MainActor
     private func openBlankPrivateTab() -> XCUIElement {
         openPrivateTab()
-        endAddressEditing()
+        endAddressEditing(resting: app.buttons["Tabs"].firstMatch)
         return app.buttons["Private tab, Start Page"].firstMatch
     }
 
@@ -136,7 +135,7 @@ final class TabOverviewUITests: BrowserUITests {
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
         let center = windowFrame.midX
         start.waitForFrame { abs($0.midX - center) <= 2 }
-        start.swipeRight()
+        start.dragPageRight()
         article.waitForFrame { abs($0.midX - center) <= 2 }
         return (start, article)
     }
@@ -209,7 +208,7 @@ final class TabOverviewUITests: BrowserUITests {
         let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
         XCTAssertTrue(card.appears())
-        card.swipeLeft()
+        card.dragLeft()
         XCTAssertTrue(card.disappears())
         // The swipe took the card and did not turn the page: the private tabs are still up, now empty.
         XCTAssertTrue(app.buttons["New private tab"].exists)

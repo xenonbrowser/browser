@@ -565,7 +565,7 @@
     "ready-stack-swipe": {
       "paths": ["UITests/TabOverviewUITests.swift"],
       "multiline": true,
-      "patterns": ["\\.swipe(?:Right|Left)\\(\\)\\s+XCTAssertTrue\\(\\w+\\.appears\\(\\)\\)\\s+(?:XCTAssertEqual\\(\\w+\\.frame\\.midX|pullPastFirstCard\\()"],
+      "patterns": ["\\.drag(?:Page)?(?:Right|Left)\\([^\\n]*\\)\\s+XCTAssertTrue\\(\\w+\\.appears\\(\\)\\)\\s+(?:XCTAssertEqual\\(\\w+\\.frame\\.midX|pullPastFirstCard\\()"],
       "message": "test-audit ready: wait for the destination card to reach the center before checking its position or starting another gesture."
     },
     "ready-menu-scope": {
@@ -781,13 +781,19 @@
       "message": "test-audit ready: expand a half-height Website Settings sheet before flipping a switch, since iPadOS can absorb the tap as a sheet gesture."
     },
     "ready-pan-swipe": {
-      "paths": [
-        "UITests/SettingsUITests.swift"
-      ],
+      "paths": ["UITests"],
       "patterns": [
         "\\.swipe(?:Left|Right)\\("
       ],
-      "message": "test-audit ready: XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last with the lift, so the walkthrough and What's New pagers and their practice pans never move. Use dragPageLeft, dragPageRight or dragLeft."
+      "message": "test-audit ready: XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last with the lift, so a pager, card or practice pan never follows it. Use dragPageLeft, dragPageRight or dragLeft."
+    },
+    "ready-pager-drag": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "\\.scrollViews\\b(?:(?!\\n    \\})[\\s\\S])*?\\.press\\(forDuration:[^,\\n]*,\\s*thenDragTo:\\s*[^,\\n]*\\)\\s*\\n"
+      ],
+      "message": "test-audit ready: a drag without a velocity slows down before it lifts, so a pager turns only if the drag passed its middle, and a loaded simulator that starts the pan late leaves it short. Use dragPageLeft or dragPageRight, with above: when the middle row belongs to another gesture."
     },
     "ready-walkthrough-swipe": {
       "paths": ["UITests/SettingsUITests.swift"],
