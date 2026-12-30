@@ -7,6 +7,7 @@ struct BangSettings: View {
     @Environment(\.browserAnimation) private var motion
     @State private var editing: SearchEngineEditor.Subject?
     @State private var filter = BangFilter()
+    @State private var atBottom = false
     @State var search: BangSearch
     // A row's shortcut and identity must change in the same list transaction.
     @State private var results: (keys: [String], resolver: BangResolver, removed: Bool)?
@@ -38,6 +39,12 @@ struct BangSettings: View {
                 }
             }
         }
+        // Keep the visible edge fixed while the native list closes a gap. Seeking the
+        // bottom on every edit would also pull someone browsing the middle of the list.
+        .defaultScrollAnchor(atBottom ? .bottom : nil, for: .sizeChanges)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y > 0 && geometry.visibleRect.maxY >= geometry.contentSize.height - 1
+        } action: { _, bottom in atBottom = bottom }
         .overlay {
             if !home && results?.keys.isEmpty == true {
                 if !filter.query.isEmpty {
@@ -84,8 +91,8 @@ struct BangSettings: View {
         }
         .onAppear { refresh() }
         .onChange(of: filter) { refresh() }
-        .onChange(of: bangs.custom) { refresh() }
-        .onChange(of: bangs.removed) { refresh() }
+        .onChange(of: bangs.custom) { refresh(edited: true) }
+        .onChange(of: bangs.removed) { refresh(edited: true) }
         .onDisappear { search.cancel() }
     }
 
@@ -128,7 +135,7 @@ struct BangSettings: View {
         .help(title)
     }
 
-    private func refresh() {
+    private func refresh(edited: Bool = false) {
         guard !home else {
             search.cancel()
             results = nil
@@ -138,10 +145,10 @@ struct BangSettings: View {
         let snapshot = resolver
         search.update(requested, bangs: bangs) { keys in
             guard filter == requested else { return }
-            // The swipe owns its animation. Animating the resulting diff again moves the
-            // outgoing cell over the last row as UIKit clamps the scroll offset.
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
+            // Let the row transition and the bottom anchor move together. A separate
+            // scroll-offset adjustment would move the last row a second time.
+            var transaction = Transaction(animation: edited ? motion : nil)
+            if edited { transaction.scrollContentOffsetAdjustmentBehavior = .disabled }
             withTransaction(transaction) { results = (keys, snapshot, requested.source == .removed) }
         }
     }

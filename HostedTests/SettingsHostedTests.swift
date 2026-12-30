@@ -99,19 +99,31 @@ final class SettingsHostedTests: HostedView {
             _ = try await settledElement(star, in: window) { $0.accessibilityFrame.midX < row.midX - 32 }
             let last = try await settledElement("Favorite !xbps", in: window)
             let view = try XCTUnwrap(list as? UICollectionView)
-            let point = view.convert(last.accessibilityActivationPoint, from: window.screen.coordinateSpace)
-            let cell = try XCTUnwrap(view.cellForItem(at: XCTUnwrap(view.indexPathForItem(at: point))))
-            let before = cell.convert(cell.bounds, to: window).midY
+            func cell(_ star: NSObject) throws -> UICollectionViewCell {
+                let point = view.convert(star.accessibilityActivationPoint, from: window.screen.coordinateSpace)
+                return try XCTUnwrap(view.cellForItem(at: XCTUnwrap(view.indexPathForItem(at: point))))
+            }
+            let anchor = try cell(last)
+            let neighbor = try cell(await settledElement("Favorite !perdola", in: window))
+            let before = anchor.convert(anchor.bounds, to: window).midY
+            let prior = neighbor.convert(neighbor.bounds, to: window).midY
+            var positions = [CGFloat]()
             try await gesture(in: window, from: CGPoint(x: row.midX, y: row.midY))
             var settled = Stillness<CGFloat>()
             var movement: CGFloat = 0
             try await awaitCondition("Last result settled after removing !" + key) {
-                guard let layer = cell.layer.presentation(), let screen = window.layer.presentation() else { return false }
+                guard let layer = anchor.layer.presentation(), let moving = neighbor.layer.presentation(),
+                      let screen = window.layer.presentation() else { return false }
                 let y = layer.convert(layer.bounds, to: screen).midY
+                let position = moving.convert(moving.bounds, to: screen).midY
+                positions.append(position)
                 movement = max(movement, abs(y - before))
                 return host.browser.profile.preferences.bangs.removed.contains(key)
-                    && self.accessible(star, in: window) == nil && settled.settles(at: y)
+                    && self.accessible(star, in: window) == nil && settled.settles(at: position)
             }
+            let final = try XCTUnwrap(positions.last)
+            XCTAssertTrue(positions.contains { $0 > prior + 2 && $0 < final - 2 },
+                          "The gap snapped shut for !\(key): \(prior) → \(positions)")
             XCTAssertLessThanOrEqual(movement, 2, "The last result jumped while removing !" + key)
         }
         let previous = try await settledElement("Favorite !perdola", in: window)
