@@ -100,6 +100,7 @@ struct WalkthroughPosition<Page: Hashable> {
 /// Pages side by side, turned with a swipe. A single page stays still.
 struct WalkthroughPager<Page: Hashable, Content: View>: View {
     @Environment(BrowserStore.self) private var browser
+    @Environment(\.browserAnimation) private var motion
     @Binding var position: WalkthroughPosition<Page>
     let pages: [Page]
     /// Builds the pages again at each new width. Without it they keep their state and settle on the page in view.
@@ -108,6 +109,8 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
     @ViewBuilder let content: (Page, CGSize) -> Content
     /// Pages someone has come past, which keep their state.
     @State private var passed: Set<Page> = []
+    /// The page the scroll view was last sent to. It follows `position.page`.
+    @State private var target: Page?
 
     /// The pages from one to another and those beside them, so that a swipe or a jump never crosses an empty page.
     private func around(_ start: Page, _ end: Page) -> ArraySlice<Page> {
@@ -136,15 +139,17 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                                 }
                                 .frame(width: viewport.size.width, height: viewport.size.height)
                                 // Scroll position can name a page before its controls reach their tap targets.
-                                .accessibilityHidden(item != position.page || position.paging)
+                                .accessibilityHidden(item != position.page || item != target || position.paging)
                             }
                         }
                         .scrollTargetLayout()
                     }
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: Binding<Page?>(get: { position.page }, set: { if let target = $0 { position.page = target } }),
-                                    anchor: rebuilds ? .center : nil)
+                    .scrollPosition(id: Binding<Page?>(get: { target ?? position.page }, set: {
+                        guard let page = $0 else { return }
+                        (target, position.page) = (page, page)
+                    }), anchor: rebuilds ? .center : nil)
                     .onScrollPhaseChange { _, phase in
                         position.paging = phase != .idle
                         if phase == .interacting { position.swipeStart = position.page }
@@ -163,7 +168,16 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                         position.paging = false
                         pager.settle(on: position.page)
                     }
-                    .onChange(of: position.page, initial: true) { old, new in passed.formUnion(around(old, new)) }
+                    .onChange(of: position.page, initial: true) { old, new in
+                        passed.formUnion(around(old, new))
+                        guard old != new else { return target = new }
+                        // SwiftUI can drop a scroll asked for while it handles a quick tap, which leaves the dots a page
+                        // ahead. The next turn of the main loop takes it.
+                        Task {
+                            guard target != position.page else { return }
+                            withAnimation(motion) { target = position.page }
+                        }
+                    }
                     .onChange(of: viewport.size) { _, _ in
                         if !rebuilds { pager.settle(on: position.page) }
                     }
