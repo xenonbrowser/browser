@@ -1,5 +1,6 @@
 import FeedbackIntakeClient
 import Foundation
+import ImageIO
 import Observation
 
 /// Browser-specific quick problem chips offered in Page Problem feedback mode.
@@ -170,7 +171,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
 
     public func canAttachPage(tabURL: URL?, isPrivate: Bool) -> Bool {
         mode == .pageProblem && !isPrivate && pageContext?.isPrivate != true && tabURL != nil && tabURL == pageContext?.url
-            && !images.contains { $0.contentType == FeedbackImageFormat.png.rawValue } && remainingImageSlots > 0
+            && !images.contains(where: isPageScreenshot) && remainingImageSlots > 0
     }
 
     public var selectionSummary: String {
@@ -193,6 +194,15 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public var hasVisibleAreaImage: Bool { images.contains { visibleAreaImages?.contains($0.id) == true } }
     fileprivate mutating func noteVisibleArea(in image: PreparedFeedbackImage) {
         visibleAreaImages = (visibleAreaImages ?? []).union([image.id])
+    }
+    /// Page screenshots saved as JPEG to fit the attachment limit. Every other one is a PNG, and photos never are.
+    private var jpegPageScreenshots: Set<UUID>?
+    fileprivate func isPageScreenshot(_ image: PreparedFeedbackImage) -> Bool {
+        image.contentType == FeedbackImageFormat.png.rawValue || jpegPageScreenshots?.contains(image.id) == true
+    }
+    fileprivate mutating func notePageScreenshot(_ image: PreparedFeedbackImage) {
+        guard !isPageScreenshot(image) else { return }
+        jpegPageScreenshots = (jpegPageScreenshots ?? []).union([image.id])
     }
     // A fix this device already has didn’t work. Older drafts have no marker.
     private var stillHappening: Bool?
@@ -1008,8 +1018,9 @@ public final class XenonFeedbackStore {
     }
 
     /// Bind the whole selection before the picker or page snapshot provider suspends. `visibleAreaOnly` is read once
-    /// the image has arrived, and saved with it.
-    public func imageImporter(format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false })
+    /// the image has arrived, and saved with it. A `wholePage` capture keeps its size, so its text stays readable.
+    public func imageImporter(format: FeedbackImageFormat, wholePage: Bool = false,
+                              visibleAreaOnly: @escaping @MainActor () -> Bool = { false })
         -> @MainActor (Data?) async -> Void {
         let requestID = draft.requestId
         // Clear an old error once per selection. A later success must not hide a failed sibling.
@@ -1022,7 +1033,7 @@ public final class XenonFeedbackStore {
                     : "Couldn’t load a photo. Try choosing it again."
                 return
             }
-            await self.addImage(data, format: format, visibleAreaOnly: visibleAreaOnly())
+            await self.addImage(data, format: format, wholePage: wholePage, visibleAreaOnly: visibleAreaOnly())
         }
     }
 
@@ -1034,7 +1045,7 @@ public final class XenonFeedbackStore {
     }
 
     @discardableResult
-    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, visibleAreaOnly: Bool = false,
+    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg, wholePage: Bool = false, visibleAreaOnly: Bool = false,
                   replacing original: PreparedFeedbackImage? = nil) async -> Bool {
         guard isEditable else { return false }
         guard original != nil || draft.remainingImageSlots > 0 else {
@@ -1047,7 +1058,12 @@ public final class XenonFeedbackStore {
             if let original { return draft.images.contains(original) }
             return draft.remainingImageSlots > 0
         }
-        let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
+        // Markup returns the attachment at the size it was prepared to.
+        let keepsSize = wholePage || original != nil
+        let prepared = await Task.detached {
+            keepsSize ? FeedbackImagePreparer.prepareKeepingSize(data, format: format)
+                : FeedbackImagePreparer.prepare(data, format: format)
+        }.value
         guard stillEditing() else { return false }
         guard let prepared else {
             if original == nil { imageError = "This image could not be used." }
@@ -1064,6 +1080,7 @@ public final class XenonFeedbackStore {
         }
         // The sheet can close or another window can edit the draft during the write.
         guard stillEditing(), edit({ draft in
+            if format == .png || original.map(draft.isPageScreenshot) == true { draft.notePageScreenshot(image) }
             if let original {
                 guard let index = draft.images.firstIndex(of: original) else { return }
                 draft.images[index] = image
@@ -1373,6 +1390,32 @@ extension FileManager {
         var protection = URLResourceValues()
         protection.isExcludedFromBackup = true
         try folder.setResourceValues(protection)
+    }
+}
+
+private extension FeedbackImagePreparer {
+    /// The most pixels a whole page capture can have (`PageDocument.canDraw`).
+    static let maxPixels = 16 * 1024 * 1024
+
+    /// Limits the short side and the total pixels, so a tall page keeps its width. An image over the attachment
+    /// limit becomes a JPEG, then shrinks until it fits.
+    static func prepareKeepingSize(_ data: Data, format: FeedbackImageFormat) -> (image: PreparedFeedbackImage, data: Data)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Double,
+              let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { return nil }
+        let scale = min(1, Double(maxPixelSize) / min(width, height), (Double(maxPixels) / (width * height)).squareRoot())
+        var longest = Int(max(width, height) * scale)
+        // Each attempt frees its bitmap before the next one.
+        func attempt(_ format: FeedbackImageFormat) -> (image: PreparedFeedbackImage, data: Data)? {
+            autoreleasepool { prepare(data, format: format, maxPixelSize: longest) }
+        }
+        if format == .png, let png = attempt(.png) { return png }
+        while longest > maxPixelSize {
+            if let jpeg = attempt(.jpeg) { return jpeg }
+            longest = longest * 3 / 4
+        }
+        return attempt(.jpeg)
     }
 }
 

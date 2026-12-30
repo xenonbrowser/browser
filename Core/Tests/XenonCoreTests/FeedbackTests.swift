@@ -451,19 +451,34 @@ final class FeedbackTests: XCTestCase {
         await settle { !FileManager.default.fileExists(atPath: stagedFile.path) }
     }
 
-    private func fixtureImage() throws -> Data {
+    /// Noise is the hardest picture to compress.
+    private func fixtureImage(width: Int = 8, height: Int = 8, noise: Bool = false) throws -> Data {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let alpha: CGImageAlphaInfo = noise ? .noneSkipLast : .premultipliedLast
         let ctx = try XCTUnwrap(CGContext(
-            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
-            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: colorSpace, bitmapInfo: alpha.rawValue
         ))
+        if noise { arc4random_buf(try XCTUnwrap(ctx.data), width * height * 4) }
         let cgImage = try XCTUnwrap(ctx.makeImage())
         let imgData = NSMutableData()
         let dest = try XCTUnwrap(CGImageDestinationCreateWithData(imgData, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(dest, cgImage, nil)
+        let camera = [kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: "Private"]]
+        CGImageDestinationAddImage(dest, cgImage, camera as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(dest))
 
         return imgData as Data
+    }
+
+    @MainActor
+    private func attachment(_ image: PreparedFeedbackImage, in store: XenonFeedbackStore) async throws
+        -> (size: [Int], comment: String?) {
+        let saved = await store.imageData(for: image)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(saved) as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        return (try [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight].map { try XCTUnwrap(properties[$0] as? Int) },
+                exif?[kCGImagePropertyExifUserComment] as? String)
     }
 
     @MainActor
@@ -813,6 +828,48 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(restored.draft.hasVisibleAreaImage, "The note must follow its screenshot through markup and a relaunch")
         restored.removeImage(edited.id)
         XCTAssertFalse(restored.draft.hasVisibleAreaImage)
+    }
+
+    @MainActor
+    func testWholePageScreenshotKeepsItsSizeThroughMarkup() async throws {
+        let store = XenonFeedbackStore(endpoint: nil, defaults: makeIsolatedDefaults(), directory: makeTemporaryDirectory())
+        let page = try fixtureImage(width: 390, height: 8_000)
+        await store.imageImporter(format: .png, wholePage: true)(page)
+        let screenshot = try XCTUnwrap(store.draft.images.first)
+        let attached = try await attachment(screenshot, in: store)
+        XCTAssertEqual(attached.size, [390, 8_000])
+        XCTAssertNil(attached.comment)
+        let replaced = await store.replaceImage(screenshot, with: page)
+        XCTAssertTrue(replaced)
+        let marked = try await attachment(try XCTUnwrap(store.draft.images.first), in: store)
+        XCTAssertEqual(marked.size, [390, 8_000])
+        XCTAssertNil(marked.comment)
+        await store.imageImporter(format: .png)(page)
+        await store.imageImporter(format: .jpeg)(page)
+        XCTAssertEqual(store.draft.images.count, 3)
+        for image in store.draft.images.dropFirst() {
+            let size = try await attachment(image, in: store).size
+            XCTAssertEqual(size.last, 2_560, "Current View, photos and shared images keep their limit")
+        }
+    }
+
+    @MainActor
+    func testLargestWholePageScreenshotFitsTheAttachmentLimit() async throws {
+        let store = XenonFeedbackStore(endpoint: nil, defaults: makeIsolatedDefaults(), directory: makeTemporaryDirectory())
+        let url = try XCTUnwrap(URL(string: "https://example.org"))
+        store.open(mode: .pageProblem, pageContext: .init(url: url, isPrivate: false))
+        // The tallest capture, at the most pixels one can have.
+        let page = try fixtureImage(width: 512, height: 32_768, noise: true)
+        await store.imageImporter(format: .png, wholePage: true)(page)
+        let screenshot = try XCTUnwrap(store.draft.images.first)
+        XCTAssertEqual(screenshot.contentType, FeedbackImageFormat.jpeg.rawValue)
+        XCTAssertLessThanOrEqual(screenshot.bytes, FeedbackImagePreparer.maxBytes)
+        let size = try await attachment(screenshot, in: store).size
+        XCTAssertGreaterThan(try XCTUnwrap(size.last), FeedbackImagePreparer.maxPixelSize)
+        XCTAssertFalse(store.draft.canAttachPage(tabURL: url, isPrivate: false), "A JPEG is still the page’s one screenshot")
+        let replaced = await store.replaceImage(screenshot, with: try fixtureImage())
+        XCTAssertTrue(replaced)
+        XCTAssertFalse(store.draft.canAttachPage(tabURL: url, isPrivate: false))
     }
 
     @MainActor

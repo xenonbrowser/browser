@@ -544,7 +544,7 @@ struct FeedbackComposerView: View {
         // A tab card may predate the page's first paint. Capture only on request,
         // and only if the tab still shows the page this draft was opened for.
         var visibleAreaOnly = false
-        importImages(.png, visibleAreaOnly: { visibleAreaOnly }, sources: [{
+        importImages(.png, wholePage: wholePage, visibleAreaOnly: { visibleAreaOnly }, sources: [{
             guard let tab, tab.url == draft.pageContext?.url else { return nil }
             guard wholePage else { return await tab.snapshots.captureFeedbackSnapshot() }
             let capture = await tab.captureWholePageForFeedback()
@@ -566,10 +566,11 @@ struct FeedbackComposerView: View {
         })
     }
 
-    private func importImages(_ format: FeedbackImageFormat, visibleAreaOnly: @escaping @MainActor () -> Bool = { false },
+    private func importImages(_ format: FeedbackImageFormat, wholePage: Bool = false,
+                              visibleAreaOnly: @escaping @MainActor () -> Bool = { false },
                               sources: [@MainActor () async throws -> Data?]) {
         guard transfer == nil else { return }
-        let attach = store.imageImporter(format: format, visibleAreaOnly: visibleAreaOnly)
+        let attach = store.imageImporter(format: format, wholePage: wholePage, visibleAreaOnly: visibleAreaOnly)
         transfer = Task {
             defer {
                 if !Task.isCancelled {

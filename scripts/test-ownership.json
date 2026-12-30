@@ -212,7 +212,8 @@
       "XenonUITests/EdgeToolbarUITests/testFeedbackColorPickerCoversTheMarkupRailOnTheDuoCover",
       "XenonUITests/EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays",
       "XenonUITests/EdgeToolbarUITests/testPrivateLockClosesAnOpenFeedbackScreenshot",
-      "XenonTests/EdgeToolbarHostedTests/testPastedImagesAttachToTheReportUpToTheLimit"
+      "XenonTests/EdgeToolbarHostedTests/testPastedImagesAttachToTheReportUpToTheLimit",
+      "XenonTests/FeedbackHostedTests/testMarkupKeepsTheSizeAndStrokesOfAPageTallerThanATexture"
     ],
     "crashReview": "XenonTests/FeedbackHostedTests/testUnexpectedCloseOpensCrashReportForReview",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
