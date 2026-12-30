@@ -38,7 +38,7 @@ final class PrivacyController {
     @ObservationIgnored private var lockGeneration = 0
 
     static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
-    static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
+    nonisolated static let excludeAdultSitesKey = "xenon.privacy.excludeAdultSites"
     static let historyLockKey = "xenon.privacy.lockHistory"
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
@@ -361,6 +361,8 @@ final class PrivacyController {
         // before then replays the purge, even for a removal during launch.
         let generation = lockGeneration
         await profile.restoreSettings?.value
+        // Pages of a window that has closed are checked against the rule only as they are saved.
+        await profile.closedWindowMove?.value
         for window in profile.windows.allObjects { await window.tabManager.restoreMetadata?.value }
         profile.purgeClosedTabs()
         await profile.hydrateLibrary?.value

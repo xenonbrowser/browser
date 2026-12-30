@@ -288,8 +288,8 @@ final class BrowserApplication: NSObject, UIApplicationDelegate, UNUserNotificat
                         in profile: BrowserStore.Profile = BrowserApplication.profile) {
         for sceneID in sceneIDs where !connected.contains(sceneID) {
             if profile === Self.profile {
-                BrowserScene.disconnected.removeValue(forKey: sceneID)
                 profiles.discard(sceneID)
+                BrowserScene.disconnected.removeValue(forKey: sceneID)
             } else {
                 profile.discard(sceneID: sceneID)
             }

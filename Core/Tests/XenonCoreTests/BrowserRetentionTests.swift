@@ -373,6 +373,52 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertTrue(restored.tabManager.recentlyClosed.isEmpty)
     }
 
+    /// Another window of the profile exists, but iOS has not connected it, so the pages wait for the next one.
+    func testClearingReachesPagesThatWaitForTheNextWindow() async throws {
+        let page = URL(string: "https://closed.example/")!
+        let clears: [(name: String, clear: @MainActor (BrowserStore.Profile) -> Void, left: [URL])] = [
+            ("nothing", { _ in }, [page]),
+            ("everything", { _ = $0.clearClosedTabs(in: nil) }, []),
+            ("a range", { _ = $0.clearClosedTabs(in: Date.distantPast..<Date.distantFuture) }, []),
+        ]
+        // Clearing can come while the pages are being saved, once they are, or while the next window takes them.
+        enum Timing: CaseIterable { case saving, saved, taking }
+        for ((name, clear, left), timing) in clears.flatMap({ clear in Timing.allCases.map { (clear, $0) } }) {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            fixture.defaults.set("away", forKey: BrowserStore.Keys.originalScene)
+            fixture.defaults.set(["away"], forKey: BrowserStore.Keys.scenes)
+            let window = fixture.launch(sceneID: "gone")
+            await window.tabManager.finishRestoration()
+            window.open(page)
+            window.profile.discard(sceneID: "gone")
+            if timing != .saving { await window.profile.closedWindowMove?.value }
+            if timing != .taking { clear(window.profile) }
+            let started = expectation(description: "The waiting pages are being read")
+            let release = DispatchSemaphore(value: 0)
+            if timing == .taking {
+                await window.profile.snapshots.finish()
+                fixture.defaults.afterClosedRead = {
+                    started.fulfill()
+                    if release.wait(timeout: .now() + 15) != .success { XCTFail("The read was never released") }
+                }
+            } else {
+                started.fulfill()
+            }
+            let next = fixture.launch(sceneID: "away", sharing: window)
+            await fulfillment(of: [started], timeout: 15)
+            if timing == .taking {
+                clear(window.profile)
+                release.signal()
+            }
+            await next.tabManager.finishRestoration()
+            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name) while \(timing)")
+            let third = fixture.launch(sceneID: "third", sharing: window)
+            await third.tabManager.finishRestoration()
+            XCTAssertTrue(third.tabManager.recentlyClosed.isEmpty, "Clearing \(name) while \(timing)")
+        }
+    }
+
     func testRangeClearUsesCloseAndSearchTimesAcrossLaunches() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
