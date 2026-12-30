@@ -402,9 +402,10 @@ class HostedView: BrowserSessionTestCase {
         try XCTUnwrap(frontController(in: window)?.view)
     }
 
-    /// Finds and settles the element in one wait. A lazy list can drop a row it has just shown, and only
-    /// another scroll brings that row back.
-    func requireElementScrolling(_ name: String, in window: UIWindow, matching matches: @escaping (NSObject) -> Bool = { _ in true },
+    /// Pass `atRest` before tapping a row. A lazy list can drop a row it has just shown, and only another
+    /// scroll brings that row back, so finding and settling it is one wait.
+    func requireElementScrolling(_ name: String, in window: UIWindow, atRest: Bool = false,
+                                 matching matches: @escaping (NSObject) -> Bool = { _ in true },
                                  file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
         var match: NSObject?
@@ -417,7 +418,7 @@ class HostedView: BrowserSessionTestCase {
             guard let view = self.frontController(in: window)?.view else { return false }
             match = self.accessible(name, in: view, matching: visible)
                 ?? HostedAccessibility.picker(name, in: view, matching: visible)
-            if let match { return stillness.settles(at: match.accessibilityFrame) }
+            if let match { return !atRest || stillness.settles(at: match.accessibilityFrame) }
             let lists = self.elements(in: view) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
             guard let list = lists.filter({ $0.contentSize.height > $0.bounds.height })
                 .max(by: { $0.bounds.height < $1.bounds.height }), !list.isDragging, !list.isDecelerating else { return false }
@@ -560,8 +561,8 @@ extension HostedView {
             guard let sheet = window.rootViewController?.presentedViewController else { return false }
             return sheet.viewIfLoaded?.window === window && !sheet.isBeingPresented
         }
-        let row = try await requireElementScrolling(name, in: window, matching: { $0.accessibilityTraits.contains(.button) },
-                                                    file: file, line: line)
+        let row = try await requireElementScrolling(name, in: window, atRest: true,
+                                                    matching: { $0.accessibilityTraits.contains(.button) }, file: file, line: line)
         let frame = row.accessibilityFrame
         XCTAssertTrue(HostedAccessibility.activate(row), name, file: file, line: line)
         return frame
