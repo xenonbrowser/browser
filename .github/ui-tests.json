@@ -13,6 +13,7 @@
     "EdgeToolbarUITests/testEachDuoDisplayKeepsItsOwnBrowserLayout": {"boundary": "duo-hinge", "reason": "Folding and unfolding must switch the live browser between the two saved layouts."},
     "EdgeToolbarUITests/testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch": {"boundary": "cold-relaunch", "reason": "The dismissed tester tip must stay dismissed in a fresh app process."},
     "EdgeToolbarUITests/testFeedbackActionsUseTheLowerDuoRail": {"boundary": "duo-hinge", "reason": "The system cover window determines the usable lower rail for Send and Close."},
+    "EdgeToolbarUITests/testFeedbackColorPickerCoversTheMarkupRailOnTheDuoCover": {"boundary": "duo-hinge", "reason": "Apple's color picker comes from another process and must cover the rail of the live cover display."},
     "EdgeToolbarUITests/testFeedbackMarkupKeepsItsPensOnBothDuoDisplays": {"boundary": "duo-hinge", "reason": "The live PencilKit palette must follow the drawing across hinge changes."},
     "EdgeToolbarUITests/testFeedbackMarkupSavesTheSelectedAreaInTheAttachment": {"boundary": "e2e-smoke", "reason": "Draw with PencilKit, save and reopen the attachment to verify the actual ink."},
     "EdgeToolbarUITests/testMoveAsideLiftsTheAddressBesideTheClockOnTheDuoCover": {"boundary": "duo-hinge", "reason": "Moving controls aside changes the address position relative to the cover clock."},

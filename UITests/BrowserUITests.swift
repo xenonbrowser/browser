@@ -626,9 +626,13 @@ class BrowserUITests: XCTestCase {
 
     /// Skips a test of the Duo's cover layout on every other display, and holds the Duo upright by default. `scripts/test-selection.mjs`
     /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
-    func requireDuoCover(orientation: UIDeviceOrientation = .portrait) throws {
+    ///
+    /// A test that starts on a page launches it from `open`, so it launches upright. Turning Xenon after its launch
+    /// costs the turn, and the toolbars are still sliding into place when the next tap lands (XEN-851).
+    func requireDuoCover(orientation: UIDeviceOrientation = .portrait, opening open: () throws -> Void = {}) throws {
         try requireDuo()
         self.orientation = orientation
+        try open()
         // A half turn keeps the same dimensions, but XCTest can return while the window is still off its origin.
         let expected = orientation.isLandscape ? CGSize(width: 678, height: 466) : CGSize(width: 466, height: 678)
         app.windows.firstMatch.waitForFrame { $0 == CGRect(origin: .zero, size: expected) }
