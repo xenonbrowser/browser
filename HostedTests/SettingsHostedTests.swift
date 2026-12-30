@@ -78,7 +78,7 @@ final class SettingsHostedTests: HostedView {
         try await press("Close filter", in: window)
         let chip = try await settledElement("Remove filter github", in: window)
         let first = try await settledElement("Favorite !gh", in: window)
-        let list = try reader(for: first, in: window)
+        let list = try await reader(for: first, in: window)
         // Row heights become exact as they enter the viewport.
         try await awaitCondition("Last filtered result is inside the window") {
             let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
