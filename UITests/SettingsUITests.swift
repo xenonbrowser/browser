@@ -30,17 +30,15 @@ final class SettingsUITests: BrowserUITests {
         let narrow = height.frame
         let hinge = simulatorHinge()
         if hinge != nil {
-            let foldedWidth = windowFrame.width
             fold(to: .pi)
-            app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
         } else {
             orientation = .landscapeLeft
         }
         XCTAssertTrue(title.appears())
-        title.waitForRest()
-        captureHighlight("Expanded window")
         // Nothing takes touches while the system fades the inner display in.
         XCTAssertTrue(settles { title.isHittable }, "The selected page must stay on screen after resizing")
+        title.waitForRest()
+        captureHighlight("Expanded window")
         let close = app.buttons["Close What’s New"].frame
         let next = app.buttons["Next"].frame
         XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
@@ -51,6 +49,7 @@ final class SettingsUITests: BrowserUITests {
             fold(to: .zero)
         }
         orientation = .portrait
+        XCTAssertTrue(settles { title.isHittable && height.isHittable }, "The selected page must stay on screen after returning")
         title.waitForRest()
         height.waitForRest()
         captureHighlight("Restored window")
