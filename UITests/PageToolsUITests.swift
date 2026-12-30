@@ -89,21 +89,30 @@ final class PageToolsUITests: BrowserUITests {
 
     func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
         // Toolbar buttons open the private tab and the second pane's Website Settings in one tap each, not a walk
-        // through the page menu and a submenu. The menu item runs the same pane action. The regular tab still comes
-        // from the menu: the toolbar's New Tab keeps the current tab's privacy.
+        // through the page menu and a submenu. The menu item runs the same pane action.
         configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings"])
         let url = try readingFixture(title: "Companion fixture")
-        app.buttons["New Private Tab"].firstMatch.tap()
-        waitForAddressKeyboard()
+        let bookmark = "62E01356-D3F5-4CB1-A59B-639339DA3DE5"
+        seedLibrary("-browser.bookmarks.v1", Data("""
+        [{"id":"\(bookmark)","title":"Primary fixture","url":"\(url.absoluteString)primary","createdAt":720014400}]
+        """.utf8))
+        openPrivateTab()
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString + "primary")
+        let companion = app.webViews.staticTexts["Long article"]
+        XCTAssertTrue(companion.appears())
+        // A widget's link to a saved page opens it in a regular tab in front. Through the page menu and the address
+        // it took 10 s of a hosted iPad's 30 s budget (XEN-385). WebKit launches the page's process cold, up to 4 s,
+        // so the page loads while the test opens the split.
+        let saved = try XCTUnwrap(URL(string: "xenon://bookmark/" + bookmark))
+        awaitFixtureResponse(for: "/primary", createsPage: true) {
+            XCUIDevice.shared.system.open(saved)
+            XCTAssertTrue(companion.disappears(), "The saved page's tab did not come forward")
+            app.buttons["Tabs"].firstMatch.tap()
+            app.segmentedControls.buttons["Private"].tap()
+            app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
+            app.buttons["Open in Split View"].tap()
+        }
         XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
-        app.buttons["Tabs"].firstMatch.tap()
-        app.segmentedControls.buttons["Private"].tap()
-        app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
-        app.buttons["Open in Split View"].tap()
         let settings = app.buttons.matching(identifier: "Website Settings").element(boundBy: 1)
         XCTAssertTrue(settings.appears())
         settings.tap()
@@ -113,11 +122,5 @@ final class PageToolsUITests: BrowserUITests {
         report.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
         XCTAssertTrue(app.staticTexts[url.absoluteString].appears())
-        // A link from outside leaves the report up. Bookmarks waits until it closes.
-        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "xenon://bookmarks")))
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: uiTimeout))
-        XCTAssertTrue(app.staticTexts[url.absoluteString].isHittable)
-        app.navigationBars["Report a Problem"].buttons["Close"].tap()
-        XCTAssertTrue(app.navigationBars["Bookmarks"].appears())
     }
 }

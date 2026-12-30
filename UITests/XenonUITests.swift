@@ -36,8 +36,7 @@ final class XenonUITests: BrowserUITests {
             return ("text/html", Data((page + html).utf8))
         }
         origin = local
-        openTab(named: "New Tab")
-        openAddress(try local.url().absoluteString)
+        launchOntoRestoredPage(try local.url(), title: "Account")
         let account = app.webViews.links["Account"]
         XCTAssertTrue(account.appears())
         awaitFixtureResponse(for: "/account") { account.tap() }

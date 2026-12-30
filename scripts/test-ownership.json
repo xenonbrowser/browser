@@ -942,6 +942,7 @@
       "@returningProfile"
     ],
     "UI/BrowserRootView": [
+      "XenonTests/SettingsHostedTests/testALinkFromOutsideWaitsForTheOpenReport",
       "@duoLayoutNames",
       "@lockedCommands",
       "XenonTests/BrowserSessionTests/testExistingTesterSeesTheTipOverTheRestoredWebsite",
