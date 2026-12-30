@@ -1853,6 +1853,9 @@ extension BrowserSessionTests {
         window = try showingInFront(notices, of: browser, fixture)
         await spoken.next { browser.library.toggleReadingList("Secret", url) }
         XCTAssertEqual(spoken.texts.count, 4, "A notice shown again was read out again")
+        await spoken.next { tab.darkPageNotice = UUID() }
+        XCTAssertTrue(spoken.texts.last?.hasSuffix("Dismiss Dark Page explanation button") == true,
+                      "VoiceOver must hear how to dismiss the explanation")
     }
 
     func testALinkNoAppOpensIsReadOutEachTimeItFails() async throws {

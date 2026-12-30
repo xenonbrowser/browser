@@ -19,7 +19,11 @@
     } finally {
       for (const sheet of injected) sheet.disabled = false;
     }
-    return isDark(scheme);
+    const dark = isDark(scheme);
+    // Share this read with the main-frame controls. Reading again after applying
+    // the theme would see Dark Reader's own forced colour scheme.
+    globalThis.__xenonReportScheme?.(dark);
+    return dark;
   }
 
   // The choice belongs to the tab. Only the need to recolor belongs to this document.

@@ -349,9 +349,17 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         await completedNavigation(of: tab) { tab.goBack() }
         let back = try await paint()
         XCTAssertEqual(back, mixed)
+        _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+        tab.toggleDarkPage()
+        XCTAssertNil(browser.privacy.site(for: blue).darkPage, "The restored site is already dark")
+        XCTAssertTrue(tab.isDarkPage)
+        let previous = tab.documents
         await completedNavigation(of: tab) { tab.goForward() }
         let forward = try await paint()
         XCTAssertEqual(forward, light)
+        _ = try await view.callAsyncJavaScript("""
+            await webkit.messageHandlers.darkPages.postMessage({generation: previous, siteDark: true});
+            """, arguments: ["previous": previous], contentWorld: .defaultClient)
         tab.toggleDarkPage()
         let off = try await paint()
         XCTAssertEqual(off, original + ["rgb(0, 102, 255)", "rgb(255, 255, 255)"])
@@ -788,6 +796,18 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
 
         let secret = browser.tabManager.newTab(isPrivate: true, url: page)
         try await open(secret)
+        let view = secret.displayWebView()
+        func scheme(_ value: String) async throws {
+            _ = try await view.callAsyncJavaScript("""
+                document.documentElement.style.colorScheme = value;
+                await __xenonSettledBackground();
+                """, arguments: ["value": value], contentWorld: .defaultClient)
+        }
+        try await scheme("dark")
+        secret.toggleDarkPage()
+        XCTAssertNil(secret.darkPageOverride(for: page), "A site's own theme must not create a private override")
+        XCTAssertFalse(secret.isDarkPage)
+        try await scheme("light")
         secret.toggleDarkPage()
         _ = try await reloaded(secret)
         XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
