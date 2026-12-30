@@ -597,7 +597,7 @@ extension HostedView {
         let script = """
             const button = [...document.querySelectorAll('button')].find(b => b.textContent === name);
             const r = button.getBoundingClientRect();
-            return [r.x + scrollX, r.y + scrollY, r.width, r.height];
+            return [r.x + scrollX, r.y + scrollY, r.width, r.height, innerWidth];
             """
         var pending = false
         var result: Result<CGRect, Error>?
@@ -608,9 +608,13 @@ extension HostedView {
                 view.callAsyncJavaScript(script, arguments: ["name": name], in: nil, in: .page) { reply in
                     pending = false
                     if case let .failure(error) = reply { result = .failure(error); return }
-                    guard case let .success(value) = reply, let r = value as? [Double], r.count == 4 else { return }
+                    guard case let .success(value) = reply, let r = value as? [Double], r.count == 5 else { return }
                     // The scale a page reports can stay wrong after its window changes. The scroll view has the one on screen.
                     let zoom = view.scrollView.zoomScale
+                    // A busy page process keeps a fixed bar where the previous window size put it, then reports the new
+                    // size here before the scroll view shows it. Read again until both match the view on screen.
+                    guard abs(r[4] * zoom - view.bounds.width) < 1,
+                          view.scrollView.contentSize.width > view.bounds.width - 1 else { return }
                     let rect = CGRect(x: r[0] * zoom, y: r[1] * zoom, width: r[2] * zoom, height: r[3] * zoom)
                     let frame = view.scrollView.convert(rect, to: screen)
                     if !frame.isEmpty && ready(frame) { result = .success(frame) }
