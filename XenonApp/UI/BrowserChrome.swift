@@ -822,7 +822,7 @@ struct BrowserChrome: View {
                     Button(item.title, systemImage: item.symbol,
                            action: browser.haptics.toolbarAction(.tabs, perform: showTabs))
                 default:
-                    pillButton(item)
+                    pillButton(item, inMenu: true)
                 }
             }
         }
@@ -830,7 +830,7 @@ struct BrowserChrome: View {
         .help("More Toolbar Buttons")
     }
 
-    @ViewBuilder private func pillButton(_ button: ToolbarButton) -> some View {
+    @ViewBuilder private func pillButton(_ button: ToolbarButton, inMenu: Bool = false) -> some View {
         switch button {
         case .handle:
             handle
@@ -869,7 +869,7 @@ struct BrowserChrome: View {
             contextualButton(.pauseResume, onToolbar: true)
         default:
             let reload = button == .reload ? tab.reloadControl : nil
-            actionButton(button, title: reload?.title, symbol: reload?.symbol)
+            actionButton(button, title: reload?.title, symbol: reload?.symbol, inMenu: inMenu)
                 .disabled(!canPerform(button))
                 .help(button.title)
         }
@@ -909,8 +909,28 @@ struct BrowserChrome: View {
     }
 
     /// A button for the toolbar or a menu. The name and symbol can say what the action does right now.
-    private func actionButton(_ button: ToolbarButton, title: String? = nil, symbol: String? = nil) -> some View {
-        Button(title ?? button.title, systemImage: symbol ?? button.symbol, action: toolbarAction(button))
+    @ViewBuilder private func actionButton(_ button: ToolbarButton, title: String? = nil, symbol: String? = nil,
+                                           inMenu: Bool = false) -> some View {
+        if button == .darkPage && tab.siteIsDark {
+            Button(action: toolbarAction(button)) {
+                Label {
+                    Text(button.title).foregroundStyle(.secondary)
+                } icon: {
+                    // System menus supply their own tint. Keep the moon grey there too.
+                    if inMenu, let moon = UIImage(systemName: button.symbol) {
+                        Image(uiImage: moon.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal))
+                    } else {
+                        Image(systemName: button.symbol).foregroundStyle(.secondary).opacity(0.6)
+                    }
+                }
+                if inMenu { Text(BrowserTab.alreadyDarkTitle) }
+            }
+            .accessibilityLabel(button.title)
+            .accessibilityValue(BrowserTab.alreadyDarkTitle)
+            .accessibilityHint("Explains why Xenon leaves the colors unchanged.")
+        } else {
+            Button(title ?? button.title, systemImage: symbol ?? button.symbol, action: toolbarAction(button))
+        }
     }
 
     private func toolbarAction(_ button: ToolbarButton) -> () -> Void {
@@ -1104,7 +1124,7 @@ struct BrowserChrome: View {
                 Button(item.title, systemImage: item.symbol) { browser.tabManager.newTab(isPrivate: tab.isPrivate, url: tool) }
             }
         case (.darkPage, .some):
-            actionButton(.darkPage, title: tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page")
+            actionButton(.darkPage, title: tab.isDarkPage ? "Turn Off Dark Page" : "Turn On Dark Page", inMenu: true)
         case (.contentBlockers, let url?):
             let blocking = browser.privacy.shieldsAreEnabled(for: url, isPrivate: tab.isPrivate)
             actionButton(.contentBlockers, title: blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",

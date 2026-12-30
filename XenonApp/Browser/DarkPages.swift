@@ -26,6 +26,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     /// The page's top colour, and its bottom colours from left to right, as red, green and blue up to 255.
     /// Each is empty where the page has none to give.
     var onEdges: ((_ top: [Double], _ bottom: [Double]) -> Void)?
+    var onScheme: ((_ generation: Int, _ siteDark: Bool) -> Void)?
     /// The main document's dark theme is in place, or with `true`, a reloaded page is rebuilt and its pictures in view are drawn.
     var onThemed: ((_ pictured: Bool) -> Void)?
     /// The height, in CSS pixels, of the page a reload keeps on screen; `nil` when nothing is held.
@@ -176,6 +177,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+        if message.frameInfo.isMainFrame, let scheme = message.body as? [String: Any],
+           let generation = scheme["generation"] as? Int, let dark = scheme["siteDark"] as? Bool {
+            onScheme?(generation, dark)
+            return replyHandler(nil, nil)
+        }
         if message.frameInfo.isMainFrame, let edges = message.body as? [[Double]], edges.count == 2,
            edges[0].isEmpty || edges[0].count == 3, edges[1].count.isMultiple(of: 3), edges[1].count <= 15 {
             onEdges?(edges[0], edges[1])

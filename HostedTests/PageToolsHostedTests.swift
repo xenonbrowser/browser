@@ -11,6 +11,25 @@ import XenonCore
 final class PageToolsHostedTests: HostedView {
     private let portrait = HostedVariant(size: HostedSize.padPortrait)
 
+    func testDarkPageExplainsTheSitesThemeWithoutSavingAChoice() async throws {
+        let site = try LocalPageFixture { _ in
+            ("text/html", Data("<!doctype html><meta name=color-scheme content=dark><body>Night sky</body>".utf8))
+        }
+        let host = try await toolbarBrowser("tabs,handle,darkPage")
+        try await host.load(site)
+        let window = try host.mount(.browser, variant: portrait)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let original = try XCTUnwrap(tab.currentNavigation)
+        let button = try await settledElement("Dark Page", in: window)
+        XCTAssertTrue(HostedAccessibility.activate(button))
+        XCTAssertNil(host.browser.privacy.site(for: try site.url()).darkPage, "The explanation must not save a choice")
+        XCTAssertFalse(tab.isDarkPage)
+        XCTAssertEqual(button.accessibilityValue, "This page is already dark")
+        try await awaitElement("This page is already dark", in: window)
+        try await awaitElement("This website uses its own dark theme. Xenon leaves it unchanged to preserve its original colors.", in: window)
+        XCTAssertTrue(tab.currentNavigation === original)
+    }
+
     private func page(_ fixture: LocalPageFixture, path: String = "/", privateTab: Bool = false,
                       buttons: String = "tabs,handle,share", more: String = "",
                       prepare: (UserDefaults) -> Void = { _ in }) async throws -> (UIWindow, WKWebView) {

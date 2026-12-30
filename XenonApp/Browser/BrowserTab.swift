@@ -107,6 +107,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var offersVoiceDownload = false
     private var readerEngine: WKUserScript?
     @Published private(set) var isDarkPage = false
+    @Published private(set) var siteIsDark = false
+    @Published var darkPageNotice: UUID?
+    static let alreadyDarkTitle = "This page is already dark"
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.xenonEphemeral()
     private var darkPages: DarkPages?
@@ -459,6 +462,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         darkPages?.heldHeight = { [weak self, weak webView] in
             guard let self, webView === loadedWebView else { return nil }
             return snapshots.rebuildingHeight
+        }
+        darkPages?.onScheme = { [weak self, weak webView] generation, dark in
+            guard let self, let webView, webView === loadedWebView, generation == documents, siteIsDark != dark else { return }
+            siteIsDark = dark
+            if !dark { darkPageNotice = nil }
         }
         darkPages?.onEdges = { [weak self, weak webView] top, bottom in
             guard let self, let webView, webView === loadedWebView else { return }
@@ -1247,6 +1255,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// override in a regular tab, and until the last private tab closes in private browsing.
     func toggleDarkPage() {
         guard let view = loadedWebView else { return }
+        if siteIsDark {
+            darkPageNotice = UUID()
+            return
+        }
         let wanted = !isDarkPage
         // The choice belongs to the page on screen, even while another one is on its way.
         let inherited = inheritedDarkPage(for: displayedPage).enabled(darkAppearance: view.traitCollection.userInterfaceStyle == .dark)
@@ -1808,6 +1820,12 @@ extension BrowserTab: WKNavigationDelegate {
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
         darkPages?.committed(item: item)
+        // A reload or page-cache restore can reuse the URL. Only the main document
+        // that received this commit's generation may update the live action.
+        webView.evaluateJavaScript("""
+            globalThis.__xenonSchemeGeneration = \(documents);
+            globalThis.__xenonObserveScheme?.()
+            """, in: nil, in: .defaultClient, completionHandler: nil)
         lastDarkPreference = wantsDarkPage(url, in: webView)
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
@@ -1887,6 +1905,8 @@ extension BrowserTab: WKNavigationDelegate {
     private func replaceDocument() {
         activeFrames.removeAll()
         documents += 1
+        if siteIsDark { siteIsDark = false }
+        if darkPageNotice != nil { darkPageNotice = nil }
         recordedPage = nil
         hasPageZoom = false
         reader.pageReplaced()

@@ -19,7 +19,21 @@ struct BrowserNotices: View {
     var body: some View {
         let primary = browser.tabManager.selectedTabID == tab.id
         VStack(spacing: 0) {
-            if primary, browser.library.notice != nil {
+            if let id = tab.darkPageNotice {
+                let dismiss: @MainActor () -> Void = { if tab.darkPageNotice == id { tab.darkPageNotice = nil } }
+                let title = BrowserTab.alreadyDarkTitle
+                let message = "This website uses its own dark theme. Xenon leaves it unchanged to preserve its original colors."
+                NoticePill(symbol: ToolbarButton.darkPage.symbol, trigger: id, dismiss: dismiss) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).bold()
+                        Text(message)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 12)
+                    BrowserControl(dismissing: "Dismiss Dark Page explanation", action: dismiss)
+                }
+                .noticeLifetime(nil, id: id, says: title + ". " + message, dismiss: dismiss)
+            } else if primary, browser.library.notice != nil {
                 LibraryNotice()
             } else if primary, let id = browser.interruptedSession {
                 let dismiss: @MainActor () -> Void = { if browser.interruptedSession == id { browser.interruptedSession = nil } }
@@ -53,6 +67,7 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: openReportedFix == nil ? nil : reportedFix)
         .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.loadCutShort)
+        .animation(noticeMotion, value: tab.darkPageNotice)
         .animation(noticeMotion, value: tab.deferredSettingsNotice)
         .animation(noticeMotion, value: tab.refusedAddress?.id)
         .animation(noticeMotion, value: tab.reader.readerUnavailable)
@@ -315,11 +330,13 @@ private struct NoticeLifetime: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if let kind {
+        // A requested explanation follows Banner Duration without requiring a
+        // notification preference. Untimed announcements have no dismiss action.
+        if kind != nil || dismiss != nil {
             // BrowserTab has already applied any per-site override to the global pop-up switch.
-            let visible = kind == .popUps || enabled
+            let visible = kind == nil || kind == .popUps || enabled
             let duration = action != nil && browser.profile.announcer.waitsForAnswer ? nil
-                : seconds == 0 ? standard : seconds
+                : kind == nil || seconds == 0 ? standard : seconds
             if visible && !expired {
                 announced(content).task(id: duration) {
                     guard let duration, NoticeKind.durations.contains(duration) else { return }

@@ -1,5 +1,27 @@
 authorDark => {
   const bridge = webkit.messageHandlers.darkPages;
+  let siteDark, sent, schemeChanged = true;
+  // While recolouring, the engine supplies the unmodified cascade. With it off,
+  // use the main frame's existing paint schedule and leave subframes alone.
+  function reportScheme(dark) {
+    siteDark = dark;
+    const generation = globalThis.__xenonSchemeGeneration;
+    if (generation !== undefined && dark !== sent && !hidden) {
+      sent = dark;
+      bridge.postMessage({generation, siteDark});
+    }
+  }
+  globalThis.__xenonReportScheme = reportScheme;
+  // Commit and parsing can finish in either order. A background tab may have
+  // no animation frame before its controls become available.
+  function readScheme() {
+    if (hidden || !document.documentElement) return;
+    schemeChanged = false;
+    reportScheme(globalThis.__xenonSetDark?.requested ? siteDark : authorDark());
+  }
+  globalThis.__xenonObserveScheme = () => {
+    if (document.readyState !== 'loading') readScheme();
+  };
   let previous, candidate, reported, bottom = null;
   const channels = color => color?.match(/[0-9.]+/g)?.map(Number) ?? [];
   // The colour a linear gradient of ordinary stops has at a point of its tile, as three channels.
@@ -90,22 +112,30 @@ authorDark => {
   const refreshEdge = () => {
     if (!hidden) scheduled ??= requestAnimationFrame(sample);
   };
-  const changes = new MutationObserver(refreshEdge);
+  function refreshScheme() {
+    schemeChanged = true;
+    refreshEdge();
+  }
+  const changes = new MutationObserver(refreshScheme);
+  const rootAttributes = {attributes: true, childList: true};
   // Follow replacements along the two visible edges (including an empty app root).
   // A mutation deep in an unrelated part of the page needs no layout read.
   const attributes = {attributes: true, attributeFilter: ['style', 'class', 'bgcolor'], childList: true};
   const hitTest = y => {
     const hits = document.elementsFromPoint(innerWidth / 2, y);
-    for (const element of hits) changes.observe(element, attributes);
+    for (const element of hits) {
+      if (element !== document.documentElement) changes.observe(element, attributes);
+    }
     return hits;
   };
   function sample() {
     scheduled = null;
     changes.disconnect();
-    for (const element of [document.body, document.documentElement]) {
-      if (element) changes.observe(element, attributes);
-    }
-    if (document.head) changes.observe(document.head, {childList: true, subtree: true, attributes: true});
+    if (!document.documentElement) return;
+    if (document.body) changes.observe(document.body, attributes);
+    // Sites also switch themes with custom attributes on the root.
+    changes.observe(document.documentElement, rootAttributes);
+    if (document.head) changes.observe(document.head, {childList: true, subtree: true, attributes: true, characterData: true});
     // During a pull-down WebKit reports a negative scroll position. Follow the
     // document edge instead of sampling the empty space above the page.
     const edgeY = Math.max(0, -scrollY);
@@ -137,6 +167,7 @@ authorDark => {
     // A site's visible header takes precedence in both modes. Without
     // one, leave light pages to WebKit and the site's theme colour.
     const dark = globalThis.__xenonSetDark?.requested;
+    if (schemeChanged) readScheme();
     const page = [document.body, document.documentElement];
     const color = visibleColor(wide(topLayers)) ?? (dark ? visibleColor(page) : null);
     // The page ends above the controls, and what shows below it continues its bottom edge.
@@ -149,7 +180,7 @@ authorDark => {
       // dark is, by its own scheme or recoloured.
       bottom = visibleColor(wide(hitTest(line - 1)), line, true) ??
         visibleColor(page, line, true) ??
-        (dark || authorDark() ? null : 'rgb(255, 255, 255)');
+        (dark || siteDark ? null : 'rgb(255, 255, 255)');
     }
     const edges = `${color}|${bottom}`;
     // Sticky layout can briefly expose the body underneath the header.
@@ -165,7 +196,7 @@ authorDark => {
       reported = bridge.postMessage([color, bottom].map(channels));
     }
   }
-  globalThis.__xenonReportBackground = refreshEdge;
+  globalThis.__xenonReportBackground = refreshScheme;
   globalThis.__xenonSettledBackground = async () => {
     await new Promise(requestAnimationFrame);
     previous = candidate = undefined;
@@ -173,13 +204,24 @@ authorDark => {
     await new Promise(requestAnimationFrame);
     await reported;
   };
-  document.addEventListener('DOMContentLoaded', refreshEdge, {once: true});
+  document.addEventListener('DOMContentLoaded', () => {
+    readScheme();
+    // A script can change the theme before the first edge sample starts observing.
+    refreshScheme();
+  }, {once: true});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshScheme);
+  document.addEventListener('visibilitychange', refreshScheme);
+  document.addEventListener('load', event => {
+    if (event.target.localName === 'link') refreshScheme();
+  }, true);
   addEventListener('scroll', refreshEdge, {passive: true});
-  for (const event of ['resize', 'focusin', 'focusout', 'transitionend']) {
-    addEventListener(event, refreshEdge, true);
+  for (const event of ['resize', 'focusin', 'focusout', 'transitionend', 'change']) {
+    addEventListener(event, refreshScheme, true);
   }
   addEventListener('pagehide', () => {
     hidden = true;
+    globalThis.__xenonSchemeGeneration = sent = undefined;
+    schemeChanged = true;
     changes.disconnect();
     cancelAnimationFrame(scheduled);
     scheduled = null;
@@ -189,6 +231,7 @@ authorDark => {
   addEventListener('pageshow', async event => {
     hidden = false;
     if (event.persisted) {
+      readScheme();
       await bridge.postMessage({restored: typeof globalThis.__xenonSetDark === 'function'});
       bridge.postMessage('pictured');
     }
