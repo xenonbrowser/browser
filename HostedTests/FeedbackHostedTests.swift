@@ -1,3 +1,4 @@
+import PencilKit
 import UIKit
 import WebKit
 import XCTest
@@ -16,6 +17,31 @@ final class FeedbackHostedTests: HostedView {
         }
         host.profiles.markTestFlight()
         return host
+    }
+
+    func testMarkupKeepsTheSizeAndStrokesOfAPageTallerThanATexture() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 64, height: 20_000)
+        let picture = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        // The canvas shows the picture at half its size. One line crosses the join between two bands.
+        let drawing = PKDrawing(strokes: [(20, 40), (2_030, 2_066), (9_900, 9_940)].map { (top: CGFloat, bottom: CGFloat) in
+            let points = stride(from: top, through: bottom, by: 1).map { y in
+                PKStrokePoint(location: CGPoint(x: 16, y: y), timeOffset: 0, size: CGSize(width: 8, height: 8),
+                              opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            return PKStroke(ink: PKInk(.monoline, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
+        })
+        let marked = try XCTUnwrap(UIImage(data: drawing.marked(on: picture, page: CGSize(width: 32, height: 10_000)))?.cgImage)
+        XCTAssertEqual([marked.width, marked.height], [64, 20_000])
+        for (y, isMarked) in [(60, true), (1_000, false), (4_090, true), (4_096, true), (4_102, true), (19_840, true)] {
+            let spot = try XCTUnwrap(marked.cropping(to: CGRect(x: 32, y: y, width: 1, height: 1)))
+            let pixel = try pixels { $0.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+            XCTAssertEqual(pixel.red < 100, isMarked, "\(y)")
+        }
     }
 
     func testOmittedSiteStaysOutOfPageFailureReportsAndEmail() async throws {

@@ -227,17 +227,7 @@ private final class ScreenshotCanvas: UIView, PKCanvasViewDelegate, PKToolPicker
     /// Draws the strokes into the picture at its full size, or nil when there are none.
     var marked: (@Sendable () -> Data)? {
         guard !canvas.drawing.strokes.isEmpty else { return nil }
-        return { [image, page, strokes = canvas.drawing] in
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = image.scale
-            return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
-                image.draw(at: .zero)
-                UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-                    strokes.image(from: CGRect(origin: .zero, size: page), scale: image.size.width * image.scale / page.width)
-                        .draw(in: CGRect(origin: .zero, size: image.size))
-                }
-            }
-        }
+        return { [image, page, strokes = canvas.drawing] in strokes.marked(on: image, page: page) }
     }
 
     @objc private func tapped() { onTap?() }
@@ -283,5 +273,26 @@ private final class ScreenshotCanvas: UIView, PKCanvasViewDelegate, PKToolPicker
     /// PencilKit registers the undo step after it reports the stroke.
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         DispatchQueue.main.async { [weak self] in self?.onChange?() }
+    }
+}
+
+extension PKDrawing {
+    /// Draws the strokes, laid out over `page`, into the picture at its full size. PencilKit draws in one GPU texture,
+    /// which can't hold a whole page and stops the app past 16,384 pixels, so a tall picture gets its strokes in bands.
+    func marked(on image: UIImage, page: CGSize) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let scale = image.size.width / page.width, band: CGFloat = 4_096
+        return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
+            image.draw(at: .zero)
+            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+                for top in stride(from: 0, to: image.size.height, by: band) {
+                    let target = CGRect(x: 0, y: top, width: image.size.width, height: min(band, image.size.height - top))
+                    let source = target.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+                    guard source.intersects(bounds) else { continue }
+                    autoreleasepool { self.image(from: source, scale: scale * image.scale).draw(in: target) }
+                }
+            }
+        }
     }
 }
