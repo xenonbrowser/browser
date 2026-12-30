@@ -255,9 +255,9 @@ final class BrowserStore {
         var clearedHistory = false
         var removedHosts = Set<String>()
         // Non-nil after opting out while an earlier purge still owns the list.
-        // Only visits made up to that point are part of the purge.
-        private var pendingAdultVisits: [UUID: Int]?
-        var needsAdultPurge: Bool { pendingAdultVisits != nil || flag(PrivacyController.excludeAdultSitesKey) }
+        // Keep new visits and shortcut uses even if older activity has not loaded yet.
+        private var pendingAdultPurge: (visits: [UUID: Int], laterBangs: Set<String>)?
+        var needsAdultPurge: Bool { pendingAdultPurge != nil || flag(PrivacyController.excludeAdultSitesKey) }
         var removedDates: [Range<Date>] = []
         var libraryRevision = 0
         let defaults: UserDefaults
@@ -407,6 +407,13 @@ final class BrowserStore {
         private var shieldHosts = Set<Substring>()
         var searchHistory: [PastSearch] = []
         var pastSearches: [String] { searchHistory.compactMap(\.query) }
+
+        func recordSearch(_ search: PastSearch) {
+            if let key = search.bang { pendingAdultPurge?.laterBangs.insert(key) }
+            searchHistory = PastSearch.recent([search] + searchHistory)
+            save(searchHistory, key: Keys.searches)
+        }
+
         var siteSettings: [String: SiteSettings]
         var kagiToken: String?
         @ObservationIgnored private var tokenRevision = 0
@@ -965,12 +972,13 @@ final class BrowserStore {
             if !disposed, !enabled, adultSiteUpdate != nil, hydrateLibrary != nil || AdultSiteList.bundled.current == nil {
                 // Opt-out stops filtering new visits immediately. The original read
                 // must still finish before we can erase earlier matching visits.
-                if pendingAdultVisits == nil {
-                    pendingAdultVisits = Dictionary(history.map { ($0.id, $0.visitCount) }, uniquingKeysWith: max)
+                if pendingAdultPurge == nil {
+                    let visits = Dictionary(history.map { ($0.id, $0.visitCount) }, uniquingKeysWith: max)
+                    pendingAdultPurge = (visits, [])
                 }
                 return
             }
-            pendingAdultVisits = nil
+            pendingAdultPurge = nil
             adultSiteUpdate?.cancel()
             adultSiteUpdate = nil
             AdultSiteList.setEnabled(enabled, for: self)
@@ -993,10 +1001,12 @@ final class BrowserStore {
         /// when a site's recording policy changes, without retaining the submitted URL.
         func purgeUnrecordedBangs() {
             let resolver = BangResolver(bangs: preferences.bangs)
-            let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
+            let purgeAdult = needsAdultPurge
+            let later = pendingAdultPurge?.laterBangs
             let count = searchHistory.count
             searchHistory.removeAll { row in
                 guard let key = row.bang, let shortcut = resolver[key] else { return false }
+                let excludeAdult = purgeAdult && later?.contains(key) != true
                 return [shortcut.host, shortcut.homepage.host].contains {
                     PrivacyController.isUnrecorded($0, manual: unrecordedSites, excludeAdultSites: excludeAdult)
                 }
@@ -1019,16 +1029,16 @@ final class BrowserStore {
 
         private func afterAdultPurge(_ entry: HistoryEntry) -> HistoryEntry? {
             guard AdultSiteList.matchesBundled(entry.url.host) else { return entry }
-            guard let pendingAdultVisits else { return nil }
-            guard let earlier = pendingAdultVisits[entry.id] else { return entry }
+            guard let pendingAdultPurge else { return nil }
+            guard let earlier = pendingAdultPurge.visits[entry.id] else { return entry }
             guard entry.visitCount > earlier else { return nil }
             return HistoryEntry(id: entry.id, title: entry.title, url: entry.url,
                                 lastVisitedAt: entry.lastVisitedAt, visitCount: entry.visitCount - earlier)
         }
 
         func finishAdultPurge() {
-            guard pendingAdultVisits != nil else { return }
-            pendingAdultVisits = nil
+            guard pendingAdultPurge != nil else { return }
+            pendingAdultPurge = nil
             adultSiteUpdate = nil
             AdultSiteList.setEnabled(false, for: self)
         }

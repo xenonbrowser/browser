@@ -1426,16 +1426,25 @@ extension BrowserSessionTests {
         let safe = try XCTUnwrap(URL(string: "https://example.org/"))
         let key = BrowserStore.Keys.history
         try fixture.write([listed, safe].map { HistoryEntry(title: "Saved", url: $0) }, key: key)
+        var preferences = BrowserPreferences()
+        for name in ["earlier", "again"] {
+            preferences.bangs.save(try .custom(key: name, name: name, template: listed.absoluteString + "?q={query}"))
+        }
+        try fixture.write(preferences, key: BrowserStore.Keys.preferences)
+        try fixture.write(["earlier", "again"].map { BrowserStore.PastSearch($0, isBang: true) }, key: BrowserStore.Keys.searches)
         let browser = fixture.launch()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         // Both changes happen before either the library or the domain list can publish.
         browser.privacy.setExcludeAdultSites(true)
         browser.privacy.setExcludeAdultSites(false)
+        browser.library.rememberSearch("again", in: tab, isBang: true)
         browser.library.recordNavigation(tab: tab, url: later, title: "After", countsAsVisit: true)
         await browser.tabManager.finishRestoration()
         await browser.profile.snapshots.finish()
         XCTAssertEqual(browser.profile.history.map(\.url), [later, safe])
         XCTAssertEqual(try fixture.read([HistoryEntry].self, key: key).map(\.url), [later, safe])
+        XCTAssertEqual(browser.library.suggestedActivity(in: tab).bangs, ["again"])
+        XCTAssertEqual(try fixture.read([BrowserStore.PastSearch].self, key: BrowserStore.Keys.searches).compactMap(\.bang), ["again"])
         XCTAssertFalse(browser.privacy.excludeAdultSites)
         XCTAssertNil(AdultSiteList.bundled.current)
     }

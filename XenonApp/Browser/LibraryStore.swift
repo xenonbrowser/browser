@@ -292,8 +292,7 @@ final class LibraryStore {
     func rememberSearch(_ query: String, in tab: BrowserTab, isBang: Bool = false) {
         guard !browser.retired else { return }
         guard !tab.isPrivate else { return }
-        profile.searchHistory = BrowserStore.PastSearch.recent([.init(query, isBang: isBang)] + profile.searchHistory)
-        browser.persist(profile.searchHistory, key: Keys.searches)
+        profile.recordSearch(.init(query, isBang: isBang))
     }
 
     func removePastSearch(_ query: String) {
