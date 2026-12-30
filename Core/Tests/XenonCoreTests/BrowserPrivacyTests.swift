@@ -465,10 +465,14 @@ final class BrowserPrivacyTests: XCTestCase {
     /// the request alone cannot show whether Xenon's rule ran.
     private final class AppliedRules: NSObject, WKNavigationDelegate {
         var urls: [URL] = []
+        var lists: Set<String> = []
         let finished = XCTestExpectation(description: "The page finished loading")
 
         @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
-        func applied(_ webView: WKWebView, list: String, action: NSObject, url: URL) { urls.append(url) }
+        func applied(_ webView: WKWebView, list: String, action: NSObject, url: URL) {
+            urls.append(url)
+            lists.insert(list)
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished.fulfill() }
     }
@@ -1468,6 +1472,78 @@ final class BrowserPrivacyTests: XCTestCase {
         await completedNavigation(of: privateTab) { browser.privacy.refreshPrivacy() }
         XCTAssertEqual(local.count("/allowed.png?slot=private"), 4)
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 2)
+    }
+
+    /// The private Block Ads and Trackers switch covers the downloaded lists. Every other protection has its own switch.
+    func testPrivateAdBlockingSwitchKeepsCookieAndScriptRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (local, filters) = try imageRuleFixture(fixture)
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.privacy.prepareContentRules()
+        let site = try XCTUnwrap(URL(string: "http://other.example/"))
+        let tab = browser.tabManager.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        // Each step has its own addresses, so no answer comes from WebKit's cache.
+        func load(_ step: String) async throws -> (page: AppliedRules, image: URL, script: URL)? {
+            let image = try local.url("/blocked.png?slot=\(step)"), script = try local.url("/widget.js?slot=\(step)")
+            let page = AppliedRules()
+            view.navigationDelegate = page
+            view.loadHTMLString("<img src='\(image)'><script src='\(script)'></script>", baseURL: site)
+            guard await pageProcessAnswers(view) else { return nil }
+            await fulfillment(of: [page.finished], timeout: 15)
+            return (page, image, script)
+        }
+
+        let filter = try XCTUnwrap(browser.profile.activeFilters.first?.identifier)
+        let shields = try XCTUnwrap(browser.profile.privateRuleList?.identifier)
+        guard let cookies = try await load("cookies") else { return }
+        XCTAssertEqual(cookies.page.lists, [shields])
+        XCTAssertEqual(Set(cookies.page.urls), [cookies.image, cookies.script], "Third-party cookies stay blocked")
+        XCTAssertEqual(local.count("/blocked.png?slot=cookies"), 1, "The ad image loads")
+
+        fixture.defaults.set(true, forKey: PrivacyController.privateBlockingKey)
+        browser.privacy.applyPrivacyToTabs()
+        guard let blocking = try await load("blocking") else { return }
+        XCTAssertEqual(blocking.page.lists, [shields, filter])
+        XCTAssertEqual(local.count("/blocked.png?slot=blocking"), 0, "The ad image is blocked")
+
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        browser.profile.preferences.privacy = PrivacySettings(blockThirdPartyCookies: false, blockScripts: true)
+        await browser.privacy.prepareContentRules()
+        // Leave JavaScript on, so only the rule can stop the script's request.
+        view.configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        guard let scripts = try await load("scripts") else { return }
+        XCTAssertEqual(scripts.page.urls, [scripts.script])
+        XCTAssertEqual(scripts.page.lists, [try XCTUnwrap(browser.profile.privateRuleList?.identifier)])
+
+        browser.profile.preferences.privacy.shieldLevel = .off
+        await browser.privacy.prepareContentRules()
+        guard let off = try await load("off") else { return }
+        XCTAssertEqual(off.page.lists, [])
+    }
+
+    func testPrivateLinkCleaningFollowsItsOwnSwitchAndTheSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(false, forKey: PrivacyController.privateBlockingKey)
+        let browser = await fixture.browser()
+        let url = try XCTUnwrap(URL(string: "https://news.example.test/story"))
+        let tracked = url.appending(queryItems: [URLQueryItem(name: "fbclid", value: "abc")])
+        let tab = browser.tabManager.newTab(isPrivate: true, url: url)
+        XCTAssertEqual(tab.cleanLink(tracked), url)
+        var impacts = 0
+        browser.haptics.output = { _ in impacts += 1 }
+        browser.privacy.toggleShields(for: tab)
+        XCTAssertEqual(tab.cleanLink(tracked), tracked, "The site's Shields are off")
+        XCTAssertEqual(impacts, 1, "Shields still change this page")
+        browser.privacy.toggleShields(for: tab)
+        XCTAssertEqual(tab.cleanLink(tracked), url)
+        browser.profile.preferences.privacy.stripTrackingParameters = false
+        XCTAssertEqual(tab.cleanLink(tracked), tracked)
+        browser.profile.preferences.privacy = PrivacySettings(shieldLevel: .off)
+        XCTAssertEqual(tab.cleanLink(tracked), tracked)
     }
 
     func testSettingsDoNotReloadLockedPrivatePages() async throws {
