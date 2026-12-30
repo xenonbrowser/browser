@@ -428,11 +428,12 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             try Data([1]).write(to: slot.file)
         }
         let page = URL(string: "https://kept.example/")!
-        let pages = [page, URL(string: "https://secret.example/")!].map {
+        let pages = [page, URL(string: "https://secret.example/")!, URL(string: "https://www.pornhub.com/watch")!].map {
             BrowserFixture.Tab(title: "Page", url: $0, group: nil, selected: nil)
         }
         defaults.set(try JSONEncoder().encode(pages), forKey: closed.tabs)
         defaults.set(try JSONEncoder().encode(["secret.example"]), forKey: BrowserStore.Keys.unrecordedSites)
+        defaults.set(true, forKey: PrivacyController.excludeAdultSitesKey)
         profiles.discard("gone")
         await original.profile.snapshots.finish()
         XCTAssertEqual(defaults.stringArray(forKey: BrowserStore.Keys.scenes), ["open"])
@@ -451,6 +452,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertNil(defaults.data(forKey: other.tabs))
         let waiting = try XCTUnwrap(defaults.data(forKey: BrowserStore.Keys.session))
         XCTAssertEqual(try JSONDecoder().decode([BrowserFixture.Tab].self, from: waiting).map(\.url), [page])
+        XCTAssertNil(AdultSiteList.bundled.current, "The dormant profile's check retained the domain set")
     }
 
     func testLegacyProfilePicturesLeaveTheRoutingCatalogAndSurviveRelaunch() async throws {
@@ -1334,6 +1336,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             // iOS can report one closed window twice.
             first.profile.discard(sceneID: "system-id")
             first.profile.discard(sceneID: "system-id")
+            await first.profile.closedWindowMove?.value
             await first.profile.snapshots.finish()
             let reopened = fixture.launch(sceneID: "replacement", supportsMultipleScenes: multiple)
             await reopened.tabManager.finishRestoration()
@@ -1360,6 +1363,53 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         await next.tabManager.finishRestoration()
         XCTAssertEqual(next.tabManager.tabs.map(\.url), [saved, link])
         XCTAssertEqual(next.tabManager.selectedTab?.url, link)
+    }
+
+    /// iOS can report a window that closed while Xenon was not running, so its lists are only in storage.
+    func testClosingAnUnloadedWindowLeavesTheOthersUsableWhileStorageIsHeld() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = URL(string: "https://closed.example/")!
+        fixture.defaults.set("gone", forKey: BrowserStore.Keys.originalScene)
+        fixture.defaults.set(["gone", "live"], forKey: BrowserStore.Keys.scenes)
+        try fixture.write([BrowserFixture.Tab(title: "Closed", url: page, group: nil, selected: true)], key: BrowserStore.Keys.session)
+        let live = fixture.launch(sceneID: "live")
+        await live.tabManager.finishRestoration()
+        let started = expectation(description: "The closed window is being read")
+        let release = DispatchSemaphore(value: 0)
+        fixture.defaults.beforeSessionRead = {
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("The read was never released") }
+        }
+        live.profile.discard(sceneID: "gone")
+        await fulfillment(of: [started], timeout: 15)
+        fixture.defaults.beforeSessionRead = nil
+
+        let opened = live.tabManager.newTab(url: URL(string: "https://opened.example/"))
+        XCTAssertTrue(live.tabManager.selectedTab === opened)
+        XCTAssertTrue(live.tabManager.recentlyClosed.isEmpty)
+        release.signal()
+        await live.profile.closedWindowMove?.value
+        XCTAssertEqual(live.tabManager.recentlyClosed.map(\.url), [page])
+        XCTAssertTrue(fixture.defaults.launchReadsOnMain.isDisjoint(with: [BrowserStore.Keys.groups, BrowserStore.Keys.recentlyClosed]))
+    }
+
+    func testClosingTheOnlyWindowBeforeTheAdultSiteListLoadsKeepsNoListedSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let safe = URL(string: "https://example.org/")!
+        let tabs = [URL(string: "https://www.pornhub.com/watch")!, safe].map {
+            BrowserFixture.Tab(title: "Page", url: $0, group: nil, selected: nil)
+        }
+        try fixture.write(tabs, key: BrowserStore.Keys.session)
+        fixture.defaults.set(true, forKey: PrivacyController.excludeAdultSitesKey)
+        let first = fixture.launch(sceneID: "first")
+        XCTAssertNil(AdultSiteList.bundled.current)
+        first.profile.discard(sceneID: "first")
+        let next = fixture.launch(sceneID: "next", sharing: first)
+        await next.tabManager.finishRestoration()
+        XCTAssertEqual(next.tabManager.tabs.map(\.url), [safe])
+        next.privacy.setExcludeAdultSites(false)
     }
 
     func testClosingTheOnlyWindowReopensTheProfileItShowed() async throws {
@@ -1668,6 +1718,7 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         live.returnToForeground()
 
         BrowserApplication.discard(sceneIDs: ["connected", "gone"], connected: ["connected"], in: live.profile)
+        await live.profile.closedWindowMove?.value
         await live.profile.snapshots.finish()
 
         XCTAssertTrue(live.profile.windows.contains(live))

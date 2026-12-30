@@ -26,10 +26,13 @@ final class TabManager {
         selectedTabID = start.id
         let session = browser.session
         let source = BrowserStore.SnapshotReader(defaults: profile.defaults)
-        let savedGroups: [TabGroup]? = profile.snapshots.pendingValue(forKey: session.groups)
+        // A window closed just before this one can still be moving its lists into this window's slot.
+        let moving = profile.closedWindowMove
         removedDuringRestore = profile.closedRanges.removeValue(forKey: session.closed)?.dates ?? []
-        let savedClosed: [ClosedTab]? = profile.snapshots.pendingValue(forKey: session.closed)
         restoreMetadata = Task { [browser] in
+            await moving?.value
+            let savedGroups: [TabGroup]? = profile.snapshots.pendingValue(forKey: session.groups)
+            let savedClosed: [ClosedTab]? = profile.snapshots.pendingValue(forKey: session.closed)
             let ((priorGroups, priorClosed), reader) = await source.readLists { reader in
                 (savedGroups ?? reader.read([TabGroup].self, key: session.groups) ?? [],
                  savedClosed ?? reader.read([ClosedTab].self, key: session.closed) ?? [])
@@ -52,11 +55,12 @@ final class TabManager {
                 if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
         }
-        let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
         let request = launchPictureRequest
         let generation = start.snapshots.previewGeneration
         let previews = start.snapshots.previewsEnabled
         restoreSession = Task { [browser] in
+            await moving?.value
+            let pending: [SavedTab]? = browser.profile.snapshots.pendingValue(forKey: session.tabs)
             let ((picture, saved), reader) = await source.readLists { reader in
                 (previews ? reader.picture(for: session) : nil, pending ?? reader.tabs(key: session.tabs))
             }
@@ -845,6 +849,7 @@ final class TabManager {
             await restoreSession?.value
             await profile.hydrateLibrary?.value
             await profile.closedCleanup?.value
+            await profile.closedWindowMove?.value
             await profile.snapshots.finish()
             await profile.saveTotals()
             await finish()
@@ -873,30 +878,28 @@ final class TabManager {
         lastSavedTabs = saved
     }
 
-    /// What this window holds as iOS closes it. Until its saved lists are back, `saved` supplies the rest.
-    func contents(over saved: () -> ClosedWindow) -> ClosedWindow {
+    /// What this window holds as iOS closes it, to lay over its saved lists. Those supply whatever is still restoring.
+    /// The result keeps values only, because the window itself is about to go.
+    func closingContents() -> (ClosedWindow) -> ClosedWindow {
         let live = ClosedWindow(tabs: savedTabs, groups: groups, closed: recentlyClosed)
-        guard restoreSession != nil || restoreMetadata != nil else { return live }
-        var window = saved()
-        if restoreMetadata == nil {
-            window.groups = groups
-            window.closed = recentlyClosed
-        } else {
-            window.groups += groups
-            let prior = clearedDuringRestore ? [] : window.closed.filter { !$0.closed(in: removedDuringRestore) }
-            window.closed = recentlyClosed + prior
-        }
-        guard restoreSession != nil else {
-            window.tabs = live.tabs
+        let (restoringLists, restoringTabs) = (restoreMetadata != nil, restoreSession != nil)
+        let (cleared, removed) = (clearedDuringRestore, removedDuringRestore)
+        return { saved in
+            var window = live
+            if restoringLists {
+                window.groups = saved.groups + live.groups
+                if !cleared { window.closed += saved.closed.filter { !$0.closed(in: removed) } }
+            }
+            guard restoringTabs else { return window }
+            // The start page shown meanwhile holds nothing to keep.
+            let opened = live.tabs.filter { $0.url != nil }
+            window.tabs = saved.tabs
+            if opened.contains(where: { $0.selected == true }) {
+                for index in window.tabs.indices { window.tabs[index].selected = nil }
+            }
+            window.tabs += opened
             return window
         }
-        // The start page shown meanwhile holds nothing to keep.
-        let opened = live.tabs.filter { $0.url != nil }
-        if opened.contains(where: { $0.selected == true }) {
-            for index in window.tabs.indices { window.tabs[index].selected = nil }
-        }
-        window.tabs += opened
-        return window
     }
 
     /// Lists pages from a window of this profile that iOS closed. A window that is still restoring merges them then.
@@ -926,23 +929,21 @@ final class TabManager {
         }
 
         /// Its pages for another window's Recently Closed. Groups and positions belong to the window that is gone.
-        var entries: [ClosedTab] {
-            let now = Date.now
+        func entries(closedAt: Date) -> [ClosedTab] {
             let open = tabs.reversed().compactMap { tab in
-                tab.url.map { ClosedTab(id: UUID(), title: tab.title, url: Kagi.withoutToken($0), pinned: tab.pinned, closedAt: now) }
+                tab.url.map { ClosedTab(id: UUID(), title: tab.title, url: Kagi.withoutToken($0), pinned: tab.pinned, closedAt: closedAt) }
             }
             return open + closed.map { ClosedTab(id: $0.id, title: $0.title, url: $0.url, pinned: $0.pinned, closedAt: $0.closedAt) }
         }
 
         /// What to save while no window of the profile is open. The last window's lists wait in the original slot,
         /// where the next window restores them. Otherwise its pages wait for the next window's Recently Closed.
-        func saved(isLast: Bool, adding kept: () -> [ClosedTab], in directory: URL) -> [String: any Encodable & Sendable] {
+        func saved(isLast: Bool, entries: [ClosedTab], waiting: [ClosedTab], in directory: URL) -> [String: any Encodable & Sendable] {
             if isLast {
                 let slot = Session.original(in: directory)
                 return [slot.tabs: tabs, slot.groups: groups, slot.closed: closed]
             }
-            let entries = entries
-            return entries.isEmpty ? [:] : [Session.keptClosed: TabManager.newestFirst(entries + kept())]
+            return entries.isEmpty ? [:] : [Session.keptClosed: TabManager.newestFirst(entries + waiting)]
         }
     }
 
@@ -989,6 +990,10 @@ extension BrowserStore.SnapshotReader {
     mutating func window(_ session: TabManager.Session) -> TabManager.ClosedWindow {
         .init(tabs: tabs(key: session.tabs), groups: read([TabGroup].self, key: session.groups) ?? [],
               closed: read([TabManager.ClosedTab].self, key: session.closed) ?? [])
+    }
+
+    mutating func keptEntries() -> [TabManager.ClosedTab] {
+        read([TabManager.ClosedTab].self, key: TabManager.Session.keptClosed) ?? []
     }
 }
 

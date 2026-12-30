@@ -554,6 +554,7 @@ final class BrowserProfiles: ObservableObject {
             }
             catalog = next
         }
+        let closedAt = Date.now
         // The next window opens in this profile, perhaps before the worker below would have moved its tabs.
         let opensNext = catalog.assignments[multiple ? Self.lastClosed : "single"]
         for id in catalog.ids {
@@ -578,10 +579,11 @@ final class BrowserProfiles: ObservableObject {
                     var window = reader.window(session)
                     let manual = Set(reader.read([String].self, key: BrowserStore.Keys.unrecordedSites) ?? [])
                     let excludeAdult = defaults.bool(forKey: PrivacyController.excludeAdultSitesKey)
+                    if excludeAdult { await self?.holdAdultSites() }
                     window.forget { PrivacyController.isUnrecorded($0, manual: manual, excludeAdultSites: excludeAdult) }
-                    let kept = window.saved(isLast: isLast, adding: {
-                        reader.read([TabManager.ClosedTab].self, key: TabManager.Session.keptClosed) ?? []
-                    }, in: cache)
+                    if excludeAdult { await self?.releaseAdultSites() }
+                    let kept = window.saved(isLast: isLast, entries: window.entries(closedAt: closedAt),
+                                            waiting: reader.keptEntries(), in: cache)
                     lists = kept.compactMapValues { try? JSONEncoder().encode($0) }
                 }
                 guard await self?.stillDormant(id, discarding: scene) == true else { return }
@@ -595,6 +597,14 @@ final class BrowserProfiles: ObservableObject {
             }
         }
     }
+
+    /// A dormant profile's rules need the full list, which only a loaded profile keeps in memory.
+    private func holdAdultSites() async {
+        AdultSiteList.setEnabled(true, for: self)
+        await AdultSiteList.loading?.value
+    }
+
+    private func releaseAdultSites() { AdultSiteList.setEnabled(false, for: self) }
 
     private func stillDormant(_ id: UUID, discarding scene: String) -> Bool {
         guard catalog.ids.contains(id) else { return false }

@@ -381,7 +381,8 @@ final class BrowserRetentionTests: XCTestCase {
             ("everything", { _ = $0.clearClosedTabs(in: nil) }, []),
             ("a range", { _ = $0.clearClosedTabs(in: Date.distantPast..<Date.distantFuture) }, []),
         ]
-        for (name, clear, left) in clears {
+        // Clearing can come while the pages are still being moved, or once they are saved.
+        for ((name, clear, left), settled) in clears.flatMap({ clear in [false, true].map { (clear, $0) } }) {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
             fixture.defaults.set("away", forKey: BrowserStore.Keys.originalScene)
@@ -390,10 +391,11 @@ final class BrowserRetentionTests: XCTestCase {
             await window.tabManager.finishRestoration()
             window.open(page)
             window.profile.discard(sceneID: "gone")
+            if settled { await window.profile.closedWindowMove?.value }
             clear(window.profile)
             let next = fixture.launch(sceneID: "away", sharing: window)
             await next.tabManager.finishRestoration()
-            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name)")
+            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name), settled: \(settled)")
         }
     }
 
