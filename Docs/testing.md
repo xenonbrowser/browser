@@ -116,6 +116,7 @@ Turn the device only by setting the test's `orientation`. Set it before the firs
 that way, or later to turn an open Xenon. The default is landscape. XCTest waits up to a minute after a turn for
 the animations of every app in front, including the Xenon an earlier test left, so the shared class ends that one
 before a cold launch. A test that reuses the running Xenon keeps it open, so its turn can still wait.
+Turning an open Xenon returns once its window rests in the new shape, so the next line can read any frame.
 `test-rules.json` rejects a direct turn.
 
 In `SettingsUITests`, use `launchSettings("profiles")` with a `SettingsPage` raw value

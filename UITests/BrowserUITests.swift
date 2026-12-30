@@ -281,6 +281,12 @@ class BrowserUITests: XCTestCase {
         guard XCUIDevice.shared.orientation != orientation else { return }
         if running == nil, !reusing { XCUIApplication().terminate() }
         XCUIDevice.shared.orientation = orientation
+        guard running != nil else { return }
+        // On a stalled runner XCTest reports Xenon idle in the middle of the turn. `app.frame` and snapshots already
+        // give the new layout, while each element's own frame is still tilted with its window (XEN-971).
+        let app = app, window = app.windows.firstMatch
+        window.waitForFrame { ($0.width > $0.height) == (app.frame.width > app.frame.height) }
+        window.waitForRest()
     }
 
     // Keep setUp and tearDown synchronous. With an async override XCTest cannot stop a failed test in place, so it
