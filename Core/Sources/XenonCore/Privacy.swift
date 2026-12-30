@@ -117,7 +117,8 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         return parts.url ?? url
     }
 
-    /// Keep the whole callback intact, including credentials carried in the fragment.
+    /// Whether an address carries a sign-in result, in its query or its fragment. With `includingState`, a lone `code`
+    /// is not enough: only the pairs a sign-in callback carries count, so a stray field cannot pass for one.
     public static func hasAuthorizationResult(_ url: URL?, includingState: Bool = false) -> Bool {
         guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
         var fields = parts.queryItems ?? []
@@ -125,7 +126,11 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
             parts.percentEncodedQuery = fragment
             fields += parts.queryItems ?? []
         }
-        return fields.contains { $0.value != nil && isAuthorizationParameter($0.name, includingState: includingState) }
+        let names = Set(fields.filter { $0.value != nil }.map { $0.name.lowercased() })
+        guard includingState else { return names.contains { isAuthorizationParameter($0, includingState: false) } }
+        return !names.isDisjoint(with: ["access_token", "id_token"])
+            || names.contains("state") && !names.isDisjoint(with: ["code", "error"])
+            || names.isSuperset(of: ["oauth_token", "oauth_verifier"])
     }
 
     static func isAuthorizationParameter(_ name: String, includingState: Bool) -> Bool {

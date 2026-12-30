@@ -32,7 +32,18 @@ struct PrivacyTests {
         ("https://notyoutube.com/?si=1&s=a&t=2&utm_id=3", "https://notyoutube.com/?si=1&s=a&t=2"),
         ("https://example.test/?code=abc&state=ok&utm_campaign=x", "https://example.test/?code=abc&state=ok&utm_campaign=x"),
         ("https://example.test/?fbclid=x#access_token=a", "https://example.test/?fbclid=x#access_token=a"),
-        ("https://example.test/?token=a&gclid=b", "https://example.test/?token=a&gclid=b"),
+        ("https://example.test/?ID_Token=a&gclid=b", "https://example.test/?ID_Token=a&gclid=b"),
+        ("https://example.test/?error=denied&state=ok&gclid=b", "https://example.test/?error=denied&state=ok&gclid=b"),
+        ("https://example.test/?gclid=b#error=denied&state=ok", "https://example.test/?gclid=b#error=denied&state=ok"),
+        ("https://example.test/?oauth_token=a&oauth_verifier=b&gclid=c",
+         "https://example.test/?oauth_token=a&oauth_verifier=b&gclid=c"),
+        // One field of a sign-in callback on its own is no reason to keep the tracking.
+        ("https://example.test/?state=x&gclid=b&q=1", "https://example.test/?state=x&q=1"),
+        ("https://example.test/?token=a&gclid=b", "https://example.test/?token=a"),
+        ("https://example.test/?oauth_token=a&gclid=b", "https://example.test/?oauth_token=a"),
+        ("https://example.test/?error=a&gclid=b", "https://example.test/?error=a"),
+        ("https://example.test/?code=a&gclid=b", "https://example.test/?code=a"),
+        ("https://example.test/?gclid=b#state=x", "https://example.test/#state=x"),
         ("sample://example.test/?utm_medium=x", "sample://example.test/?utm_medium=x")
     ])
     func cleanTrackingLinks(input: String, expected: String) throws {
