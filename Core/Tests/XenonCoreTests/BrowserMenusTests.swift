@@ -360,6 +360,7 @@ struct BrowserMenusTests {
         let shortcuts = BrowserCommand.allCases.map { "\($0.shortcut.key)\($0.shortcut.shift)" }
         #expect(Set(shortcuts).count == BrowserCommand.allCases.count)
         #expect(BrowserCommand.focusAddress.shortcut == ("l", false))
+        #expect(BrowserCommand.stop.shortcut == (".", false))
         #expect(BrowserCommand.reopenClosedTab.shortcut == ("t", true))
     }
 

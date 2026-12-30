@@ -1127,6 +1127,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func reload() {
+        // Until a page appears, WebKit's own reload targets the document it replaces.
+        if let webView = loadedWebView, webView.isLoading, !committed, failedNavigation == nil, let url {
+            // A form or an authorization result on its way is never asked for twice.
+            guard !submittingForm, !holdsCallback else { return }
+            // WebKit selects the entry it is going back or forward to before the page arrives.
+            if historyDestination == url, let item = webView.backForwardList.currentItem {
+                retireNavigation()
+                return pick(webView.go(to: item))
+            }
+            if url != displayedPage || loadedFromForm { return restartPendingLoad(of: url) }
+        }
         // An interrupted response already retries by address, without replaying the request.
         if loadedFromForm, failedNavigation == nil, loadCutShort == nil {
             guard formReload == nil, !isPrivateLocked(), loadedWebView != nil else { return }
@@ -1139,8 +1150,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func answerFormReload(_ id: UUID, send: Bool) {
         guard formReload == id else { return }
         formReload = nil
-        guard send, loadedFromForm, !isPrivateLocked(), failedNavigation == nil,
-              loadedWebView?.isLoading == false else { return }
+        guard send, loadedFromForm, !isPrivateLocked(), failedNavigation == nil, committed else { return }
         performReload(countsAsVisit: true)
     }
 
@@ -1164,13 +1174,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         reloadsByAddress = cutShort
     }
 
+    private func restartPendingLoad(of target: URL) {
+        queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
+                  picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+    }
+
+    /// Stops the page on its way or still loading. Returns false when nothing was loading.
+    @discardableResult
+    func stop() -> Bool {
+        guard let webView = loadedWebView, webView.isLoading, failedNavigation == nil else { return false }
+        webView.stopLoading()
+        interruptFirstLoad("Loading stopped.")
+        return true
+    }
+
     func reloadOrStop() {
-        if let webView = loadedWebView, webView.isLoading, failedNavigation == nil {
-            webView.stopLoading()
-            interruptFirstLoad("Loading stopped.")
-        } else {
-            reload()
-        }
+        if !stop() { reload() }
     }
 
     nonisolated static let startTitle = "Start Page"
@@ -1211,8 +1230,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if target != displayedPage {
                 // Restart the pending GET directly. WebKit's reload still targets the previous document,
                 // which may itself be a POST response.
-                return queueLoad(target, prefersBundled: true, countsAsVisit: reconstruction == nil,
-                                 picked: pickedAddress != nil, addressInput: addressInput, searchQuery: pendingSearchQuery)
+                return restartPendingLoad(of: target)
             }
         }
         guard !loadedFromForm, !submittingForm else {

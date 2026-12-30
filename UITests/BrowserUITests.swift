@@ -1056,7 +1056,8 @@ class BrowserUITests: XCTestCase {
                       "Keyboard remained on screen at \(frame)", file: file, line: line)
     }
 
-    func readingFixture(title: String = "Reading fixture") throws -> URL {
+    /// `pending` is a picture on `/saved` that never answers, so that page keeps loading.
+    func readingFixture(title: String = "Reading fixture", pending: URL? = nil) throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1067,7 +1068,7 @@ class BrowserUITests: XCTestCase {
         document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
         if(location.pathname=='/saved'){
           const main=document.querySelector('main');
-          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p>');
+          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p>\(pending.map { "<img src=\"\($0)\">" } ?? "")');
         }
         \(LocalPageFixture.siteBars)
         if(location.pathname=='/reader-scroll'){
