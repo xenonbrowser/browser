@@ -984,6 +984,8 @@
     ],
     "UI/AddressField": [
       "@address",
+      "XenonTests/AddressHostedTests/testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt",
+      "XenonTests/AddressHostedTests/testReturnOpensTheAddressWithAnyPartOfItSelected",
       "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
       "XenonTests/AddressHostedTests/testBangReplacesSelectedTextAndKeepsThePrivateDraftFocused",
       "XenonTests/AddressHostedTests/testBangDiscardsTheCompletedSuffixAndSubmitsTheEditedSearch",

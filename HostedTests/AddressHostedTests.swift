@@ -223,6 +223,45 @@ final class AddressHostedTests: HostedView {
         try await replaceSuffix(field)
     }
 
+    func testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        let address = "http://127.0.0.1:49425/pinned"
+        // On a busy main thread letters arrive in one burst, among page updates still waiting to be drawn.
+        // SwiftUI draws the animated ones apart from the rest, so an older draft can reach the field after a newer one.
+        for (index, letter) in address.enumerated() {
+            field.insertText(String(letter))
+            if index.isMultiple(of: 2) { withAnimation { tab.objectWillChange.send() } } else { tab.objectWillChange.send() }
+        }
+        try await commitDisplay(of: window)
+        try await commitDisplay(of: window)
+        XCTAssertEqual(field.text, address)
+        XCTAssertEqual(field.selectedRange, NSRange(location: address.utf16.count, length: 0))
+    }
+
+    func testReturnOpensTheAddressWithAnyPartOfItSelected() async throws {
+        let host = try await HostedBrowser(in: self)
+        let page = try LocalPageFixture { _ in ("text/html", Data("<title>Opened page</title>".utf8)) }
+        let tab = host.browser.tabManager.newTab(isPrivate: true)
+        tab.wantsAddressFocus = false
+        let window = try host.mount(.browser)
+        var field = try await edit(tab, in: window)
+        field.insertText(try page.url("/typed").absoluteString)
+        try await commitDisplay(of: window)
+        field.selectAll(nil)
+        await completedNavigation(of: tab) { field.insertText("\n") }
+        XCTAssertEqual(tab.url?.path, "/typed")
+        try await awaitNoElement("Cancel", in: window)
+        // Editing selects the whole address. A tap then only moves the caret into it.
+        field = try await edit(tab, in: window)
+        field.selectedRange = NSRange(location: 4, length: 0)
+        await completedNavigation(of: tab) { field.insertText("\n") }
+        XCTAssertFalse(tab.editingAddress)
+    }
+
     private func insertBang(in window: UIWindow) async throws {
         try await settledElement("Cancel", in: window)
         let button = try XCTUnwrap(accessible("Insert bang", in: window), "Missing bang button while editing")

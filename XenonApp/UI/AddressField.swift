@@ -1,6 +1,14 @@
 import SwiftUI
 import XenonCore
 
+/// Where the caret stands in the address. UIKit reports each move before the letter that caused it. In SwiftUI's state
+/// that report queued a redraw of its own, which on a busy main thread put an older draft back over letters typed since.
+@MainActor private final class Caret {
+    var selection: TextSelection? { didSet { if selection != oldValue { replaced = oldValue } } }
+    /// What stood selected before the last move, and so what the letter that caused it replaces.
+    private(set) var replaced: TextSelection?
+}
+
 struct AddressField<Leading: View, Tools: View>: View {
     @Environment(\.addressProfile) private var addressProfile
     @Environment(\.tabOverviewPresented) private var overview
@@ -25,7 +33,8 @@ struct AddressField<Leading: View, Tools: View>: View {
     @FocusState private var isFocused: Bool
     @State private var resizedDuringHandoff = false
     @State private var text = ""
-    @State private var selection: TextSelection?
+    /// Changed only along with the text or `isEditing`, whose redraw then shows it.
+    @State private var caret = Caret()
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @State private var completionURL: URL?
@@ -144,7 +153,7 @@ struct AddressField<Leading: View, Tools: View>: View {
             filled = text
             // Select the initial address once, in the same update as the text. A later
             // tap belongs to the editor, even if the user hasn't typed anything yet.
-            selection = editing && !text.isEmpty ? TextSelection(range: text.startIndex..<text.endIndex) : nil
+            caret.selection = editing && !text.isEmpty ? TextSelection(range: text.startIndex..<text.endIndex) : nil
         }
         // Both a tap in the other app and a divider drag take focus before
         // UIKit reports a resize. Hold the keyboard edge through that gap.
@@ -187,7 +196,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         // The initial URL is editable text. Only an inline completion adds a generated ending.
         let draft = text == filled && completionURL != nil ? typed : text
         var range = draft.endIndex..<draft.endIndex
-        if case .selection(let selected) = selection?.indices {
+        if case .selection(let selected) = caret.selection?.indices {
             range = selected.clamped(to: draft.startIndex..<draft.endIndex)
         }
         var before = draft[..<range.lowerBound]
@@ -210,7 +219,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         filled = nil
         typed = value
         text = value
-        selection = TextSelection(insertionPoint: caret)
+        self.caret.selection = TextSelection(insertionPoint: caret)
     }
 
     private func edited(_ new: String) -> Bool {
@@ -227,7 +236,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     private var onStartPage: Bool { tab.url == nil }
 
     private var editor: some View {
-        FillingField(text: $text, filled: $filled, selection: $selection, editing: isEditing,
+        FillingField(text: $text, filled: $filled, caret: caret, editing: isEditing,
                      startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
             let work = browser.library.suggestions(for: prefix, in: tab)
@@ -298,7 +307,8 @@ struct AddressField<Leading: View, Tools: View>: View {
 extension Binding where Value == String {
     // A vertical field can deliver Return as a replacement anywhere in the text,
     // including over a selected completion. Submit the address before that edit.
-    @MainActor func submittingAddress(selection: TextSelection?, _ submit: @escaping () -> Void) -> Self {
+    @MainActor func submittingAddress(selection: @autoclosure @escaping () -> TextSelection?,
+                                      _ submit: @escaping () -> Void) -> Self {
         Binding { wrappedValue } set: { value in
             guard let newline = value.firstIndex(where: \.isNewline) else {
                 wrappedValue = value
@@ -308,7 +318,7 @@ extension Binding where Value == String {
             // Only submit when the entire edit is a single Return.
             var previous = wrappedValue
             var proposed = value
-            if case .selection(let range) = selection?.indices, !range.isEmpty,
+            if case .selection(let range) = selection()?.indices, !range.isEmpty,
                range.upperBound <= previous.endIndex {
                 previous.replaceSubrange(range, with: "\n")
             } else {
@@ -330,7 +340,7 @@ private struct FillingField: View {
     @Environment(\.browserTheme) private var theme
     @Binding var text: String
     @Binding var filled: String?
-    @Binding var selection: TextSelection?
+    let caret: Caret
     let editing: Bool
     let startPrompt: Bool
     let edited: (String) -> Bool
@@ -352,8 +362,8 @@ private struct FillingField: View {
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
             .overlay {
-                TextField("Search or enter website", text: $text.submittingAddress(selection: selection, submit),
-                          selection: $selection.valid(in: text),
+                TextField("Search or enter website", text: $text.submittingAddress(selection: caret.replaced, submit),
+                          selection: Binding { caret.selection } set: { caret.selection = $0 }.valid(in: text),
                           prompt: startPrompt ? prompt.foregroundColor(editing ? ink : .clear) : nil,
                           axis: .vertical)
                     .foregroundStyle(editing ? Color.primary : .clear)
@@ -370,11 +380,11 @@ private struct FillingField: View {
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
                 guard !Task.isCancelled, text == prefix,
                       let whole = await completion(prefix), !Task.isCancelled, text == prefix,
-                      case .selection(let range) = selection?.indices,
+                      case .selection(let range) = caret.selection?.indices,
                       range.isEmpty, range.lowerBound == text.endIndex else { return }
                 filled = whole
                 text = whole
-                selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: prefix.count)..<whole.endIndex)
+                caret.selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: prefix.count)..<whole.endIndex)
             }
     }
 }
