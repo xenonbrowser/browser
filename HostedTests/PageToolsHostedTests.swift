@@ -951,6 +951,23 @@ final class PageToolsHostedTests: HostedView {
         }
     }
 
+    func testKeyboardCommandsWaitForAnOpenedDownloadToClose() async throws {
+        let host = try await toolbarBrowser()
+        try await host.load(article())
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let file = host.fixture.directory.appending(path: "Trip.ics")
+        try Data("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n".utf8).write(to: file)
+        let (window, keyboard) = try host.mountWithKeyboard(variant: portrait)
+        try await awaitCondition("Commands on the page") { keyboard.browser != nil && keyboard.tab === tab }
+        host.browser.profile.downloads.completed = file
+        try await press(XCTUnwrap(AddableFile(file: file)?.action).title, in: window)
+        let root = try XCTUnwrap(window.rootViewController)
+        try await waitForPageOutput(in: root)
+        XCTAssertNil(keyboard.browser, "A command reached the page behind the opened download")
+        root.dismiss(animated: false)
+        try await awaitCondition("Commands after the download closed") { keyboard.browser != nil && keyboard.tab === tab }
+    }
+
     func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() async throws {
         let fixture = try LocalPageFixture { path in
             let html = path == "/saved" ? "<main>Saved destination</main>" : """

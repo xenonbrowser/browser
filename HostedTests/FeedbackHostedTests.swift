@@ -367,6 +367,26 @@ final class FeedbackHostedTests: HostedView {
         XCTAssertFalse(formReturned, "The empty form must not come back in the closing sheet")
     }
 
+    func testKeyboardCommandsWaitForTheReportFormToClose() async throws {
+        let host = try await browser()
+        let page = try article()
+        try await host.load(page)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let (window, keyboard) = try host.mountWithKeyboard(variant: portrait)
+        try await awaitCondition("Commands on the page") { keyboard.browser != nil && keyboard.tab === tab }
+        try await press("Send Feedback", in: window)
+        try await openGeneral(in: window)
+        XCTAssertNil(keyboard.browser, "A command reached the page behind the report form")
+        keyboard.send(.focusAddress)
+        XCTAssertFalse(tab.wantsAddressFocus)
+        let sheet = try await presentedController(UIViewController.self, in: window)
+        sheet.dismiss(animated: false)
+        try await awaitCondition("Commands after the form closed") { keyboard.browser != nil && keyboard.tab === tab }
+        let reloaded = page.nextResponse(for: "/")
+        keyboard.send(.reload)
+        await fulfillment(of: [reloaded], timeout: 15)
+    }
+
     func testAlwaysFollowSettingOffersSkipAfterRelaunch() async throws {
         let host = try await browser()
         let settings = try host.mount(.settings(.feedback), variant: portrait)
