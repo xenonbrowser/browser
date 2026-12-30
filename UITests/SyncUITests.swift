@@ -85,7 +85,7 @@ final class SyncUITests: BrowserUITests {
     /// that crosses from one to the next would move both under the finger. On a Duo this holds folded and unfolded.
     func testTourPagesFitWithoutScrolling() {
         let hinge = simulatorHinge()
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         openAccountOfWork()
         press("Set Up Xenon Sync")
         for unfolded in hinge == nil ? [false] : [false, true] {

@@ -112,8 +112,13 @@ forces cold launches for coverage and failed-method retries. For a new journey t
 motion, configure `["-xenon.fastMotion": "NO"]` before opening the app. This keeps the normal
 window and spring speeds. Leave Reduce Motion unchanged.
 
-In `SettingsUITests`, set `orientation = .portrait` before the first access to `app` for a portrait
-scenario. The default is landscape. Use `launchSettings("profiles")` with a `SettingsPage` raw value
+Turn the device only by setting the test's `orientation`. Set it before the first access to `app` to launch
+that way, or later to turn an open Xenon. The default is landscape. XCTest waits up to a minute after a turn for
+the animations of every app in front, including the Xenon an earlier test left, so the shared class ends that one
+before a cold launch. A test that reuses the running Xenon keeps it open, so its turn can still wait.
+`test-rules.json` rejects a direct turn.
+
+In `SettingsUITests`, use `launchSettings("profiles")` with a `SettingsPage` raw value
 when reaching the page is setup. Call `seedWorkProfile()` first if a second profile is needed.
 For report lists, `previewFeedback()` followed by `launchSettings("myReports", reports: ["Sample fix"])`
 uses the local preview intake and the normal verified feed. Launch routes apply once. Keep the
@@ -474,6 +479,10 @@ attaching and waiting for idle) takes about 10 s on a hosted iPad. A warm local 
 Settings app takes as long as Xenon's (XEN-337). A slow attempt records that time as `launch` and the
 summary shows it beside the duration. Each relaunch adds another launch, so restart only to prove a
 lifecycle transition.
+
+XCTest also gives up after 60 s on an app whose animations never report their end. A slow attempt records
+those seconds as `idle`, outside any launch. They stay in the budget, because the app may be at fault: read
+the activity log to see whether the wait came before the test opened Xenon.
 
 Forge watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
 review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before

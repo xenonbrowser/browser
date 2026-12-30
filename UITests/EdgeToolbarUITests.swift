@@ -113,7 +113,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         launchWithWorkProfile()
         let hinge = simulatorHinge()
         fold(to: .pi)
-        if hinge == nil { XCUIDevice.shared.orientation = .landscapeLeft }
+        if hinge == nil { orientation = .landscapeLeft }
         let first = OSAllocatedUnfairLock(initialState: true)
         let local = try LocalPageFixture { path in
             let color: String
@@ -171,7 +171,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testEachDuoDisplayKeepsItsOwnBrowserLayout() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.browserLayout": "Classic Browser", "-xenon.browserLayout.open": "Xenon",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         try requireDuoCover()
@@ -352,7 +352,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     // iPadOS opens its menu bar from any touch in its status row, so the address takes the row only without one.
     func testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad") }
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.address.open": "Top", "-xenon.address.hideStatusBar": "YES", "-xenon.pill.bottom": "NO"])
         try launchOntoPanelPage()
         let menu = app.buttons["Xenon menu"].firstMatch, header = app.webViews.firstMatch.staticTexts["Inbox"]
@@ -414,7 +414,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testFeedbackMarkupSavesTheSelectedAreaInTheAttachment() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         // PencilKit turns black ink white in dark mode, where it would not cover anything on a white page.
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.appearance.theme": "Dark"])
@@ -505,7 +505,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.private.lock": "YES"])
         _ = try openReadingFixture()

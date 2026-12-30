@@ -185,7 +185,7 @@ final class TabOverviewUITests: BrowserUITests {
     }
 
     @MainActor func testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard() {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         let match = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
         chooseTabOption("Search Tabs")
@@ -194,7 +194,7 @@ final class TabOverviewUITests: BrowserUITests {
         field.typeText("start")
         XCTAssertTrue(match.appears())
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
-            XCUIDevice.shared.orientation = orientation
+            self.orientation = orientation
             waitForAddressKeyboard()
             XCTAssertGreaterThan(match.frame.width, field.frame.width / 2, "The match needs room for its title")
             XCTAssertLessThanOrEqual(match.frame.maxY, app.keyboards.firstMatch.frame.minY)

@@ -224,7 +224,6 @@ class BrowserUITests: XCTestCase {
     private var running: XCUIApplication?
     private var seededPageFixture = false
     private var hinge: NSObject?
-    private var originalOrientation: UIDeviceOrientation?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.profiles.v1": "<7b7d>", "-browser.websiteProfiles.v1": "<7b7d>", "-browser.focusProfile.v1": "",
@@ -257,20 +256,26 @@ class BrowserUITests: XCTestCase {
         "-xenon.navigationTrace": "YES"
     ]
 
-    // Suites that declare their layout in the test body defer the default until first access to app.
-    // Other suites can still rotate or fold the device directly after setup.
-    var setsOrientationAtLaunch: Bool { false }
-    var orientation = UIDeviceOrientation.landscapeLeft
+    /// The device turns this way at the first access to `app`, or at once when this test already opened it.
+    var orientation = UIDeviceOrientation.landscapeLeft {
+        didSet { if running != nil { turnDevice() } }
+    }
+
+    /// XCTest waits up to a minute after each turn for the animations of every app in front. The Xenon an earlier test
+    /// left can hold one that never reports its end, and then every wait on that process runs out: 60 s of a test that
+    /// had not opened Xenon yet (XEN-960). End that process before the turn, unless this test goes on with it.
+    private func turnDevice(reusing: Bool = false) {
+        // Assigning the orientation the device already has waits just the same. On a Duo it can turn an arriving cover.
+        guard XCUIDevice.shared.orientation != orientation else { return }
+        if running == nil, !reusing { XCUIApplication().terminate() }
+        XCUIDevice.shared.orientation = orientation
+    }
 
     // Keep setUp and tearDown synchronous. With an async override XCTest cannot stop a failed test in place, so it
     // exits the runner and relaunches it, and on hosted iPads the next test's launch then waited over a minute for
     // testmanagerd to report the app's process ID (XEN-319). XCTest calls both on the main thread.
     nonisolated override func setUpWithError() throws {
         continueAfterFailure = false
-        nonisolated(unsafe) let test = self
-        MainActor.assumeIsolated {
-            if !test.setsOrientationAtLaunch { XCUIDevice.shared.orientation = test.orientation }
-        }
     }
 
     nonisolated override func tearDownWithError() throws {
@@ -282,7 +287,14 @@ class BrowserUITests: XCTestCase {
     // The simulator keeps the last orientation. A hosted test retried on it draws a window of a fixed portrait size,
     // which a landscape screen cuts off, and iPadOS does not let the app turn itself back.
     nonisolated override class func tearDown() {
-        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
+        MainActor.assumeIsolated {
+            guard XCUIDevice.shared.orientation != .portrait else { return }
+            #if DEBUG && targetEnvironment(simulator)
+            // As at `turnDevice`. The next suite can still reuse an app that kept its channel.
+            if channel == nil { XCUIApplication().terminate() }
+            #endif
+            XCUIDevice.shared.orientation = .portrait
+        }
         super.tearDown()
     }
 
@@ -305,8 +317,6 @@ class BrowserUITests: XCTestCase {
             fold(to: .zero)
         }
         hinge = nil
-        if let originalOrientation { XCUIDevice.shared.orientation = originalOrientation }
-        originalOrientation = nil
         origin = nil
         running = nil
     }
@@ -326,7 +336,7 @@ class BrowserUITests: XCTestCase {
     }
 
     func launchWithWorkProfile() {
-        if setsOrientationAtLaunch { orientation = .portrait } else { XCUIDevice.shared.orientation = .portrait }
+        orientation = .portrait
         // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
@@ -406,17 +416,16 @@ class BrowserUITests: XCTestCase {
 
     var app: XCUIApplication {
         if let running { return running }
-        // setDuoPosture already oriented the device before moving the hinge.
-        // Repeating it here can rotate the arriving cover during its first layout.
-        if setsOrientationAtLaunch, originalOrientation == nil { XCUIDevice.shared.orientation = orientation }
         #if DEBUG && targetEnvironment(simulator)
         if warmCandidate, let channel = Self.channel, channel.app.state == .runningForeground {
+            turnDevice(reusing: true)
             do { try channel.reset(arguments) }
             catch { XCTFail("Could not reset Xenon for the next scenario: \(error)") }
             running = channel.app
             return channel.app
         }
         #endif
+        turnDevice()
         let application = XCUIApplication()
         launch(application)
         return application
@@ -547,30 +556,26 @@ class BrowserUITests: XCTestCase {
     /// A fold takes away the display that timed the system's own animations, such as PencilKit's pens. They then stand
     /// still, and XCTest waited a minute for them before each later touch (run 52015814393). It still waits for the app
     /// to go idle, so a test waits for the element it needs, as it must after any fold.
+    ///
+    /// Before the first launch the device turns first, so the new scene starts on the display this leaves on.
     func fold(to angle: CGFloat) {
-        hinge?.setValue(angle, forKey: "angle")
+        guard let hinge else { return }
+        if running == nil { turnDevice() }
+        hinge.setValue(angle, forKey: "angle")
         running?.setValue(false, forKey: "idleAnimationWaitEnabled")
     }
 
     enum DuoPosture { case closed, book, laptop, open }
 
-    private func orientDuo(_ direction: UIDeviceOrientation) {
-        // Even assigning the current orientation asks XCTest to wait for animations
-        // on the display that just went away, including the text selection menu.
-        if XCUIDevice.shared.orientation != direction { XCUIDevice.shared.orientation = direction }
-    }
-
     /// Set the hinge before the first launch so the new scene starts on the requested display.
-    /// closeScenario restores the cover and orientation even when XCTest stops at a failed assertion.
+    /// closeScenario restores the cover even when XCTest stops at a failed assertion.
     func setDuoPosture(_ posture: DuoPosture) throws {
-        if originalOrientation == nil {
+        if hinge == nil {
             try requireDuo()
-            originalOrientation = XCUIDevice.shared.orientation
             _ = try XCTUnwrap(simulatorHinge())
         }
         // Upright on the cover becomes landscape on the inside.
         orientation = posture == .laptop ? .landscapeLeft : .portrait
-        orientDuo(orientation)
         fold(to: posture == .closed ? 0 : posture == .open ? .pi : .pi / 2)
         // Editing can put an auxiliary window first. Read the largest window from one
         // snapshot, since the order can change between the count and a frame query.
@@ -592,8 +597,7 @@ class BrowserUITests: XCTestCase {
     /// finds the tests to run only on a Duo by a skip reason that starts with "Requires the Duo".
     func requireDuoCover(orientation: UIDeviceOrientation = .portrait) throws {
         try requireDuo()
-        _ = app
-        orientDuo(orientation)
+        self.orientation = orientation
         // A half turn keeps the same dimensions, but XCTest can return while the window is still off its origin.
         let expected = orientation.isLandscape ? CGSize(width: 678, height: 466) : CGSize(width: 466, height: 678)
         app.windows.firstMatch.waitForFrame { $0 == CGRect(origin: .zero, size: expected) }
