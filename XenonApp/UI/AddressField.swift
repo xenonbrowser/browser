@@ -8,6 +8,15 @@ import XenonCore
     var selection: TextSelection? { didSet { if selection?.indices != oldValue?.indices { replaced = oldValue } } }
     /// What stood selected before the last move, and so what the letter that caused it replaces.
     private(set) var replaced: TextSelection?
+    /// The text view that has the keyboard, as SwiftUI does not say which letters are still marked.
+    weak var input: UITextView?
+    /// Whether the keyboard still holds an unfinished word, as Chinese, Japanese and Korean ones do.
+    var isComposing: Bool { input?.markedTextRange != nil }
+    /// Whether Down has no line of a wrapped address left to move to.
+    var isOnLastLine: Bool {
+        guard let input, let place = input.selectedTextRange?.end else { return true }
+        return input.caretRect(for: place).maxY > input.caretRect(for: input.endOfDocument).midY
+    }
 }
 
 /// Shared by the editable field and the static examples in the Bangs lesson.
@@ -80,6 +89,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     @Binding var typed: String
     /// A suggestion to show in place of what was typed; taken, then cleared.
     @Binding var refill: String?
+    let choice: SuggestionChoice
     @Binding var handoffInset: CGFloat?
     let safeBottom: CGFloat
     let restingWidth: CGFloat
@@ -94,6 +104,8 @@ struct AddressField<Leading: View, Tools: View>: View {
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @State private var completionURL: URL?
+    /// What was typed before the unfinished word.
+    @State private var confirmed: String?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.showBangButtonKey) private var showBangButton = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
@@ -175,7 +187,9 @@ struct AddressField<Leading: View, Tools: View>: View {
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
             browser.library.endSuggestions(in: tab)
+            choice.clear()
             completionURL = nil
+            confirmed = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
             filled = text
@@ -245,6 +259,7 @@ struct AddressField<Leading: View, Tools: View>: View {
     }
 
     private func replaceDraft(_ value: String, caret: String.Index) {
+        choice.clear()
         // Count this as typed without inviting a new completion over the edit.
         completionURL = nil
         filled = nil
@@ -255,7 +270,11 @@ struct AddressField<Leading: View, Tools: View>: View {
 
     private func edited(_ new: String) -> Bool {
         guard isEditing, new != filled else { return false }
-        let typedForward = new.count > typed.count && new.hasPrefix(typed)
+        choice.clear()
+        // Confirming a word can shorten it: Pinyin shows "wi ki p" for wikip. Compare with what stood before it.
+        let before = confirmed ?? typed
+        let typedForward = new.count > before.count && new.hasPrefix(before) && !typed.hasPrefix(new)
+        confirmed = caret.isComposing ? before : nil
         typed = new
         filled = nil
         completionURL = nil
@@ -267,12 +286,12 @@ struct AddressField<Leading: View, Tools: View>: View {
     private var onStartPage: Bool { tab.url == nil }
 
     private var editor: some View {
-        FillingField(text: $text, filled: $filled, caret: caret, editing: isEditing,
+        FillingField(text: $text, filled: $filled, caret: caret, clock: tab.clock, editing: isEditing,
                      startPrompt: onStartPage, edited: edited, submit: submit) { prefix in
-            guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
+            guard isFocused, isEditing, typed == prefix, fillIn, choice.target == nil else { return nil }
             let work = browser.library.suggestions(for: prefix, in: tab)
             let result = await work.value
-            guard !Task.isCancelled, !work.isCancelled, isEditing, isFocused, typed == prefix,
+            guard !Task.isCancelled, !work.isCancelled, isEditing, isFocused, typed == prefix, choice.target == nil,
                   let match = result.completion else { return nil }
             completionURL = match.url
             return match.text
@@ -286,6 +305,13 @@ struct AddressField<Leading: View, Tools: View>: View {
         .submitLabel(.go)
         .focused($isFocused)
         .onSubmit(submit)
+        .onKeyPress(keys: [.downArrow, .upArrow, .escape], action: press)
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
+            // Another window can be typing an address too.
+            guard let input = note.object as? UITextView,
+                  scene.windowScene == nil || input.window?.windowScene === scene.windowScene else { return }
+            caret.input = input
+        }
         .contextMenu {
             if !isEditing {
                 if tab.url != nil {
@@ -304,8 +330,41 @@ struct AddressField<Leading: View, Tools: View>: View {
         }
     }
 
+    /// Down and Up move through the suggestions, and Escape goes back a step. Any other key stays the field's own.
+    private func press(_ key: KeyPress) -> KeyPress.Result {
+        // An unfinished word has these keys to itself.
+        guard isEditing, !caret.isComposing, key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]) else {
+            return .ignored
+        }
+        if key.key == .escape {
+            guard key.phase == .down else { return .handled }
+            if choice.target == nil, completionURL == nil {
+                cancelEditing()
+            } else {
+                choice.clear()
+                if completionURL != nil { replaceDraft(typed, caret: typed.endIndex) }
+            }
+            return .handled
+        }
+        let down = key.key == .downArrow
+        guard !typed.isEmpty, choice.target != nil || !down || caret.isOnLastLine else { return .ignored }
+        return choice.move(down: down) ? .handled : .ignored
+    }
+
     private func submit() {
         guard isEditing, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if let target = choice.target {
+            if case .fill(let draft) = target {
+                // SwiftUI sends one Return twice, so the text can only change once the key is done.
+                guard refill != draft else { return }
+                refill = draft
+                browser.haptics.play(.tap)
+            } else {
+                cancelEditing()
+                browser.open(target, typed: typed, in: tab)
+            }
+            return
+        }
         if text == filled, let completionURL { tab.load(completionURL) }
         else { browser.navigate(text, in: tab) }
         isEditing = false
@@ -372,6 +431,7 @@ private struct FillingField: View {
     @Binding var text: String
     @Binding var filled: String?
     let caret: Caret
+    let clock: any Clock<Duration>
     let editing: Bool
     let startPrompt: Bool
     let edited: (String) -> Bool
@@ -408,9 +468,15 @@ private struct FillingField: View {
             // of a burst of keystrokes. The next edit cancels the previous completion.
             .task(id: prefix) {
                 guard let prefix else { return }
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                // Changing an unfinished word would lose or double it, so the wait starts over until the keyboard
+                // confirms it. A word confirmed as it stands changes no text, and so sends no edit to wait for.
+                var composing: Bool
+                repeat {
+                    composing = caret.isComposing
+                    do { try await clock.sleep(for: .milliseconds(180)) } catch { return }
+                } while composing || caret.isComposing
                 guard !Task.isCancelled, text == prefix,
-                      let whole = await completion(prefix), !Task.isCancelled, text == prefix,
+                      let whole = await completion(prefix), !Task.isCancelled, text == prefix, !caret.isComposing,
                       case .selection(let range) = caret.selection?.indices,
                       range.isEmpty, range.lowerBound == text.endIndex else { return }
                 filled = whole

@@ -4,6 +4,63 @@ import XenonCore
 /// One connection for every suggestion request, so an answer does not wait on a new one. It keeps no cookies.
 private let suggestionSession = URLSession(configuration: .xenonEphemeral())
 
+/// A suggestion as a tap or the keyboard takes it, and as VoiceOver names it.
+struct AddressSuggestion: Equatable {
+    enum Target: Hashable {
+        /// What was typed: an address, a search or a bang.
+        case typed
+        case site(URL), tab(UUID), search(String), page(URL)
+        /// Text for the address field, to be typed on to.
+        case fill(String)
+    }
+
+    let target: Target
+    let label: String
+
+    /// The suggestions on the page, in the order they are shown.
+    struct Shown: PreferenceKey {
+        static let defaultValue: [AddressSuggestion] = []
+        static func reduce(value: inout [AddressSuggestion], nextValue: () -> [AddressSuggestion]) { value += nextValue() }
+    }
+}
+
+/// The suggestion a hardware keyboard has moved to while the address field keeps the caret.
+@MainActor @Observable final class SuggestionChoice {
+    private(set) var target: AddressSuggestion.Target?
+    @ObservationIgnored var shown: [AddressSuggestion] = [] {
+        didSet { if let target, !shown.contains(where: { $0.target == target }) { clear() } }
+    }
+
+    func clear() { if target != nil { target = nil } }
+
+    /// Moves to the next or previous suggestion, and back to the text before the first. False with nowhere to go.
+    func move(down: Bool) -> Bool {
+        let index = target.flatMap { target in shown.firstIndex { $0.target == target } }
+        guard down ? !shown.isEmpty : index != nil else { return false }
+        let next = index.map { $0 + (down ? 1 : -1) } ?? 0
+        guard next < shown.count else { return true }
+        guard next >= 0 else { clear(); return true }
+        target = shown[next].target
+        // The caret stays in the field, so VoiceOver would not say what the key moved to.
+        AccessibilityNotification.Announcement(shown[next].label).post()
+        return true
+    }
+}
+
+extension BrowserStore {
+    /// Only the user's own input can invoke a bang or navigate.
+    func open(_ suggestion: AddressSuggestion.Target, typed: String, in tab: BrowserTab) {
+        switch suggestion {
+        case .typed: navigate(typed, in: tab)
+        case .search(let query): search(query, in: tab)
+        case .site(let url), .page(let url): openLink(url, in: tab)
+        case .tab(let id):
+            if let other = tabManager.tabs.first(where: { $0.id == id }), !privacy.isLocked(other) { tabManager.select(other) }
+        case .fill: break
+        }
+    }
+}
+
 /// What the address field offers for what has been typed: the sites it points at, then open tabs, searches, and
 /// saved and visited pages. It is laid out as `NewTabView` is and takes that page's place while something is typed,
 /// on the same ground, so a start page is seen to narrow to the matches. Over a website with no start page behind
@@ -12,6 +69,7 @@ struct AddressSuggestionsPage: View {
     @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
     @Binding var typed: String
+    let choice: SuggestionChoice
     /// Whether a start page stands behind the field.
     let onStartPage: Bool
     let controlsEdge: VerticalEdge
@@ -62,6 +120,14 @@ struct AddressSuggestionsPage: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.onChange(of: choice.target) { _, target in
+                if let target { withAnimation(motion) { proxy.scrollTo(target) } }
+            }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
         let engine = browser.profile.preferences.searchEngine
         let requestURL = providerURL
         let edit = currentEdit
@@ -93,12 +159,11 @@ struct AddressSuggestionsPage: View {
                     bangRows(token: token, edit: edit, resolver: BangResolver(bangs: bangs))
                 }
                 if address != nil {
-                    LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
-                        choose { browser.navigate(start, in: tab) }
-                    }
+                    LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") { open(.typed) }
                     // UI tests time a first request from here, once WebKit can send it and Xenon can allow it at once.
                     .accessibilityIdentifier(tab.readyToLoad ? "OpenAddress.ready" : "OpenAddress")
                     .frame(minHeight: 50)
+                    .modifier(offers(.typed, start + ", Open Address"))
                 }
                 if !sites.isEmpty {
                     if !inBand { heading.padding(.bottom, 11) }
@@ -107,31 +172,28 @@ struct AddressSuggestionsPage: View {
                         ForEach(sites.prefix(5)) { siteTile($0) }
                     }
                     .frame(maxWidth: 456)
+                    // The grid drops a tile that scrolls away, which the keyboard can still move back to.
+                    .preference(key: AddressSuggestion.Shown.self, value: sites.prefix(5).map {
+                        AddressSuggestion(target: .site($0.url), label: label($0))
+                    })
                 }
                 if !tabs.isEmpty {
                     StartHeading("Open Tabs")
                     ForEach(tabs.map(\.tab)) { other in
                         if let url = other.shownAddress, let host = other.displayHost {
                             LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
-                                       accessoryTitle: "Switch to Tab", suggestion: true) { _ in
-                                choose { browser.tabManager.select(other) }
-                            }
+                                       accessoryTitle: "Switch to Tab", suggestion: true) { _ in open(.tab(other.id)) }
                             .frame(minHeight: 56)
-                            .accessibilityLabel(other.title + ", " + host + ", Switch to Tab")
+                            .modifier(offers(.tab(other.id), other.title + ", " + host + ", Switch to Tab"))
                         }
                     }
                 }
                 if !searches.isEmpty {
                     StartHeading("Search").accessibilityLabel(engine.displayName + " Search")
                     ForEach(searches, id: \.query) { search in
+                        let target = search.query == start ? AddressSuggestion.Target.typed : .search(search.query)
                         HStack(spacing: 0) {
-                            Button {
-                                choose {
-                                    // Only the user's own input can invoke a bang or navigate.
-                                    if search.query == start { browser.navigate(start, in: tab) }
-                                    else { browser.search(search.query, in: tab) }
-                                }
-                            } label: {
+                            Button { open(target) } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: search.past ? "clock.arrow.circlepath" : "magnifyingglass")
                                         .frame(width: 30).foregroundStyle(theme.tint)
@@ -140,7 +202,7 @@ struct AddressSuggestionsPage: View {
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .accessibilityLabel(search.query + ", Search")
+                            .modifier(offers(target, search.query + ", Search"))
                             if search.past {
                                 BrowserControl(title: "Remove recalled search " + search.query, symbol: "minus.circle") {
                                     browser.library.removePastSearch(search.query)
@@ -160,10 +222,9 @@ struct AddressSuggestionsPage: View {
                 if !pages.isEmpty {
                     StartHeading("Bookmarks and History")
                     ForEach(pages, id: \.url) { page in
-                        LibraryRow(title: page.title, url: page.url, accessory: page.symbol, suggestion: true) { url in
-                            choose { browser.openLink(url, in: tab) }
-                        }
-                        .frame(minHeight: 62)
+                        LibraryRow(title: page.title, url: page.url, accessory: page.symbol, suggestion: true) { open(.page($0)) }
+                            .frame(minHeight: 62)
+                            .modifier(offers(.page(page.url), page.title + ", " + (page.url.host ?? page.url.absoluteString)))
                         if page.url != pages.last?.url { Divider().padding(.leading, 56) }
                     }
                 }
@@ -202,6 +263,7 @@ struct AddressSuggestionsPage: View {
             }
         }
         .scrollDismissesKeyboard(.never)
+        .onPreferenceChange(AddressSuggestion.Shown.self) { choice.shown = $0 }
         .padding(margins)
         .background {
             if onStartPage {
@@ -265,10 +327,10 @@ struct AddressSuggestionsPage: View {
             let name = preview.shortcut.name
             LibraryRow(title: name, url: preview.url, detail: address, accessory: "arrow.up.forward", suggestion: true) { _ in
                 guard accepts(edit), BangResolver(bangs: browser.profile.preferences.bangs).resolve(typed) == preview else { return }
-                choose { browser.navigate(edit.typed, in: tab) }
+                open(.typed)
             }
             .frame(minHeight: 56)
-            .accessibilityLabel("Open \(name), \(address)")
+            .modifier(offers(.typed, "Open \(name), \(address)"))
         }
         if let shortcuts, shortcuts.edit == edit {
             if shortcuts.keys.isEmpty && preview == nil {
@@ -278,23 +340,32 @@ struct AddressSuggestionsPage: View {
                 ForEach(shortcuts.keys, id: \.self) { key in
                     if let bang = resolver[key] {
                         let trigger = resolver.displayKeys(for: bang, query: String(token)).primary
+                        let filled = BangResolver.filling(token, with: trigger)
                         let symbol = edit.bangs?.favorites.contains(key) == true ? "star.fill" : "arrow.up.left"
                         LibraryRow(title: Text("\(Text(verbatim: trigger).bold().foregroundStyle(theme.tint))  \(bang.name)"),
                                    symbol: symbol, minimumHeight: 48) {
                             guard accepts(edit) else { return }
-                            fill(BangResolver.filling(token, with: trigger))
+                            fill(filled)
                             browser.haptics.play(.tap)
                         }
-                        .accessibilityLabel("Fill in \(trigger), \(bang.name)")
+                        .modifier(offers(.fill(filled), "Fill in \(trigger), \(bang.name)"))
                     }
                 }
             }
         }
     }
 
-    private func choose(_ open: () -> Void) {
+    private func open(_ target: AddressSuggestion.Target) {
         done()
-        open()
+        browser.open(target, typed: typed, in: tab)
+    }
+
+    private func offers(_ target: AddressSuggestion.Target, _ label: String) -> OfferedSuggestion {
+        OfferedSuggestion(suggestion: AddressSuggestion(target: target, label: label), chosen: choice.target == target)
+    }
+
+    private func label(_ site: SiteSuggestion) -> String {
+        (IconTile.bundled[site.host]?.name ?? site.name) + ", " + site.host
     }
 
     /// A site's own icon is asked for only when the user has been there, and never from a private tab: asking a
@@ -307,10 +378,10 @@ struct AddressSuggestionsPage: View {
     /// A site as Favorites shows one.
     private func siteTile(_ site: SiteSuggestion) -> some View {
         let name = IconTile.bundled[site.host]?.name ?? site.name
-        return Button { choose { browser.openLink(site.url, in: tab) } } label: {
+        return Button { open(.site(site.url)) } label: {
             StartTile(title: name) { icon(for: site, size: 56) }.frame(maxWidth: .infinity)
         }
-        .accessibilityLabel(name + ", " + site.host)
+        .modifier(offers(.site(site.url), label(site)))
         .help(site.host)
     }
 
@@ -318,5 +389,25 @@ struct AddressSuggestionsPage: View {
     private func emphasised(_ query: String) -> Text {
         guard query.count > start.count, query.lowercased().hasPrefix(start.lowercased()) else { return Text(query) }
         return Text("\(Text(query.prefix(start.count)))\(Text(query.dropFirst(start.count)).foregroundStyle(.secondary))")
+    }
+}
+
+/// Lets the keyboard move to a suggestion, and shows and says that it has.
+private struct OfferedSuggestion: ViewModifier {
+    @Environment(\.browserTheme) private var theme
+    let suggestion: AddressSuggestion
+    let chosen: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(suggestion.label)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .background {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 12).fill(theme.tint.opacity(0.22)).padding(.horizontal, -8)
+                }
+            }
+            .id(suggestion.target)
+            .preference(key: AddressSuggestion.Shown.self, value: [suggestion])
     }
 }

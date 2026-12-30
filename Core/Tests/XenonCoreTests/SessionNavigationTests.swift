@@ -1055,8 +1055,8 @@ extension BrowserSessionTests {
     }
 
     private func suggestions(_ query: String, for tab: BrowserTab) -> some View {
-        AddressSuggestionsPage(tab: tab, typed: .constant(query), onStartPage: true, controlsEdge: .bottom,
-                               controlsHeight: 0, statusLane: nil, fill: { _ in }, done: {})
+        AddressSuggestionsPage(tab: tab, typed: .constant(query), choice: SuggestionChoice(), onStartPage: true,
+                               controlsEdge: .bottom, controlsHeight: 0, statusLane: nil, fill: { _ in }, done: {})
     }
 
     func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() async throws {

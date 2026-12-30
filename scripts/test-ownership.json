@@ -527,6 +527,13 @@
     "typing": "XenonTests/AddressHostedTests/testTypingReplacesOnlyTheCompletedAddressSuffix",
     "filledSearch": "XenonTests/AddressHostedTests/testFillingInASearchContinuesTypingAtItsEnd",
     "wrappedAddress": "XenonUITests/AddressUITests/testReturnOpensTheAddressEditedOnAWrappedLine",
+    "addressKeys": [
+      "XenonTests/AddressHostedTests/testAnUnfinishedWordKeepsTheKeysThatChooseSuggestions",
+      "XenonTests/AddressHostedTests/testDownLeavesAWrappedAddressFromItsLastLine",
+      "XenonTests/AddressHostedTests/testReturnFillsInAChosenBangAndKeepsTheKeyboard",
+      "XenonTests/AddressHostedTests/testEscapeClearsTheSuggestionThenLeavesTheAddress",
+      "XenonUITests/AddressUITests/testArrowKeysAndReturnOpenASuggestion"
+    ],
     "coveredPage": [
       "XenonTests/AddressHostedTests/testSuggestionsTakeTheCoveredPagesPlaceForVoiceOver",
       "XenonTests/AddressHostedTests/testSuggestionsLeaveTheOtherSplitPageReadable"
@@ -615,6 +622,7 @@
       "failedAddress": ["@swipeFromFailure"],
       "stackCards": ["@stackSwipe"],
       "zoomSurfaces": ["@siteZoom"],
+      "addressKeys": ["XenonTests/AddressHostedTests/testEscapeClearsTheSuggestionThenLeavesTheAddress"],
       "completions": ["@typing"],
       "startSections": ["@returnToStart"],
       "translation": ["@translationFailure"],
@@ -1050,6 +1058,9 @@
     ],
     "UI/AddressField": [
       "@address",
+      "@addressKeys",
+      "XenonTests/AddressHostedTests/testAutofillWaitsUntilAnUnfinishedWordIsConfirmed",
+      "XenonTests/AddressHostedTests/testAutofillCompletesAWordThatConfirmingShortened",
       "XenonTests/AddressHostedTests/testTypingKeepsEveryLetterWhileThePageRedrawsBehindIt",
       "XenonTests/AddressHostedTests/testReturnOpensTheAddressWithAnyPartOfItSelected",
       "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
@@ -1316,6 +1327,7 @@
       "@connectionShare"
     ],
     "UI/AddressSuggestionsPage": [
+      "@addressKeys",
       "@bangSuggestions",
       "XenonTests/BrowserSessionTests/testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite",
       "@suggestions",

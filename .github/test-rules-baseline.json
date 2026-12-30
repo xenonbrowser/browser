@@ -12,6 +12,12 @@
       "file": "Core/Tests/XenonCoreTests/SessionViewportTests.swift",
       "count": 1,
       "reason": "XEN-654: holdMainThread stalls the main thread for the length of the toolbars' slide, as a loaded runner does. The stall is the input under test and no result waits on it. A spin did the same while taking a core from WebKit."
+    },
+    {
+      "rule": "ready-touch-caret",
+      "file": "UITests/AddressUITests.swift",
+      "count": 4,
+      "reason": "XEN-596: moving through the suggestions with the arrow keys is the shortcut under test. Command-L attaches the hardware keyboard first, so no on-screen keyboard is swapped out during the edit."
     }
   ]
 }
