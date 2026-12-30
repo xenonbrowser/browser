@@ -267,11 +267,13 @@ final class AddressHostedTests: HostedView {
             $0.defaults.set(false, forKey: "xenon.address.showBangButton")
             $0.defaults.set(true, forKey: ToolbarOptions.standardKeyboardKey)
         }
-        let window = try host.mount(.browser)
         for isPrivate in [false, true] {
-            let tab = isPrivate ? host.browser.tabManager.newTab(isPrivate: true) : try XCTUnwrap(host.browser.tabManager.selectedTab)
-            tab.wantsAddressFocus = false
-            let field = try await edit(tab, in: window)
+            // Let the new tab focus its own editor before checking its keyboard and controls.
+            host.browser.tabManager.newTab(isPrivate: isPrivate)
+            let window = try host.mount(.browser)
+            let label = isPrivate ? "Address, Private Browsing" : "Address"
+            let editor = try await control(label, in: window) { ($0 as? UITextView)?.isFirstResponder == true }
+            let field = try XCTUnwrap(editor as? UITextView)
             try await settledElement("Cancel", in: window)
             XCTAssertNil(accessible("Insert bang", in: window))
             XCTAssertEqual(field.keyboardType, .default)
@@ -280,6 +282,7 @@ final class AddressHostedTests: HostedView {
             try await awaitElement(query + ", Search", in: window)
             try await press("Cancel", in: window)
             try await awaitNoElement("Cancel", in: window)
+            hostedScene.dismantleWindows()
         }
     }
 

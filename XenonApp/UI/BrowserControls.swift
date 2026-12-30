@@ -157,7 +157,7 @@ struct BrowserControl: View {
     var body: some View {
         let activate = activation(using: browser.haptics)
         Button(action: activate) {
-            Image(systemName: symbol)
+            Self.glyph(symbol, size: symbolSize)
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .animation(motion, value: symbol)
         }
@@ -175,6 +175,30 @@ struct BrowserControl: View {
 }
 
 extension BrowserControl {
+    static let bangSymbol = "xenon.bang"
+
+    @ViewBuilder static func glyph(_ name: String, size: CGFloat) -> some View {
+        if name == bangSymbol {
+            // Draw Tilt on a 24-point grid so the walkthrough and button share its proportions.
+            let unit = size / 24
+            Path { path in
+                path.move(to: CGPoint(x: 9.4, y: 4.1))
+                path.addQuadCurve(to: CGPoint(x: 12, y: 1.5), control: CGPoint(x: 9.2, y: 1.5))
+                path.addQuadCurve(to: CGPoint(x: 14.6, y: 4.1), control: CGPoint(x: 14.8, y: 1.5))
+                path.addLine(to: CGPoint(x: 13.5, y: 14))
+                path.addQuadCurve(to: CGPoint(x: 12, y: 15.65), control: CGPoint(x: 13.35, y: 15.65))
+                path.addQuadCurve(to: CGPoint(x: 10.5, y: 14), control: CGPoint(x: 10.65, y: 15.65))
+                path.closeSubpath()
+                path.addEllipse(in: CGRect(x: 9.55, y: 17.65, width: 4.9, height: 4.9))
+            }
+            .applying(CGAffineTransform(scaleX: unit, y: unit))
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(14))
+        } else {
+            Image(systemName: name)
+        }
+    }
+
     init(confirming title: String, symbol: String = "trash", action: @escaping () -> Void) {
         self.init(title: title, symbol: symbol, feedback: .actionOwned, action: action)
     }

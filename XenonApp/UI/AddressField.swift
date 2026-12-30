@@ -45,19 +45,22 @@ struct AddressField<Leading: View, Tools: View>: View {
                     if showsProfile, let addressProfile {
                         ProfileMenu(quickSettings: profileSettings, addressIcon: addressProfile)
                     }
+                } else if showBangButton {
+                    BrowserControl(title: "Insert bang", symbol: BrowserControl.bangSymbol,
+                                   feedback: .actionOwned, symbolSize: 22, action: insertBang)
+                        .foregroundStyle(theme.tint)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(theme.tint.opacity(0.25))
+                                .frame(width: 1, height: 22)
+                                .allowsHitTesting(false)
+                        }
+                        .padding(.trailing, 7)
                 } else {
-                    if showBangButton {
-                        BrowserControl(title: "Insert bang", symbol: "exclamationmark.circle",
-                                       feedback: .actionOwned, action: insertBang)
-                    }
-                    if tab.isPrivate || !showBangButton {
-                        Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
-                            .font(.subheadline)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .foregroundStyle(tab.isPrivate ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .frame(width: showBangButton ? 24 : tab.isPrivate ? 34 : 40)
-                            .accessibilityHidden(true)
-                    }
+                    Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(tab.isPrivate ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(width: tab.isPrivate ? 34 : 40)
+                        .accessibilityHidden(true)
                 }
                 editor.padding(.vertical, isEditing ? 6 : 0)
                 if !isEditing && !onStartPage {
@@ -82,6 +85,10 @@ struct AddressField<Leading: View, Tools: View>: View {
             .frame(minHeight: BrowserLayout.addressHeight)
             .background {
                 if onStartPage { outline.fill(theme.panel(opacity: 0.72)) }
+                if isEditing && tab.isPrivate && showBangButton {
+                    outline.fill(theme.tint.opacity(0.09))
+                    outline.strokeBorder(theme.tint.opacity(0.22), lineWidth: 1)
+                }
             }
             .floatingBrowserControl(in: outline)
             .geometryGroup()

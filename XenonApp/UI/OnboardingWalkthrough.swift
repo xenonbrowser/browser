@@ -147,12 +147,7 @@ struct OnboardingWalkthrough: View {
         } else if step == .feedback {
             FeedbackTip.Artwork(width: size.width)
         } else {
-            Image(systemName: step.symbol)
-                .font(.system(size: 46, weight: .semibold, design: .rounded))
-                .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
-                .frame(width: 100, height: 100)
-                .floatingBrowserControl(in: Circle())
-                .accessibilityHidden(true)
+            WalkthroughSymbol(name: step.symbol)
         }
     }
 
@@ -323,7 +318,7 @@ struct FeedbackTip: View {
         case .privacy: "shield.lefthalf.filled"
         case .darkPages: PageMenuItem.darkPage.symbol
         case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
-        case .bangs: "exclamationmark.circle"
+        case .bangs: BrowserControl.bangSymbol
         case .groups: SettingsPage.tabGroups.symbol
         case .tabLayout: "square.grid.2x2"
         case .website: PageMenuItem.shields.symbol
