@@ -1,5 +1,4 @@
 import AVFoundation
-import Translation
 import SwiftUI
 import XenonCore
 
@@ -70,7 +69,8 @@ struct ReadingSettings: View {
                 .accessibilityValue(voiceValue)
                 .disabled(awaitsCatalog && !readingVoice.isEmpty)
                 .settingHelp(SettingsPage.Control.readingVoice, picker: true,
-                             "Automatic picks an installed voice. System Voice uses the iOS default. " + SpokenArticle.voiceInstructions)
+                             "Automatic picks an installed voice for the article’s language. System Voice uses the iOS default. "
+                                + "Articles in a language your choice doesn’t speak use Automatic. " + SpokenArticle.voiceInstructions)
                 if missingVoice {
                     Text("This voice is no longer installed. Xenon will use Automatic.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -106,12 +106,12 @@ struct ReadingSettings: View {
         .task {
             let supported = await Self.translationLanguages()
             // A stored choice stays in the list even where the system no longer offers it.
-            languages = Set(supported + (translateInto.isEmpty ? [] : [translateInto])).sorted()
+            languages = Locale.Language.sortedByName(Array(Set(supported + (translateInto.isEmpty ? [] : [translateInto]))))
         }
     }
 
     /// Off the main actor, where the system's language list is made.
     nonisolated private static func translationLanguages() async -> [String] {
-        await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier)
+        await TabTranslationController.supportedLanguages().map(\.minimalIdentifier)
     }
 }

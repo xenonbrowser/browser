@@ -1547,7 +1547,25 @@ extension BrowserSessionTests {
         XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices), "premium")
         XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other, enhanced]),
                        "enhanced")
-        XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
+        // A basic voice in the article's language beats a better one in another. iOS chooses among the basic ones.
+        let basic = ["de-DE", "fr-CA", "fr-FR", "ja-JP"].flatMap { language in
+            ["robot", "usual"].map { ("\($0).\(language)", language, AVSpeechSynthesisVoiceQuality.default) }
+        }
+        for (language, expected) in [("de", "usual.de-DE"), ("fr", "usual.fr-FR"), ("fr-CA", "usual.fr-CA"), ("ja", "usual.ja-JP")] {
+            XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: language, installed: basic + [premium],
+                                                                preferred: expected), expected)
+        }
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "fr", installed: basic + [other]), "other")
+        XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "it", installed: basic + voices, preferred: "premium"))
+        // A picked voice reads its own language, whatever its rank, and no other.
+        for (language, expected) in [("en-GB", "enhanced"), ("fr", "other"), ("de", "robot.de-DE")] {
+            XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: language, installed: basic + voices,
+                                                                picked: "enhanced"), expected)
+        }
+        // A Hong Kong voice speaks Cantonese.
+        let chinese = [("cantonese", "zh-HK", AVSpeechSynthesisVoiceQuality.premium), ("mandarin", "zh-TW", .default)]
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "zh-Hant", installed: chinese), "mandarin")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "zh-Hant-HK", installed: chinese), "cantonese")
     }
 
     func testAbandonedListenRetryDoesNotRestoreThePreviousFailure() async throws {

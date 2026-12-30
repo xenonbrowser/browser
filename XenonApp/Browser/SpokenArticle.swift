@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import MediaPlayer
 import UIKit
+import XenonCore
 import os
 
 /// Speech, the audio session and transport controls have a single owner across all windows.
@@ -103,19 +104,24 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
                 && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
         }
         tab.reader.readerUnavailable = false
+        // Before the text: a translation that ends while it is read must not name its language.
+        let translatedInto = tab.translator.translatedInto
+        let text = await tab.reader.articleText()
+        guard stillCurrent else { return }
+        guard let text, !text.isEmpty else { tab.reader.readerUnavailable = true; return }
+        let page = await tab.run(PageTools.pageLanguage) as? String
+        guard stillCurrent else { return }
         let preference = tab.readingVoice
-        let articleVoice = await AVSpeechSynthesisVoice.articleVoice(preference: preference)
+        let articleVoice = await AVSpeechSynthesisVoice.articleVoice(for: text, page: page, translatedInto: translatedInto,
+                                                                     preference: preference)
         guard stillCurrent else { return }
         // No audio session or playback survives a trip to Settings. Only Not Now
         // requests playback again, using the already-consumed one-time decision.
-        let hasChoice = articleVoice != nil || preference == AVSpeechSynthesisVoice.systemVoice
+        let hasChoice = articleVoice?.isDownloaded == true || preference == AVSpeechSynthesisVoice.systemVoice
         if tab.shouldOfferVoiceDownload(hasMatchingVoice: hasChoice) {
             tab.offersVoiceDownload = true
             return
         }
-        let text = await tab.reader.articleText()
-        guard stillCurrent else { return }
-        guard let text, !text.isEmpty else { tab.reader.readerUnavailable = true; return }
         observeAudio()
         let activated = await audio(true).value
         guard stillCurrent, activated else {
@@ -285,19 +291,48 @@ extension AVSpeechSynthesisVoice {
     static let readingVoiceKey = "xenon.listen.readingVoice"
     static let systemVoice = "system"
 
+    /// A premium or enhanced voice, which people download in Settings.
+    nonisolated var isDownloaded: Bool { quality == .premium || quality == .enhanced }
+
     // Resolve the selected identifier for each reading, including a change in Settings.
-    nonisolated static func articleVoice(preference: String = "") async -> AVSpeechSynthesisVoice? {
-        let catalog = await readingVoices()
-        return catalog.selected(preference)
+    nonisolated static func articleVoice(for text: String, page: String?, translatedInto: Locale.Language?,
+                                         preference: String) async -> AVSpeechSynthesisVoice? {
+        let language = translatedInto ?? .ofArticle(text, page: page)
+        return await readingVoices().voice(for: language, preference: preference)
     }
 
     struct ReadingVoices: Sendable {
+        private let all: [AVSpeechSynthesisVoice]
         let installed: [AVSpeechSynthesisVoice]
-        let automatic: AVSpeechSynthesisVoice?
+        private(set) var automatic: AVSpeechSynthesisVoice?
+
+        init() {
+            all = speechVoices().filter {
+                !$0.voiceTraits.contains(.isPersonalVoice) && !$0.voiceTraits.contains(.isNoveltyVoice)
+            }
+            installed = all.filter(\.isDownloaded)
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            automatic = voice(for: Locale.Language(identifier: currentLanguageCode()), preference: "")
+        }
 
         func selected(_ preference: String) -> AVSpeechSynthesisVoice? {
             if preference == AVSpeechSynthesisVoice.systemVoice { return nil }
             return installed.first { $0.identifier == preference } ?? automatic
+        }
+
+        /// The voice for an article in this language, or nil to leave the choice to iOS.
+        func voice(for language: Locale.Language, preference: String) -> AVSpeechSynthesisVoice? {
+            let device = Locale.Language(identifier: currentLanguageCode())
+            if preference == AVSpeechSynthesisVoice.systemVoice, language.isSpoken(like: device) { return nil }
+            let speakers = all.filter { Locale.Language(identifier: $0.language).isSpoken(like: language) }
+            let nearest = language.closest(in: speakers) { Locale.Language(identifier: $0.language) }
+            // The voice iOS uses on this device, else the one it uses for the article's language.
+            let usual = [AVSpeechSynthesisVoice(language: nil), AVSpeechSynthesisVoice(language: nearest?.language)]
+                .compactMap { $0?.identifier }.first { id in speakers.contains { $0.identifier == id } }
+            let id = articleVoiceID(language: language.minimalIdentifier,
+                                    installed: speakers.map { ($0.identifier, $0.language, $0.quality) },
+                                    picked: preference, preferred: usual)
+            return speakers.first { $0.identifier == id }
         }
     }
 
@@ -311,31 +346,28 @@ extension AVSpeechSynthesisVoice {
     @MainActor static func readingVoices() async -> ReadingVoices {
         _ = invalidateCatalog
         if let catalogTask { return await catalogTask.value }
-        let task = Task.detached(priority: .userInitiated) {
-            let installed = speechVoices().filter {
-                ($0.quality == .premium || $0.quality == .enhanced) &&
-                    !$0.voiceTraits.contains(.isPersonalVoice) && !$0.voiceTraits.contains(.isNoveltyVoice)
-            }
-            let id = articleVoiceID(language: currentLanguageCode(),
-                                    installed: installed.map { ($0.identifier, $0.language, $0.quality) },
-                                    preferred: AVSpeechSynthesisVoice(language: nil)?.identifier)
-            return ReadingVoices(installed: installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
-                                 automatic: installed.first { $0.identifier == id })
-        }
+        let task = Task.detached(priority: .userInitiated) { ReadingVoices() }
         catalogTask = task
         return await task.value
     }
 
     nonisolated static func articleVoiceID(
         language: String, installed: [(id: String, language: String, quality: AVSpeechSynthesisVoiceQuality)],
-        preferred: String? = nil
+        picked: String = "", preferred: String? = nil
     ) -> String? {
+        let language = Locale.Language(identifier: language)
+        let matching = installed.filter { Locale.Language(identifier: $0.language).isSpoken(like: language) }
+        if matching.contains(where: { $0.id == picked }) { return picked }
         // A downloaded voice chosen by iOS takes precedence over a higher-ranked
         // voice, including when the user's preferred accent differs from the device.
-        if let preferred, installed.contains(where: {
-            $0.id == preferred && ($0.quality == .premium || $0.quality == .enhanced)
-        }) { return preferred }
-        let matching = installed.filter { $0.language == language }
-        return matching.first { $0.quality == .premium }?.id ?? matching.first { $0.quality == .enhanced }?.id
+        if let preferred, matching.contains(where: { $0.id == preferred && ($0.quality == .premium || $0.quality == .enhanced) }) {
+            return preferred
+        }
+        func closest(_ voices: [(id: String, language: String, quality: AVSpeechSynthesisVoiceQuality)]) -> String? {
+            language.closest(in: voices) { Locale.Language(identifier: $0.language) }?.id
+        }
+        return closest(matching.filter { $0.quality == .premium }) ?? closest(matching.filter { $0.quality == .enhanced })
+            // iOS ranks the basic voices, some of which are robotic, better than their order here.
+            ?? matching.first { $0.id == preferred }?.id ?? closest(matching)
     }
 }

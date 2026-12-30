@@ -369,6 +369,12 @@
     "toolbarScreenshot": "XenonTests/PageToolsHostedTests/testToolbarScreenshotWaitsForAPageAndOpensTheShareSheet",
     "moreMarkup": "XenonUITests/PageToolsUITests/testMoreToolbarButtonsOpensMarkup",
     "readingVoice": "XenonTests/SettingsHostedTests/testListenVoiceCanFollowSystemSpeech",
+    "articleVoice": [
+      "XenonTests/PageToolsHostedTests/testListenReadsAnArticleWithAVoiceForItsLanguage",
+      "XenonTests/BrowserSessionTests/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+      "@translatedListen"
+    ],
+    "translatedListen": "XenonTests/PageToolsHostedTests/testListenReadsATranslatedReaderInTheLanguageItShows",
     "toolbarPractice": "XenonTests/WalkthroughHostedTests/testUpgradeHighlightsOfferIsolatedToolbarPractice",
     "profilesHighlight": "XenonTests/WalkthroughHostedTests/testProfilesHighlightPracticesWithSampleProfiles",
     "replayHighlights": "XenonTests/WalkthroughHostedTests/testAboutReplaysThisReleasesHighlights",
@@ -775,7 +781,7 @@
       "XenonTests/PageToolsHostedTests/testInterruptionStopsTheFirstVoicePreview",
       "XenonTests/PageToolsHostedTests/testSpeechCancellationClearsTheCurrentPreview",
       "XenonTests/BrowserSessionTests/testAbandonedListenRetryDoesNotRestoreThePreviousFailure",
-      "XenonTests/BrowserSessionTests/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+      "@articleVoice",
       "XenonTests/BrowserSessionTests/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"
     ],
     "Browser/CookieAnswers": [
@@ -998,10 +1004,12 @@
       "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad"
     ],
     "Browser/TabReaderController": [
-      "@reader"
+      "@reader",
+      "@translatedListen"
     ],
     "Browser/TabTranslationController": [
-      "@translation"
+      "@translation",
+      "@translatedListen"
     ],
     "Browser/BrowserWebView": [
       "@pageAccessibility",
@@ -1586,8 +1594,13 @@
       "@hostedSmoke",
       "@reader"
     ],
+    "Languages": [
+      "@articleVoice",
+      "@translation"
+    ],
     "PageTools": [
-      "@reader"
+      "@reader",
+      "@translatedListen"
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],

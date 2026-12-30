@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Fixed", "summary": "With Translate Pages Into set to Device Language, pages are translated into your device's language instead of always English."},
+  {"category": "Fixed", "summary": "Listen to Page reads each article, and each translated page, with a voice for its language."},
+  {"category": "Fixed", "summary": "The languages in Translate Pages Into are listed in alphabetical order."}
+]}

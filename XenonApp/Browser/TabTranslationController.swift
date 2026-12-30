@@ -22,6 +22,9 @@ final class TabTranslationController: TabController {
     var isTranslated: Bool {
         if case .translated = translation { true } else { false }
     }
+    /// The language the page is shown in while it is translated.
+    var translatedInto: Locale.Language? { isTranslated ? target : nil }
+    private var target: Locale.Language?
     private(set) var translationCleanup: Task<Void, Never>?
 
     private var updates: AsyncStream<Void>.Continuation?
@@ -43,9 +46,14 @@ final class TabTranslationController: TabController {
         }
     }
 
-    /// The language pages are translated into: the stored choice, or the device's own.
-    nonisolated static func translationTarget(_ stored: String) -> Locale.Language {
-        stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
+    /// What the system can translate into, off the main actor. Ask again each time: soon after the device starts,
+    /// iOS lists fewer than half of its languages.
+    nonisolated static func supportedLanguages() async -> [Locale.Language] {
+        await LanguageAvailability().supportedLanguages
+    }
+
+    nonisolated static func translationTarget(_ stored: String) async -> Locale.Language {
+        .translationTarget(stored, supported: stored.isEmpty ? await supportedLanguages() : [])
     }
 
     /// Another document replaced the one being translated.
@@ -99,7 +107,7 @@ final class TabTranslationController: TabController {
     }
 
     func translate(with session: TranslationSession, request: UUID) async {
-        await translate(request: request) { texts, stillCurrent in
+        await translate(request: request, into: session.targetLanguage) { texts, stillCurrent in
             var answers: [[String]] = []
             for try await answer in session.translate(batch: texts.map({
                 TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
@@ -115,14 +123,14 @@ final class TabTranslationController: TabController {
     /// The system translator refuses to run in Simulator. UI tests set this to mark each text instead.
     nonisolated static let simulatedTranslationKey = "xenon.translation.simulated"
 
-    func simulateTranslation(request: UUID) async {
-        await translate(request: request) { texts, _ in texts.map { [$0[0], "Traduit : " + $0[1]] } }
+    func simulateTranslation(request: UUID, into language: Locale.Language? = nil) async {
+        await translate(request: request, into: language) { texts, _ in texts.map { [$0[0], "Traduit : " + $0[1]] } }
     }
     #endif
 
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     /// `answers` turns `[id, text]` pairs into translated pairs and may stop early once `stillCurrent` is false.
-    private func translate(request: UUID,
+    private func translate(request: UUID, into language: Locale.Language?,
                            answers: ([[String]], @MainActor () -> Bool) async throws -> [[String]]) async {
         guard let tab, let webView = tab.displayedWebView else { return }
         let document = tab.documents
@@ -155,7 +163,10 @@ final class TabTranslationController: TabController {
                     "return " + PageTools.putTranslations, arguments: ["answers": translated], contentWorld: .defaultClient) as? Int
                 guard stillCurrent() else { return }
                 // The page may have replaced every text meanwhile. The next batch takes its new ones.
-                if applied ?? 0 > 0, case .translating = translation { translation = .translated(request, showsNotice: true) }
+                if applied ?? 0 > 0, case .translating = translation {
+                    target = language
+                    translation = .translated(request, showsNotice: true)
+                }
             }
         } catch {
             guard stillCurrent() else { return }

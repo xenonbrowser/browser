@@ -361,6 +361,48 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertEqual(speech.tabID, tab.id)
     }
 
+    private func frenchArticle() async throws -> (HostedBrowser, BrowserTab) {
+        let paragraph = "Le chemin suit la rivière depuis le pont, passe devant le vieux moulin et monte vers les collines. "
+        let fixture = try LocalPageFixture { _ in
+            ("text/html; charset=utf-8", Data("""
+                <title>Au fil de la rivière</title><article>\(String(repeating: "<p>\(paragraph)</p>", count: 6))</article>
+                """.utf8))
+        }
+        let host = try await toolbarBrowser { $0.set(true, forKey: "xenon.listen.voiceTipConsidered") }
+        try await host.load(fixture)
+        return (host, try XCTUnwrap(host.browser.tabManager.selectedTab))
+    }
+
+    func testListenReadsAnArticleWithAVoiceForItsLanguage() async throws {
+        let (host, tab) = try await frenchArticle()
+        defer { withExtendedLifetime(host) {} }
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        await speech.play(tab)
+        let utterance = try XCTUnwrap(voice.utterance)
+        XCTAssertEqual(utterance.voice?.language.prefix(2), "fr")
+    }
+
+    func testListenReadsATranslatedReaderInTheLanguageItShows() async throws {
+        simulateTranslation()
+        let (host, tab) = try await frenchArticle()
+        let window = try host.mount(.browser, variant: portrait)
+        tab.reader.toggleReader()
+        try await awaitElement("Reader Appearance", in: window)
+        try await awaitCondition("Reader ready") { !tab.reader.changingReader }
+        tab.translator.toggleTranslation()
+        try await awaitCondition("Reader translated") { tab.translator.isTranslated }
+        let voice = HeldSpeech()
+        let speech = SpokenArticle(makeVoice: { voice })
+        defer { speech.stop() }
+        await speech.play(tab)
+        let utterance = try XCTUnwrap(voice.utterance)
+        XCTAssertTrue(utterance.speechString.contains("Traduit : Le chemin"), utterance.speechString)
+        // The simulated translation keeps the French words, so only the language translated into can choose English.
+        XCTAssertEqual(utterance.voice?.language.prefix(2), "en")
+    }
+
     private func observePausesOnMain(_ speech: SpokenArticle) -> AnyCancellable {
         speech.$paused.dropFirst().sink { @Sendable _ in
             XCTAssertTrue(Thread.isMainThread, "Listening state changed off main")
