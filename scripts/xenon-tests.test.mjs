@@ -7,7 +7,7 @@ import { test } from "node:test";
 import replays from "./queue-replay.json" with { type: "json" };
 import { runDestinations } from "./sim-runner.mjs";
 import { changedMethods, estimate, plan, testSuite, queueShards, regressionShards, withDuo } from "./test-selection.mjs";
-import { cases, failedSelection, recurring, verify } from "./xcresult-health.mjs";
+import { cases, failedSelection, recurring, stageSeconds, verify } from "./xcresult-health.mjs";
 import { gitEnv, makeTempRepo, standInEnv, standInShell } from "./test-helpers.mjs";
 
 // No test reads this machine's saved recordings.
@@ -1667,6 +1667,22 @@ test("the release split reduces the longest first pass from GetMac run 500673314
 
 // Each of these fails once before any test runs, then the shard relaunches and recovers.
 const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal", "initialize", "launcher", "channel"];
+test("a wait for animations that never end is named apart from the launch and a slow interaction", () => {
+  const step = (startTime, title, ...childActivities) => ({ startTime, title, childActivities });
+  const idle = (start, ...missed) => step(start, "Wait for dev.kil.xenon to idle",
+    ...missed.map(end => step(end, "App animations complete notification not received, will attempt to continue.")));
+  const open = (start, ...missed) => step(start, "Open dev.kil.xenon", step(start, "Launch dev.kil.xenon", idle(start + 1, ...missed)));
+  const stages = (...activities) => stageSeconds({ testRuns: [{ activities }] });
+  assert.deepEqual(stages(step(0, "Set Up"), open(1), step(10, "Tap Button", idle(11))), { launch: 9, idle: 0 });
+  assert.deepEqual(stages(step(0, "Set Up"), open(1), step(10, "Tap Button", idle(11)), step(75, "Find Button")), { launch: 9, idle: 0 });
+  // The turn before the launch, as in run 52143084360, and a tap that found the app still moving.
+  assert.deepEqual(stages(step(0, "Set Up", step(0, "Setting device orientation to Portrait", idle(1, 61))), open(62), step(70, "Tap Button")),
+    { launch: 8, idle: 60 });
+  assert.deepEqual(stages(step(0, "Set Up"), open(1), step(10, "Tap Button", idle(11, 71)), step(72, "Find Button")), { launch: 9, idle: 60 });
+  // The launch already holds this wait.
+  assert.deepEqual(stages(step(0, "Set Up"), open(1, 62), step(70, "Tap Button")), { launch: 69, idle: 0 });
+});
+
 for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped", "hung", "silent"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
@@ -1752,7 +1768,10 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
           [{ name: "iPad Pro 11-inch (M5)", udid: "leased" }] } }));
       } else if (args.includes("activities")) {
         const launch = args.at(-1) === "Forms/ok()" ? 20 : args.at(-1) === "Forms/untimed()" ? undefined : 10;
-        console.log(JSON.stringify({ testRuns: [{ activities: [{ title: "Set Up", startTime: 100 },
+        const missed = { title: "Wait for dev.kil.xenon to idle", startTime: 70, childActivities: [
+          { title: "App animations complete notification not received, will attempt to continue.", startTime: 100 }] };
+        console.log(JSON.stringify({ testRuns: [{ activities: [
+          { title: "Set Up", startTime: 70, childActivities: args.at(-1) === "Forms/slow()" ? [missed] : [] },
           { title: "Open dev.kil.xenon", startTime: 100.5 }, { title: "Tap Button", startTime: launch && 100.5 + launch }] }] }));
       } else {
         console.log(fs.readFileSync(args.at(-1) + "/report", "utf8"));
@@ -1815,6 +1834,8 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.equal(entry("slow").slow, true);
     assert.equal(entry("slow").flaky, false);
     assert.equal(entry("slow").attempts[0].launch, 10);
+    // Without that wait the test took 5 s. It stays slow, with the wait named.
+    assert.equal(entry("slow").attempts[0].idle, 30);
     // An unreadable launch counts the whole duration against the budget.
     assert.equal(entry("untimed").slow, true);
     assert.equal(entry("two").flaky, recovered || outcome === "hung");
@@ -1827,7 +1848,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     const summary = readFileSync(join(cwd, "summary"), "utf8");
     assert.match(summary, /XenonUITests\/Forms\/two/);
     assert.match(summary, /Forms\/one .*` Failed 1\.0s in XCTest launch/);
-    assert.match(summary, /Forms\/slow .*` Passed 45\.0s with 10\.0s XCTest launch/);
+    assert.match(summary, /Forms\/slow .*` Passed 45\.0s with 10\.0s XCTest launch with 30\.0s waiting for animations that never ended/);
   });
 }
 

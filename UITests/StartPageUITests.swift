@@ -37,7 +37,7 @@ final class StartPageUITests: BrowserUITests {
     }
 
     @MainActor private func openScrollableStartPage(favoriteCount: Int, secondTitle: String) throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         try seedFavorites(favoriteCount, secondTitle: secondTitle)
         configure(["-xenon.start.sections": "favorites", "-xenon.tabs.opens": "Tab Overview",
                    "-xenon.pill.bottom": "NO",

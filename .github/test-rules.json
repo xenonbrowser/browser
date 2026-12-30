@@ -55,6 +55,12 @@
       "patterns": ["forKey:\\s*\"angle\""],
       "message": "test-audit ready: move the Duo's hinge with fold(to:). A fold leaves system animations standing still, and XCTest waits a minute for them before each later touch unless that helper turns the wait off."
     },
+    "leak-device-turn": {
+      "paths": ["UITests"],
+      "excludePaths": ["UITests/BrowserUITests.swift"],
+      "patterns": ["XCUIDevice\\.shared\\.orientation\\s*=(?!=)"],
+      "message": "test-audit leak: set the test's own orientation instead. A turn before launch waits up to a minute for animations in the Xenon an earlier test left, and that property ends it first."
+    },
     "ready-sheet-grabber": {
       "paths": ["UITests"],
       "multiline": true,
@@ -233,8 +239,8 @@
     "heavy-settings-launch": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,
-      "patterns": ["func (?:test\\w+|previewFeedback|launchLockedProfileInItsOwnTheme)\\([^\\n]*\\{\\s*XCUIDevice\\.shared\\.orientation\\s*=", "sendFollowedSample\\([^\\n]*\\)\\s*closeWithDone\\(\\)\\s*(?:sendFollowedSample|openSettings)\\("],
-      "message": "test-audit heavy: declare orientation before launch and seed reports through launchSettings for downstream Settings checks. Reserve live rotations and submissions for journeys that exercise them."
+      "patterns": ["sendFollowedSample\\([^\\n]*\\)\\s*closeWithDone\\(\\)\\s*(?:sendFollowedSample|openSettings)\\("],
+      "message": "test-audit heavy: seed reports through launchSettings for downstream Settings checks. Reserve live submissions for journeys that exercise them."
     },
     "ready-profile-settings-return": {
       "paths": ["UITests/SettingsUITests.swift"],

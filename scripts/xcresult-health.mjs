@@ -132,25 +132,40 @@ export function recurring(reports) {
 // idle) took a median 10 s on hosted iPads (run 50548537991), and launching the system Settings app took as long as
 // Xenon on a local iPad (XEN-337). Count each launch and terminate apart from the budget, which measures the test's own
 // stages, from each step to the test's next one.
-export function launchSeconds({ testRuns: [run] = [] }) {
-  const steps = run?.activities ?? [];
-  return steps.reduce((total, step, index) => /^(?:Open [\w.-]+|Terminate [\w.-]+:\d+)$/.test(step.title)
+const launches = step => /^(?:Open [\w.-]+|Terminate [\w.-]+:\d+)$/.test(step.title);
+
+function launchSeconds(steps) {
+  return steps.reduce((total, step, index) => launches(step)
     && index + 1 < steps.length ? total + steps[index + 1].startTime - step.startTime : total, 0);
 }
 
-function launchTime(bundle, id) {
+// XCTest gives up on an app whose animations never report their end after 60 s, and says so inside the wait. Name that
+// time, which can belong to the app an earlier test left (XEN-960). It stays in the budget: the app may be at fault.
+// A launch already counts the waits inside it.
+function idleSeconds(steps) {
+  return steps.reduce((total, step) => total + (step.childActivities ?? []).reduce((sum, child) =>
+    /^App animations complete notification not received\b/.test(child.title) ? sum + child.startTime - step.startTime : sum,
+  idleSeconds(step.childActivities ?? [])), 0);
+}
+
+export function stageSeconds({ testRuns: [run] = [] }) {
+  const steps = run?.activities ?? [];
+  return { launch: launchSeconds(steps), idle: idleSeconds(steps.filter(step => !launches(step))) };
+}
+
+function stageTimes(bundle, id) {
   // xcresulttool names an XCTest method by its class and signature, without the target.
   const test = id.split("/").slice(1).join("/") + "()";
   try {
     const activities = execFileSync("xcrun", ["xcresulttool", "get", "test-results", "activities", "--path", bundle,
       "--test-id", test], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
-    const seconds = launchSeconds(JSON.parse(activities));
-    if (!Number.isFinite(seconds)) throw new Error("activity log has no step times");
-    return Math.round(seconds * 10) / 10;
+    const { launch, idle } = stageSeconds(JSON.parse(activities));
+    if (!Number.isFinite(launch + idle)) throw new Error("activity log has no step times");
+    return { launch: Math.round(launch * 10) / 10, ...idle && { idle: Math.round(idle * 10) / 10 } };
   } catch (error) {
     // The whole duration then counts against the budget.
     console.warn("::warning::No activity log for " + id + ": " + error.message.split("\n")[0]);
-    return 0;
+    return { launch: 0 };
   }
 }
 
@@ -161,7 +176,7 @@ export function reportHealth({ commit, shard }, reports, complete) {
     const failed = row.attempts.some(a => a.result === "Failed");
     const flaky = failed && row.attempts.at(-1).result === "Passed";
     for (const a of row.attempts) {
-      if (a.seconds > budgetSeconds && a.bundle && row.id.startsWith(ui + "/")) a.launch = launchTime(a.bundle, row.id);
+      if (a.seconds > budgetSeconds && a.bundle && row.id.startsWith(ui + "/")) Object.assign(a, stageTimes(a.bundle, row.id));
     }
     const slow = row.attempts.some(a => a.seconds - (a.launch ?? 0) > budgetSeconds && a.result !== "Skipped");
     return failed || slow ? [{ ...row, flaky, slow }] : [];
@@ -175,7 +190,8 @@ export function reportHealth({ commit, shard }, reports, complete) {
   for (const row of findings) {
     const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
     const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s")
-      + (a.launch ? " with " + a.launch.toFixed(1) + "s XCTest launch" : "") + (a.stage ? " in " + a.stage : ""));
+      + (a.launch ? " with " + a.launch.toFixed(1) + "s XCTest launch" : "")
+      + (a.idle ? " with " + a.idle.toFixed(1) + "s waiting for animations that never ended" : "") + (a.stage ? " in " + a.stage : ""));
     lines.push("- `" + label + "` " + outcomes.join(" → ") + (row.flaky ? " **Recovered on retry**" : ""));
   }
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");

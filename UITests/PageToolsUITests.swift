@@ -2,7 +2,7 @@ import XCTest
 
 final class PageToolsUITests: BrowserUITests {
     func testReaderChoosesAnInstalledFont() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "reader",
                    "-xenon.pill.buttons": "tabs,handle,share"], usingSavedValuesFor: ["-xenon.reader.font"])
         _ = try launchOntoReadingFixture(path: "reader-auto")

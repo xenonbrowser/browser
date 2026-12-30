@@ -1,8 +1,6 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
-    override var setsOrientationAtLaunch: Bool { true }
-
     func testFirstFlatDuoLaunchNamesBothToolbarLayouts() throws {
         configure(["-xenon.device.folds": "NO"])
         launchSettings("toolbars")
@@ -36,7 +34,7 @@ final class SettingsUITests: BrowserUITests {
             fold(to: .pi)
             app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
         } else {
-            XCUIDevice.shared.orientation = .landscapeLeft
+            orientation = .landscapeLeft
         }
         XCTAssertTrue(title.appears())
         title.waitForRest()
@@ -52,7 +50,7 @@ final class SettingsUITests: BrowserUITests {
             XCTAssertLessThanOrEqual(height.frame.maxY, next.minY)
             fold(to: .zero)
         }
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         title.waitForRest()
         height.waitForRest()
         captureHighlight("Restored window")

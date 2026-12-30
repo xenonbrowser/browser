@@ -35,7 +35,7 @@ final class ViewportUITests: BrowserUITests {
     private func checkResize(_ name: String, landscape: Bool = false, open: Bool = false,
                              action: (XCUIElement, XCUIElement) throws -> Void) throws {
         try XCTSkipUnless(simulatorHinge() != nil, "Requires the Duo displays")
-        if !landscape { XCUIDevice.shared.orientation = .portrait }
+        if !landscape { orientation = .portrait }
         if open { fold(to: .pi) }
         configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Top",
                    "-xenon.address.startPage": "NO", "-xenon.pill.bottom": "NO",
@@ -127,7 +127,7 @@ final class ViewportUITests: BrowserUITests {
 
     private func checkLowField(hidden: Bool) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires the docked iPhone keyboard")
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs", "-xenon.pill.overflow": "reload",
                    "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.pill.fraction": "1"])
@@ -238,7 +238,7 @@ final class ViewportUITests: BrowserUITests {
     /// A page whose document never scrolls, with a field at the end of the scroller inside it.
     private func checkShellField(viewport: String, script: String) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires the docked iPhone keyboard")
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         configure(["-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom"])
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1\(viewport)">
@@ -274,7 +274,7 @@ final class ViewportUITests: BrowserUITests {
     }
 
     @MainActor func testSwitchingAppsKeepsTheTopOfThePageBelowTheStatusBar() throws {
-        XCUIDevice.shared.orientation = .portrait
+        orientation = .portrait
         let page = try launchOntoReadingFixture()
         let article = page.staticTexts["Long article"]
         let pageFrame = page.frame
