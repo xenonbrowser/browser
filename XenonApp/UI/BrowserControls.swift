@@ -328,10 +328,10 @@ extension View {
         modifier(XenonPanel(radius: radius, material: material))
     }
 
-    /// The hinge angles of an iPhone Duo in degrees, as it opens or closes.
-    @ViewBuilder func onHingeAngle(_ action: @escaping (_ old: Double?, _ new: Double?) -> Void) -> some View {
+    /// The hinge angles of an iPhone Duo in degrees as it opens or closes, and whether it is now half open.
+    @ViewBuilder func onHinge(_ action: @escaping (_ old: Double?, _ new: Double?, _ isHalfOpen: Bool) -> Void) -> some View {
         if #available(iOS 27.1, *) {
-            onHingeChange { action($0.hinge?.angle.degrees, $1.hinge?.angle.degrees) }
+            onHingeChange { action($0.hinge?.angle.degrees, $1.hinge?.angle.degrees, $1.hinge?.status == .partiallyOpen) }
         } else {
             self
         }

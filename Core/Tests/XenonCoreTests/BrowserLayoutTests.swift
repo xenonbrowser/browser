@@ -563,6 +563,21 @@ struct BrowserLayoutTests {
         #expect(flat.companion == CGRect(x: 334, y: 0, width: 335, height: visible.height))
     }
 
+    /// An app opened while the Duo unfolds can get a fold that iOS never marks active.
+    @Test func aHingeAtRestHalfOpenDividesTheWindowByAnInactiveFold() {
+        let window = CGRect(x: 0, y: 0, width: 951, height: 669)
+        let hinge = CGRect(x: 455.5, y: 0, width: 40, height: 669)
+        func division(active: Bool, rests: Bool, in window: CGRect) -> CGRect? {
+            BrowserLayout.division(among: [(hinge, active)], restsHalfOpen: rests, in: window)
+        }
+        #expect(division(active: false, rests: true, in: window) == hinge)
+        #expect(division(active: true, rests: false, in: window) == hinge)
+        #expect(division(active: false, rests: false, in: window) == nil)
+        let cover = CGRect(x: 0, y: 0, width: 466, height: 678)
+        #expect(division(active: true, rests: true, in: cover) == nil)
+        #expect(BrowserLayout.division(among: [], restsHalfOpen: true, in: window) == nil)
+    }
+
     @Test func onePageSpansTheFold() {
         let book = CGSize(width: 951, height: 553)
         let hinge = CGRect(x: 455.5, y: -82, width: 40, height: 669)

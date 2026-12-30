@@ -52,6 +52,8 @@ struct BrowserRootView: View {
     @State private var viewportSize = CGSize.zero
     @State private var keyboardElsewhere = false
     @State private var windowDivision: CGRect?
+    @State private var halfOpen = false
+    @State private var restsHalfOpen = false
     @State private var innerDisplay = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     /// The window's own size sorts its settings, and the display it is on its Browser Layout.
@@ -161,7 +163,16 @@ struct BrowserRootView: View {
                 browser.activate()
             }
         }
-        .onHingeAngle(browser.noteHinge)
+        .onHinge { old, new, isHalfOpen in
+            browser.noteHinge(from: old, to: new)
+            halfOpen = isHalfOpen
+            if !isHalfOpen { restsHalfOpen = false }
+        }
+        .task(id: halfOpen) {
+            // iOS marks the fold active about half a second after the hinge stops, and never while it opens flat.
+            guard halfOpen, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            restsHalfOpen = halfOpen
+        }
         .task(id: refreshReports ? pendingReport : nil) {
             guard refreshReports, let request = pendingReport, let reports = reportInbox else { return }
             // A running app already holds the archive. Reading it again would wait behind a refresh.
@@ -463,7 +474,7 @@ struct BrowserRootView: View {
             let keyboard = max(0, proxy.safeAreaInsets.bottom - metrics.bottom)
             // The usable area may no longer intersect the division. Ask the full-window
             // background for it in that case, converting back to safe content coordinates.
-            let division = Self.division(in: proxy) ?? (keyboard > 0 && metrics.window == metrics.workspace
+            let division = Self.division(in: proxy, restsHalfOpen: restsHalfOpen) ?? (keyboard > 0 && metrics.window == metrics.workspace
                 ? windowDivision?.offsetBy(dx: -proxy.safeAreaInsets.leading, dy: -proxy.safeAreaInsets.top) : nil)
             let makeLayout = { (split: Bool) in
                 BrowserLayout(size: proxy.size, division: division, split: split, onRight: buttonsOnRight,
@@ -614,7 +625,9 @@ struct BrowserRootView: View {
                     guard #available(iOS 27.1, *) else { return [] }
                     return proxy.reservedRegions(kind: .occlusion).map(\.frame)
                 } action: { occlusions = $0 }
-                .onGeometryChange(for: CGRect?.self) { Self.division(in: $0) } action: { windowDivision = $0 }
+                .onGeometryChange(for: CGRect?.self) { [restsHalfOpen] in
+                    Self.division(in: $0, restsHalfOpen: restsHalfOpen)
+                } action: { windowDivision = $0 }
                 .onGeometryChange(for: Bool.self) { proxy in
                     guard #available(iOS 27.1, *) else { return false }
                     return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
@@ -657,14 +670,14 @@ struct BrowserRootView: View {
         return regions
     }
 
-    private nonisolated static func division(in proxy: GeometryProxy) -> CGRect? {
+    private nonisolated static func division(in proxy: GeometryProxy, restsHalfOpen: Bool) -> CGRect? {
         guard #available(iOS 27.1, *) else { return nil }
-        guard let region = proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame else { return nil }
-        // The previous display can report its fold after the cover has already resized.
+        let folds = proxy.reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)
+            .map { (frame: $0.frame, isActive: $0.isActive) }
         let safe = proxy.safeAreaInsets
         let window = CGRect(origin: .zero, size: proxy.size).inset(by: UIEdgeInsets(
             top: -safe.top, left: -safe.leading, bottom: -safe.bottom, right: -safe.trailing))
-        return window.contains(region) ? region : nil
+        return BrowserLayout.division(among: folds, restsHalfOpen: restsHalfOpen, in: window)
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {
