@@ -112,6 +112,6 @@ struct ReadingSettings: View {
 
     /// Off the main actor, where the system's language list is made.
     nonisolated private static func translationLanguages() async -> [String] {
-        await TabTranslationController.supportedLanguages.value.map(\.minimalIdentifier)
+        await TabTranslationController.supportedLanguages().map(\.minimalIdentifier)
     }
 }

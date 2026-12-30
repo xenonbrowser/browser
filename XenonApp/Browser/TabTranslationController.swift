@@ -46,12 +46,14 @@ final class TabTranslationController: TabController {
         }
     }
 
-    /// What the system can translate into, listed once, off the main actor. iOS restarts Xenon when the device's
-    /// languages change.
-    nonisolated static let supportedLanguages = Task.detached { await LanguageAvailability().supportedLanguages }
+    /// What the system can translate into, off the main actor. Ask again each time: soon after the device starts,
+    /// iOS lists fewer than half of its languages.
+    nonisolated static func supportedLanguages() async -> [Locale.Language] {
+        await LanguageAvailability().supportedLanguages
+    }
 
     nonisolated static func translationTarget(_ stored: String) async -> Locale.Language {
-        .translationTarget(stored, supported: stored.isEmpty ? await supportedLanguages.value : [])
+        .translationTarget(stored, supported: stored.isEmpty ? await supportedLanguages() : [])
     }
 
     /// Another document replaced the one being translated.

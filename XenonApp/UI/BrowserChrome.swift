@@ -266,7 +266,8 @@ struct BrowserChrome: View {
     private var toolbarButtons = ToolbarButtonPreferences()
     @AppStorage(PageMenuItem.key) private var hiddenMenuItems = ""
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
-    /// The language the page menu names. Until the system has listed its languages, the choice or the device's first.
+    /// The language the page menu names. Until the system has listed its languages, the choice or the
+    /// device's first. Each page asks again, because the list grows after the device starts.
     @State private var translationTarget: Locale.Language?
     @GestureState private var drag: CGSize?
     @State private var isEditing = false
@@ -577,7 +578,10 @@ struct BrowserChrome: View {
             updateReaderInsets(pageControls.insets)
         }
         .modifier(PageTranslation(tab: tab, into: translateInto))
-        .task(id: translateInto) { translationTarget = await TabTranslationController.translationTarget(translateInto) }
+        .task(id: [translateInto, tab.url?.absoluteString]) {
+            let target = await TabTranslationController.translationTarget(translateInto)
+            if !Task.isCancelled { translationTarget = target }
+        }
         .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
             Button("Open Settings") { SpokenArticle.openVoiceSettings(haptics: browser.haptics) }
             Button("Not Now", role: .cancel, action: toolbarAction(.listen))
