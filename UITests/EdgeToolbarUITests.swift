@@ -519,11 +519,15 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(settles { undo.isEnabled }, "The pen must still draw")
     }
 
+    /// iOS names the app a pasted image came from in a notice over the top of the screen, for about 3 s and in a process
+    /// XCTest cannot see. Across an upright iPhone it covers Markup, which still reads as hittable, and takes its tap.
+    /// This test stays on its side, where the notice is in the middle and clear of the buttons.
     func testPrivateLockClosesAnOpenFeedbackScreenshot() throws {
-        orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
                    "-xenon.private.lock": "YES"])
-        _ = try openReadingFixture()
+        // The lock covers a private tab with or without a page, and typing an address took a quarter of the time budget.
+        openPrivateTab()
+        endAddressEditing(resting: app.buttons["Send Feedback"])
         reportCurrentPage()
         addTeardownBlock { @MainActor in UIPasteboard.general.items = [] }
         UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { context in
@@ -535,6 +539,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.keyboards.keys.firstMatch.appears())
         paste(into: message)
         openScreenshot(app.buttons["View screenshot"].firstMatch)
+        screenshotMarkup.waitForRest()
+        attachScreenshot(named: "Markup clear of the paste notice")
         // The pens have a window of their own.
         screenshotMarkup.tap()
         let palette = app.otherElements["Drawing-Palette"]
