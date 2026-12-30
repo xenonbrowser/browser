@@ -4,7 +4,8 @@ import XenonCore
 /// Where the caret stands in the address. UIKit reports each move before the letter that caused it. In SwiftUI's state
 /// that report queued a redraw of its own, which on a busy main thread put an older draft back over letters typed since.
 @MainActor private final class Caret {
-    var selection: TextSelection? { didSet { if selection != oldValue { replaced = oldValue } } }
+    // A letter that replaces a selection reports its caret twice, with the same place but another affinity.
+    var selection: TextSelection? { didSet { if selection?.indices != oldValue?.indices { replaced = oldValue } } }
     /// What stood selected before the last move, and so what the letter that caused it replaces.
     private(set) var replaced: TextSelection?
 }
