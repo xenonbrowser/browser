@@ -68,7 +68,7 @@ final class PageToolsUITests: BrowserUITests {
         let dismiss = app.buttons["Dismiss Reader notice"].firstMatch
         dismiss.waitForRest()
         let shown = dismiss.frame
-        page.swipeUp()
+        page.swipeUp(onceDrawn: page.staticTexts["Long article"])
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
         dismiss.waitForRest()
         XCTAssertGreaterThan(dismiss.frame.midY, shown.midY, "The notice must follow the address down")

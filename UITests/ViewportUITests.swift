@@ -154,7 +154,7 @@ final class ViewportUITests: BrowserUITests {
         let height = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Height '")).firstMatch
         let viewport = height.label
         if hidden {
-            page.swipeUp()
+            page.swipeUp(onceDrawn: height)
             XCTAssertTrue(app.buttons["Show toolbars"].appears())
             XCTAssertTrue(tabs.disappears())
         }
@@ -179,10 +179,12 @@ final class ViewportUITests: BrowserUITests {
         let recall = app.buttons["Show toolbars"].firstMatch
         XCTAssertTrue(recall.appears(), "The address and toolbar must tuck away from a web form")
         XCTAssertFalse(recall.frame.intersects(field.frame), "The edge tab covers the field")
+        skipAnimationWait()
         if hidden { app.typeText("\n") } else { recall.tap() }
         waitForKeyboardDismissal(resting: field)
         XCTAssertTrue(tabs.appears(), "Keyboard dismissal must bring back the auto-hidden toolbar")
         XCTAssertTrue(recall.disappears())
+        tabs.waitForRest()
         let more = app.buttons["More Toolbar Buttons"].firstMatch
         XCTAssertTrue(more.appears() && more.isHittable, "Restoring the toolbar must restore saved More actions")
         XCTAssertTrue(app.buttons["Share"].firstMatch.isHittable)
@@ -344,7 +346,7 @@ final class ViewportUITests: BrowserUITests {
         } else {
             XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
         }
-        page.swipeUp()
+        page.swipeUp(onceDrawn: header)
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertTrue(tabs.disappears())
         XCTAssertFalse(app.textFields.firstMatch.exists)

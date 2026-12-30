@@ -483,7 +483,8 @@ lifecycle transition.
 
 XCTest also gives up after 60 s on an app whose animations never report their end. A slow attempt records
 those seconds as `idle`, outside any launch. They stay in the budget, because the app may be at fault: read
-the activity log to see whether the wait came before the test opened Xenon.
+the activity log to see whether the wait came before the test opened Xenon. If the recording shows Xenon at rest
+while the wait runs, call `skipAnimationWait()` before the action that starts it and wait for each result yourself.
 
 Forge watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
 review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
@@ -574,8 +575,9 @@ to compare the allowlist with the Swift declarations. Pre-push and Linux tooling
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
-  Tap a page's own controls with `tapInPage()` and an alert's buttons with `answerAlert()`. CI rejects a plain `tap()`
-  on either. After one of iOS's own prompts, act on a still page with a key, not a tap.
+  Tap a page's own controls with `tapInPage()`, swipe up on a page with `swipeUp(onceDrawn:)` and answer an alert
+  with `answerAlert()`. CI rejects a plain `tap()` or `swipeUp()` there. After one of iOS's own prompts, act on a
+  still page with a key, not a tap.
   Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
   whole second. Avoid sleeps and retries.
 - Xcode picks up Swift additions, moves and deletions within `XenonApp/`, `HostedTests/` or `UITests/` automatically.

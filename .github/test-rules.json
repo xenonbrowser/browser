@@ -172,6 +172,11 @@
       "patterns": ["let (\\w+) = (?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.(?:tap\\(|coordinate\\(withNormalizedOffset: CGVector\\(dx: 0\\.5, dy: 0\\.5\\)\\)\\.tap\\()", "\\b(?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[[^\\n]*\\]\\.(?:firstMatch\\.)?tap\\("],
       "message": "test-audit ready: tap a control in a page with tapInPage. Accessibility lists it before WebKit draws the page, and WebKit drops a touch on a page it has not drawn."
     },
+    "ready-undrawn-page-swipe": {
+      "paths": ["UITests"],
+      "patterns": ["\\b(?:page|app\\.webViews\\.firstMatch)\\.swipeUp\\((?!onceDrawn:)"],
+      "message": "test-audit ready: swipe up on a page with swipeUp(onceDrawn:), naming text the page shows. Accessibility lists it before WebKit draws the page, and WebKit drops a swipe on a page it has not drawn."
+    },
     "ready-alert-answer": {
       "paths": ["UITests"],
       "multiline": true,
