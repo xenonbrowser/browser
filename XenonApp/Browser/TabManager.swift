@@ -696,11 +696,16 @@ final class TabManager {
         browser.persist(recentlyClosed, key: browser.session.closed)
     }
 
+    /// Saves Recently Closed once restoration has merged the saved list, including for parked windows.
+    private func persistClosed() {
+        if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
+    }
+
     func forgetUnrecorded() {
         let kept = recentlyClosed.filter { !browser.privacy.isUnrecorded($0.url) }
         guard kept.count != recentlyClosed.count else { return }
         recentlyClosed = kept
-        profile.snapshots.save(kept, key: browser.session.closed)
+        persistClosed()
     }
 
     // A profile clear also owns parked windows. Only the initiating action confirms.
@@ -718,7 +723,7 @@ final class TabManager {
             recentlyClosed.removeAll()
             undoTabs.removeAll()
         }
-        if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
+        persistClosed()
         return before != recentlyClosed.count + undoTabs.count
     }
 
@@ -920,7 +925,7 @@ final class TabManager {
         // Clearing this list after that window closed clears its pages too, even if they arrive later.
         if let clearedAt, clearedAt >= closedAt { return }
         recentlyClosed = Self.newestFirst(moved + recentlyClosed)
-        if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
+        persistClosed()
     }
 
     nonisolated static func newestFirst(_ entries: [ClosedTab]) -> [ClosedTab] {

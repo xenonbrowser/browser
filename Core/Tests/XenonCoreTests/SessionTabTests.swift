@@ -16,7 +16,10 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let hidden = try XCTUnwrap(URL(string: "https://news.example.org/"))
         let other = try XCTUnwrap(URL(string: "https://other.example/"))
+        let earlier = try XCTUnwrap(URL(string: "https://earlier.example/"))
         try fixture.write([hidden, other].map { HistoryEntry(title: "Saved", url: $0) }, key: "browser.history.v1")
+        try fixture.write([hidden, earlier].map { TabManager.ClosedTab(id: UUID(), title: "Saved", url: $0) },
+                          key: "browser.recentlyClosed.v1.second")
         let first = fixture.launch()
         let second = fixture.launch(sceneID: "second", sharing: first)
         second.tabManager.close(second.tabManager.newTab(url: other))
@@ -25,11 +28,12 @@ extension BrowserSessionTests {
         first.privacy.addUnrecordedSite("example.org")
         XCTAssertEqual(second.tabManager.recentlyClosed.map(\.url), [other])
         await first.tabManager.noteLeaving().value
+        await second.tabManager.noteLeaving().value
         XCTAssertEqual(first.profile.history.map(\.url), [other])
         let restored = fixture.launch(sceneID: "second")
         await restored.tabManager.finishRestoration()
         XCTAssertEqual(restored.profile.unrecordedSites, ["example.org"])
-        XCTAssertEqual(restored.tabManager.recentlyClosed.map(\.url), [other])
+        XCTAssertEqual(restored.tabManager.recentlyClosed.map(\.url), [other, earlier])
         await restored.privacy.removeUnrecordedSite("example.org")
         XCTAssertEqual(restored.profile.history.map(\.url), [other])
         let tab = try XCTUnwrap(restored.tabManager.selectedTab)
