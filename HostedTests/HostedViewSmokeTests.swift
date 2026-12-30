@@ -242,6 +242,28 @@ final class HostedViewSmokeTests: HostedView {
         XCTAssertEqual(original.profile.defaults.string(forKey: SettingsView.appearanceKey), "Light")
     }
 
+    /// A loaded host can hold a page's process for most of a minute. Stop one, as that host does.
+    func testDisposingAHostedProfileDoesNotWaitForItsPageProcess() async throws {
+        let host = try await HostedBrowser(in: self)
+        let page = try XCTUnwrap(host.browser.tabManager.selectedTab).displayWebView()
+        let window = try showing(page)
+        defer { window.isHidden = true }
+        guard await pageProcessAnswers(page) else { return }
+        let identifier = try XCTUnwrap(page.value(forKey: "_webProcessIdentifier") as? pid_t)
+        // Zero would stop the test host itself.
+        let process = try XCTUnwrap(identifier > 0 ? identifier : nil, "The page has no process")
+        XCTAssertEqual(kill(process, SIGSTOP), 0)
+        defer { kill(process, SIGCONT) }
+        let folder = host.fixture.directory.appending(path: "Downloads")
+        var finished = false
+        let disposal = Task {
+            defer { finished = true }
+            try await host.profiles.disposeForTesting(downloadsFolder: folder)
+        }
+        try await awaitCondition("the end of disposal while the page process is stopped") { finished }
+        try await disposal.value
+    }
+
     func testSettingsAppliesTheHostedProfilesUnlockedTheme() async throws {
         let host = try await HostedBrowser(in: self)
         XCTAssertTrue(host.support.unlockAppearance(for: try XCTUnwrap(URL(string: "https://t3.codes"))))
