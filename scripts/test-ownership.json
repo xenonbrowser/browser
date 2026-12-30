@@ -269,9 +269,24 @@
       "XenonTests/AddressHostedTests/testLockedTabIgnoresPageCommandsUntilUnlock",
       "XenonUITests/AddressUITests/testKeyboardCanLeaveALockedPrivateTab"
     ],
+    "loadingCommands": [
+      "XenonTests/BrowserSessionTests/testReloadCommandStartsALoadingPageAgain",
+      "XenonTests/BrowserSessionTests/testStopCommandStopsOnlyALoadingPage"
+    ],
+    "reloads": [
+      "@loadingCommands",
+      "XenonTests/BrowserSessionTests/testReloadCommandRestartsThePageOnItsWay",
+      "XenonTests/BrowserSessionTests/testReloadCommandStartsAPendingBackAgain",
+      "XenonTests/BrowserSessionTests/testReloadCommandNeverSendsALoadingFormWithoutConsent",
+      "XenonTests/PageToolsHostedTests/testReloadWaitsForConsentBeforeSendingAnotherPost"
+    ],
     "keyboardCommands": [
       "@lockedCommands",
       "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
+      "XenonTests/AddressHostedTests/testKeyboardCommandsFollowTheLastTouchedPaneAndSelectedTab",
+      "XenonTests/FeedbackHostedTests/testKeyboardCommandsWaitForTheReportFormToClose",
+      "XenonTests/PageToolsHostedTests/testKeyboardCommandsWaitForAnOpenedDownloadToClose",
+      "@loadingCommands",
       "XenonTests/TabOverviewHostedTests/testKeyboardCommandsWorkWithNoTabInFront",
       "XenonUITests/AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus"
     ],
@@ -618,6 +633,10 @@
       "BrowserTab": {
         "goBack()": ["@backRecovery", "@addressNavigation"],
         "goForward()": ["@addressNavigation"],
+        "reload()": ["@reloads"],
+        "answerFormReload()": ["@reloads"],
+        "stop()": ["@reloads"],
+        "reloadOrStop()": ["@reloads"],
         "retryFailedNavigation()": ["@backRecovery"],
         "toggleDarkPage()": ["@darkPages"],
         "applyDarkPagesSetting()": ["@darkPages"],

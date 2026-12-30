@@ -135,7 +135,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
 /// A browser action a menu and a hardware keyboard share, so both run the same code.
 public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
     case newTab, newPrivateTab, closeTab, settings
-    case focusAddress, find, reload, reopenClosedTab, nextTab, previousTab, back, forward
+    case focusAddress, find, reload, stop, reopenClosedTab, nextTab, previousTab, back, forward
 
     public var id: Self { self }
 
@@ -148,6 +148,7 @@ public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
         case .focusAddress: "Open Location"
         case .find: "Find on Page"
         case .reload: "Reload Page"
+        case .stop: "Stop Loading"
         case .reopenClosedTab: "Reopen Closed Tab"
         case .nextTab: "Show Next Tab"
         case .previousTab: "Show Previous Tab"
@@ -166,6 +167,7 @@ public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
         case .focusAddress: ("l", false)
         case .find: ("f", false)
         case .reload: ("r", false)
+        case .stop: (".", false)
         case .reopenClosedTab: ("t", true)
         case .nextTab: ("]", true)
         case .previousTab: ("[", true)

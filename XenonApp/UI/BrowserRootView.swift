@@ -72,11 +72,10 @@ struct BrowserRootView: View {
     static let startPageAfterKey = "xenon.features.startPageAfter"
 
     private var browserScene: some View {
-        let acceptsCommands = !browser.showsWalkthrough && !showsSettings && sheet == nil
-        return NavigationStack { workspace.statusClusterInCorner() }
+        NavigationStack { workspace.statusClusterInCorner() }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(acceptsCommands ? browser : nil)
-        .focusedSceneValue(\.browserTab, acceptsCommands && !showsTabOverview ? browser.tabManager.activeTab : nil)
+        .focusedSceneValue(presentsOverPages ? nil : browser)
+        .focusedSceneValue(\.browserTab, pagesCovered ? nil : browser.tabManager.activeTab)
         .onChange(of: browser.screenCommand) { _, command in
             // The overview answers for itself.
             guard command == .settings, !showsTabOverview, let tab = browser.tabManager.activeTab else { return }
@@ -87,8 +86,7 @@ struct BrowserRootView: View {
             if let focusedTab { browser.tabManager.activatePane(focusedTab) }
         }
         .background {
-            if scenePhase == .active, !showsTabOverview, !showsSettings, sheet == nil,
-               let tab = browser.tabManager.activeTab {
+            if scenePhase == .active, !pagesCovered, let tab = browser.tabManager.activeTab {
                 PageActivity(tab: tab)
             }
         }
@@ -415,13 +413,16 @@ struct BrowserRootView: View {
         .browserPalette(palette)
     }
 
+    /// Whether something opened over the browser: a sheet such as the report form, Settings, a download or the walkthrough.
     private var presentsOverPages: Bool {
         showsSettings || showsDownload || sheet != nil || browser.showsWalkthrough
     }
 
+    /// Whether the pages are out of reach, under a presentation or the tab overview.
+    private var pagesCovered: Bool { showsTabOverview || presentsOverPages }
+
     private var openReportedFix: ((UUID) -> Void)? {
-        guard refreshReports, !browser.showsWalkthrough, !showsSettings, !showsTabOverview,
-              sheet == nil, pendingReport == nil,
+        guard refreshReports, !pagesCovered, pendingReport == nil,
               browser.profile.updates.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
         return { id in
             guard refreshReports, browser.tabManager.selectedTab === tab,
@@ -432,14 +433,14 @@ struct BrowserRootView: View {
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
-        hasWindow && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
-            sheet == nil && !pageControls.values.contains(where: \.editingAddress)
+        hasWindow && scenePhase == .active && browser.canOfferHighlights && !pagesCovered &&
+            !pageControls.values.contains(where: \.editingAddress)
     }
 
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
         guard browser.profile.updates.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.tabManager.startPageReady,
-              !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil,
+              !browser.profile.needsWalkthrough, !pagesCovered,
               let id = browser.tabManager.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
               !pageControls.values.contains(where: \.editingAddress) else { return nil }
         return id
@@ -496,7 +497,7 @@ struct BrowserRootView: View {
                 }
                 .animation(motion, value: splitTab != nil)
                 .environment(\.tabOverviewPresented, showsTabOverview ? nil : $showsTabOverview)
-                .environment(\.pagesCovered, showsTabOverview || presentsOverPages)
+                .environment(\.pagesCovered, pagesCovered)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
             let hidePages = showsTabOverview || editingToolbar
@@ -780,7 +781,7 @@ struct BrowserRootView: View {
                               hasKeyboard: BrowserLayout.hasKeyboard(safeBottom: bleed.bottom, windowBottom: metrics.bottom),
                               windowControls: buttons,
                               ownsTopRow: addressOwnsTopRow, supportsSplit: layout.supportsSplit, pinnedRight: pinnedRight,
-                              showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
+                              showsNotices: !pagesCovered,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
                               }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab, page: $0) })

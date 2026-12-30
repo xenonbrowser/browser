@@ -663,6 +663,111 @@ extension BrowserSessionTests {
         XCTAssertEqual(visits(browser), ["/slow Slow 1"])
     }
 
+    func testReloadCommandStartsALoadingPageAgain() async throws {
+        let (browser, tab, local, _) = try await pagesStillLoading()
+        tab.load(try local.url("/slow"))
+        try await rendered("The page is on screen") { tab.committed && tab.isLoading && tab.title == "Slow" }
+        let first = tab.currentNavigation
+        browser.tabManager.perform(.reload, in: tab)
+        try await rendered("Command-R asked for the page again or stopped it") { local.count("/slow") == 2 || !tab.isLoading }
+        XCTAssertEqual(local.count("/slow"), 2, "Command-R stopped the page")
+        XCTAssertTrue(tab.isLoading)
+        XCTAssertFalse(tab.currentNavigation === first)
+        XCTAssertNil(tab.pageError)
+    }
+
+    func testReloadCommandRestartsThePageOnItsWay() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Page</title>".utf8)) }
+        let silent = try LocalPageFixture(silent: true) { _ in nil }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), page = try local.url(), next = try silent.url("/next")
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        try await waiting(tab, for: next) { tab.load(next) }
+        let pending = try XCTUnwrap(tab.currentNavigation)
+        browser.tabManager.perform(.reload, in: tab)
+        XCTAssertFalse(tab.currentNavigation === pending, "The page on its way must start again")
+        XCTAssertEqual(tab.url, next)
+        try await rendered("The restarted load is running") { tab.isLoading }
+        XCTAssertEqual(local.count("/"), 1, "Command-R reloaded the page being left")
+        withExtendedLifetime((local, silent)) {}
+    }
+
+    func testReloadCommandStartsAPendingBackAgain() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let answers = DispatchSemaphore(value: 0)
+        answers.signal()
+        let slow = try LocalPageFixture { _ in
+            _ = answers.wait(timeout: .now() + 30)
+            return ("text/html", Data("<title>First</title>".utf8))
+        }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Later</title>".utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab), view = tab.displayWebView()
+        let first = try slow.url("/first")
+        // WebKit keeps the last two pages in memory and returns to them without a request.
+        for page in try [first, local.url("/2"), local.url("/3"), local.url("/4")] {
+            guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        }
+        tab.go(to: try XCTUnwrap(view.backForwardList.backList.first))
+        try await rendered("Back is waiting for its page") { slow.count("/first") == 2 && !tab.committed }
+        let pending = tab.currentNavigation
+        browser.tabManager.perform(.reload, in: tab)
+        try await rendered("Command-R asked for the page again") {
+            tab.currentNavigation != nil && tab.currentNavigation !== pending
+        }
+        XCTAssertEqual(tab.url, first)
+        await completedNavigation(of: tab) { (0..<2).forEach { _ in answers.signal() } }
+        XCTAssertEqual(tab.displayedPage, first)
+        XCTAssertEqual(local.count("/4"), 1, "Command-R reloaded the page being left")
+        XCTAssertEqual(view.backForwardList.forwardList.count, 3)
+        XCTAssertNil(view.backForwardList.backItem)
+    }
+
+    func testReloadCommandNeverSendsALoadingFormWithoutConsent() async throws {
+        let form = "<title>Form</title><form method='post' action='/sent'></form>"
+        let (browser, tab, local, _) = try await pagesStillLoading(["/form": form, "/sent": form.replacingOccurrences(of: "Form", with: "Sent")])
+        let silent = try LocalPageFixture(silent: true) { _ in nil }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        tab.load(try local.url("/form"))
+        try await rendered("The form is on screen") { tab.committed && tab.title == "Form" }
+        view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        try await rendered("The answer is on screen, still loading") { tab.committed && tab.isLoading && tab.title == "Sent" }
+        browser.tabManager.perform(.reload, in: tab)
+        let question = try XCTUnwrap(tab.formReload)
+        XCTAssertEqual(local.count("/sent"), 1)
+        tab.answerFormReload(question, send: true)
+        try await rendered("Send Again sent the form") { local.count("/sent") == 2 && tab.committed && tab.title == "Sent" }
+
+        let next = try silent.url("/sent")
+        try await waiting(tab, for: next) {
+            view.evaluateJavaScript("document.forms[0].action = '\(next)'; document.forms[0].submit()", completionHandler: nil)
+        }
+        let pending = try XCTUnwrap(tab.currentNavigation)
+        browser.tabManager.perform(.reload, in: tab)
+        XCTAssertTrue(tab.currentNavigation === pending, "Command-R touched a form on its way")
+        XCTAssertNil(tab.formReload)
+        XCTAssertTrue(tab.isLoading)
+        withExtendedLifetime(silent) {}
+    }
+
+    func testStopCommandStopsOnlyALoadingPage() async throws {
+        let (browser, tab, local, _) = try await pagesStillLoading()
+        tab.load(try local.url("/slow"))
+        try await rendered("The page is on screen") { tab.committed && tab.isLoading && tab.title == "Slow" }
+        browser.tabManager.perform(.stop, in: tab)
+        try await rendered("Command-Period stopped the page") { !tab.isLoading }
+        XCTAssertNil(tab.pageError)
+        browser.tabManager.perform(.stop, in: tab)
+        XCTAssertNil(tab.pageError)
+        XCTAssertFalse(tab.isLoading)
+        XCTAssertEqual(local.count("/slow"), 1, "Command-Period reloaded a finished page")
+    }
+
     func testAPageThatChangesItsAddressWhileItLoadsIsOneVisit() async throws {
         for (change, page) in [("replaceState({}, '', '/slow')", "/slow?from=mail"), ("pushState({}, '', '/slow')", "/slow-first")] {
             let (browser, tab, local, pictures) = try await pagesStillLoading([

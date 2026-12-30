@@ -190,6 +190,40 @@ final class AddressHostedTests: HostedView {
         XCTAssertNotNil(accessible(address, in: window), "The window kept the unfocused regular page")
     }
 
+    func testKeyboardCommandsFollowTheLastTouchedPaneAndSelectedTab() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tabs = host.browser.tabManager
+        let first = try XCTUnwrap(tabs.selectedTab), second = tabs.newTab(select: false), third = tabs.newTab(select: false)
+        let left = try article(title: "Left"), right = try article(title: "Right")
+        try await host.load(left)
+        tabs.openInSplitView(second)
+        let (window, keyboard) = try host.mountWithKeyboard(variant: .init(size: HostedSize.padLandscape))
+        try await loadArticle(right, in: second)
+        func touch(_ tab: BrowserTab) async throws {
+            let view = try XCTUnwrap(tab.loadedWebView)
+            try await awaitCondition("The page in its pane") { view.window === window && !view.bounds.isEmpty }
+            // Near the leading edge, which stays on an iPad's screen in portrait too.
+            let point = CGPoint(x: 60, y: view.bounds.midY)
+            try await gesture(in: window, from: view.convert(point, to: window.screen.coordinateSpace))
+        }
+        // The page touched first keeps the keyboard's focus while the other one is only touched.
+        try await touch(first)
+        XCTAssertTrue(first.loadedWebView?.scrollView.subviews.contains { $0.becomeFirstResponder() } == true)
+        try await awaitCondition("The first pane took the keyboard") { keyboard.tab === first }
+        try await touch(second)
+        try await awaitCondition("Commands moved to the touched pane") { keyboard.tab === second }
+        let reloaded = right.nextResponse(for: "/")
+        keyboard.send(.reload)
+        await fulfillment(of: [reloaded], timeout: 15)
+        XCTAssertEqual(left.count("/"), 1, "Command-R reloaded the page in the other pane")
+        keyboard.send(.focusAddress)
+        try await awaitCondition("Command-L in the touched pane") { second.editingAddress && !first.editingAddress }
+        try await press("Cancel", in: window)
+        tabs.select(third)
+        try await awaitCondition("Commands moved to the selected tab") { keyboard.tab === third }
+        withExtendedLifetime((left, right)) {}
+    }
+
     /// The pane keeps one address field for every tab it shows, so a tab taking the pane must not inherit the edit.
     func testAnAddressEditEndsWithItsTab() async throws {
         let host = try await HostedBrowser(in: self)

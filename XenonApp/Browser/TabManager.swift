@@ -455,7 +455,8 @@ final class TabManager {
         case .settings: browser.screenCommand = command
         case .focusAddress: tab.wantsAddressFocus = true
         case .find: if tab.url != nil { tab.findOnPage() }
-        case .reload: if tab.url != nil { tab.reloadOrStop() }
+        case .reload: if tab.url != nil { tab.reload() }
+        case .stop: tab.stop()
         case .back: if tab.canGoBack { tab.goBack() }
         case .forward: if tab.canGoForward { tab.goForward() }
         case .reopenClosedTab:

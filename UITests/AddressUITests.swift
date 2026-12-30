@@ -116,7 +116,8 @@ final class AddressUITests: BrowserUITests {
     }
 
     func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {
-        let url = try readingFixture(title: "Keyboard article")
+        let silent = try LocalPageFixture(silent: true) { _ in nil }
+        let url = try readingFixture(title: "Keyboard article", pending: silent.url("/picture"))
         launchOntoRestoredPage(url, title: "Keyboard article")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].appears())
@@ -132,8 +133,15 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.disappears())
         app.typeKey("]", modifierFlags: .command)
         XCTAssertTrue(saved.appears())
-        // Reload asks the page again.
-        awaitFixtureResponse(for: "/saved") { app.typeKey("r", modifierFlags: .command) }
+        // Reload asks for the page again, even while its picture still loads, and Command-Period stops it. Forward
+        // brought the page back from memory, no longer loading.
+        let loading = app.descendants(matching: .any)["Loading page"].firstMatch
+        for _ in 1...2 {
+            awaitFixtureResponse(for: "/saved") { app.typeKey("r", modifierFlags: .command) }
+            XCTAssertTrue(loading.appears())
+        }
+        app.typeKey(".", modifierFlags: .command)
+        XCTAssertTrue(loading.disappears(), "Command-Period left the page loading")
         // Find on Page opens the page's find bar, and Done closes it.
         awaitKeyboardCommands()
         // Command-L puts the address in front, and letters typed there stay letters.
@@ -145,6 +153,7 @@ final class AddressUITests: BrowserUITests {
         // Suggestions hide the page from the accessibility tree until editing ends.
         endAddressEditing()
         XCTAssertTrue(saved.appears(), "Typing in the address leaves the page where it is")
+        withExtendedLifetime(silent) {}
     }
 
     /// Xenon's controls are not focused on the restored page, so the tab shortcuts must not depend on them having focus.
