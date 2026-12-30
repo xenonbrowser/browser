@@ -249,7 +249,7 @@ final class FeedbackHostedTests: HostedView {
         let window = try host.mount(.settings(.feedback), variant: portrait)
         try await press("About Always Follow Reports", in: window)
         let body = try await help("Turning this off keeps", in: window)
-        let scroll = try reader(for: body, in: window)
+        let scroll = try await reader(for: body, in: window)
         try await commitDisplay(of: window)
         let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
         XCTAssertLessThanOrEqual(body.accessibilityFrame.maxY, frame.maxY + 1)

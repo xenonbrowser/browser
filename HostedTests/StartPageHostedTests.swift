@@ -135,7 +135,7 @@ final class StartPageHostedTests: HostedView {
 
     private func scrollFavorites(in window: UIWindow) async throws {
         let add = try await awaitElement("Add favorite", in: window)
-        let scroll = try reader(for: add, in: window)
+        let scroll = try await reader(for: add, in: window)
         scroll.setContentOffset(CGPoint(x: 0, y: 90 - scroll.adjustedContentInset.top), animated: false)
     }
 

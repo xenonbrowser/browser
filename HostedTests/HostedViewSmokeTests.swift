@@ -75,6 +75,53 @@ final class HostedViewSmokeTests: HostedView {
         XCTAssertTrue(settles(at: 196, after: .milliseconds(16)), "Ten still frames are rest")
     }
 
+    /// A lazy list drops a row that leaves the screen, so a row seen once can be gone before it rests.
+    func testOpeningASettingsRowScrollsAgainWhenTheListLosesItsPlace() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait))
+        try await press("Settings", in: window)
+        try await awaitElement("Browser Theme", in: window)
+        let sheet = try frontView(in: window)
+        let list = try XCTUnwrap(elements(in: sheet) { $0 is UICollectionView }.first as? UICollectionView)
+        let top = list.contentOffset
+        let row = "Support Xenon"
+        XCTAssertNil(accessible(row, in: sheet), "The row must start below the fold")
+        var jumps = 0
+        let jump = Task { @MainActor in
+            while self.accessible(row, in: sheet) == nil {
+                try Task.checkCancellation()
+                await ScreenRefreshes.wait(1)
+            }
+            // Leave time to see the row, but not to see it rest.
+            await ScreenRefreshes.wait(3)
+            list.setContentOffset(top, animated: false)
+            jumps += 1
+        }
+        defer { jump.cancel() }
+        try await openSettingsRow(row, in: window)
+        XCTAssertEqual(jumps, 1)
+        try await navigationBar(row, in: window)
+    }
+
+    /// Text can have its frame before the scroll view around it does.
+    func testReaderWaitsForItsScrollViewToHaveASize() async throws {
+        let window = try hostWindow(EmptyView())
+        let scroll = UIScrollView(frame: .zero)
+        let text = UILabel(frame: CGRect(x: 16, y: 10, width: 200, height: 40))
+        text.text = "Explanation"
+        scroll.addSubview(text)
+        try XCTUnwrap(window.rootViewController?.view).addSubview(scroll)
+        let laidOut = CGRect(x: 8, y: 300, width: 300, height: 60)
+        let layout = Task { @MainActor in
+            await ScreenRefreshes.wait(3)
+            scroll.frame = laidOut
+        }
+        defer { layout.cancel() }
+        let found = try await reader(for: text, in: window)
+        XCTAssertIdentical(found, scroll)
+        XCTAssertEqual(found.frame, laidOut)
+    }
+
     func testToolbarSettingsPresentsTheProfilesSettings() async throws {
         let host = try await HostedBrowser(in: self) { fixture in
             fixture.defaults.set("handle,settings", forKey: ToolbarButton.key)

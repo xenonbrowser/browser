@@ -255,9 +255,17 @@ struct Stillness<Value: Equatable> {
 }
 
 extension BrowserSessionTestCase {
-    func reader(for body: NSObject, in window: UIWindow) throws -> UIScrollView {
-        let scrolls = elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
-        return try XCTUnwrap(scrolls.first { scroll in elements(in: scroll) { $0 === body }.first != nil })
+    /// The scroll view around `body`, at rest. Text can have its frame before the scroll view has a size.
+    func reader(for body: NSObject, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> UIScrollView {
+        var match: UIScrollView?
+        var stillness = Stillness<CGRect>()
+        try await rendered("scroll view around \(body.accessibilityLabel ?? "the element")", file: file, line: line) {
+            match = self.elements(in: window) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
+                .first { scroll in !self.elements(in: scroll, firstOnly: true) { $0 === body }.isEmpty }
+            guard let match, !match.bounds.isEmpty else { return false }
+            return stillness.settles(at: match.convert(match.bounds, to: window.screen.coordinateSpace))
+        }
+        return try XCTUnwrap(match, file: file, line: line)
     }
 
     /// Self-sizing rows and sliding controls can move after their first layout.
@@ -394,20 +402,23 @@ class HostedView: BrowserSessionTestCase {
         try XCTUnwrap(frontController(in: window)?.view)
     }
 
-    func requireElementScrolling(_ name: String, in window: UIWindow) async throws -> NSObject {
-        let view = try frontView(in: window)
+    /// Pass `atRest` before tapping a row. A lazy list can drop a row it has just shown, and only another
+    /// scroll brings that row back, so finding and settling it is one wait.
+    func requireElementScrolling(_ name: String, in window: UIWindow, atRest: Bool = false,
+                                 matching matches: @escaping (NSObject) -> Bool = { _ in true },
+                                 file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         let bounds = window.convert(window.bounds, to: window.screen.coordinateSpace)
         var match: NSObject?
+        var stillness = Stillness<CGRect>()
         func visible(_ element: NSObject) -> Bool {
             let frame = element.accessibilityFrame
-            return !frame.isEmpty && frame.intersects(bounds)
+            return !frame.isEmpty && frame.intersects(bounds) && matches(element)
         }
-        try await rendered("scroll to \(name)") {
-            if let element = self.accessible(name, in: view, matching: visible)
-                ?? HostedAccessibility.picker(name, in: view, matching: visible) {
-                match = element
-                return true
-            }
+        try await rendered("scroll to \(name)", file: file, line: line) {
+            guard let view = self.frontController(in: window)?.view else { return false }
+            match = self.accessible(name, in: view, matching: visible)
+                ?? HostedAccessibility.picker(name, in: view, matching: visible)
+            if let match { return !atRest || stillness.settles(at: match.accessibilityFrame) }
             let lists = self.elements(in: view) { $0 is UIScrollView }.compactMap { $0 as? UIScrollView }
             guard let list = lists.filter({ $0.contentSize.height > $0.bounds.height })
                 .max(by: { $0.bounds.height < $1.bounds.height }), !list.isDragging, !list.isDecelerating else { return false }
@@ -418,7 +429,7 @@ class HostedView: BrowserSessionTestCase {
             list.layoutIfNeeded()
             return false
         }
-        return try XCTUnwrap(match, "No \(name) in the scrolling content")
+        return try XCTUnwrap(match, "No \(name) in the scrolling content", file: file, line: line)
     }
 }
 
@@ -544,18 +555,16 @@ extension HostedView {
     }
 
     @discardableResult
-    func openSettingsRow(_ name: String, in window: UIWindow) async throws -> CGRect {
+    func openSettingsRow(_ name: String, in window: UIWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> CGRect {
         try await awaitElement("Browser Theme", in: window)
         try await awaitCondition("Settings presented") {
             guard let sheet = window.rootViewController?.presentedViewController else { return false }
             return sheet.viewIfLoaded?.window === window && !sheet.isBeingPresented
         }
-        _ = try await requireElementScrolling(name, in: window)
-        try await commitDisplay(of: window)
-        let view = try frontView(in: window)
-        let row = try await settledElement(name, in: view) { $0.accessibilityTraits.contains(.button) }
+        let row = try await requireElementScrolling(name, in: window, atRest: true,
+                                                    matching: { $0.accessibilityTraits.contains(.button) }, file: file, line: line)
         let frame = row.accessibilityFrame
-        XCTAssertTrue(HostedAccessibility.activate(row), name)
+        XCTAssertTrue(HostedAccessibility.activate(row), name, file: file, line: line)
         return frame
     }
 

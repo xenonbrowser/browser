@@ -519,6 +519,8 @@ profile, scene and test files. Dismantle a window before a second layout with `h
 
 Wait for an action's observable result with `awaitElement` or `awaitCondition`. Use
 `requireElementScrolling` for a lazy list and `windowPixels` for point samples from one committed frame.
+Pass `atRest: true` to `requireElementScrolling` when the row must stop moving first. It scrolls again if the
+list drops the row. `reader(for:in:)` returns the scroll view around some text once that view has its size.
 If a selection can appear before the underlying color changes, pass a `matching` predicate to
 `windowPixels`. It checks each new sample against the same deadline.
 For end-state checks, `variant: .fastPadPortrait` speeds up Core Animation on the disposable

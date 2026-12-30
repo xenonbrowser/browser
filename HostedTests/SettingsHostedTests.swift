@@ -195,7 +195,7 @@ final class SettingsHostedTests: HostedView {
         let source = button.accessibilityFrame
         XCTAssertTrue(HostedAccessibility.activate(button))
         let body = try await help("spring back", in: window)
-        let scroll = try reader(for: body, in: window)
+        let scroll = try await reader(for: body, in: window)
         let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
         XCTAssertLessThanOrEqual(frame.maxY, source.minY)
         XCTAssertLessThan(frame.minX, source.midX)
@@ -284,7 +284,7 @@ final class SettingsHostedTests: HostedView {
         let body = try await help("sell or share", in: window)
         let text = try XCTUnwrap(body.accessibilityLabel)
         let start = try await awaitElement("Close help", in: window).accessibilityFrame
-        let scroll = try reader(for: body, in: window)
+        let scroll = try await reader(for: body, in: window)
         let end = max(-scroll.adjustedContentInset.top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
         scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
         try await commitDisplay(of: window)

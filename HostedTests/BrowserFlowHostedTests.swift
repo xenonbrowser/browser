@@ -25,7 +25,7 @@ final class BrowserFlowHostedTests: HostedView {
             XCTAssertTrue(available.contains(button.accessibilityFrame), "\(title) \(button.accessibilityFrame) outside \(available)")
         }
         let question = try await awaitElement("Open maps:// links in Maps?", in: window)
-        let scroll = try reader(for: question, in: window)
+        let scroll = try await reader(for: question, in: window)
         XCTAssertTrue(scroll.isScrollEnabled)
         XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height)
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
