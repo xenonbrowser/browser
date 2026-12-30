@@ -1203,6 +1203,7 @@
       "@search"
     ],
     "UI/Settings/Personalization/ToolbarButtonSettings": [
+      "XenonTests/EdgeToolbarHostedTests/testResetReturnsTheStandardToolbarButtons",
       "@lockedFeedback",
       "@overflow"
     ],

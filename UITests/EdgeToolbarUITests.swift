@@ -202,7 +202,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testCustomizeToolbarFromTheHandle() {
-        configure(["-xenon.pill.bottom": "NO"])
+        configure(["-xenon.pill.bottom": "NO"], usingSavedValuesFor: ["-xenon.pill.buttons"])
         // The launch's start page already shows every standard button at rest.
         let handle = app.descendants(matching: .any)["Toolbar handle"].firstMatch
         XCTAssertTrue(handle.appears())
@@ -219,7 +219,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let grip = items["toolbar.slot.handle"].firstMatch
         let search = items["toolbar.slot.search"].firstMatch
         let unpinnedShare = items["toolbar.tray.share"].firstMatch
-        // A launch override would hide this test's own edits, so put back what an interrupted run saved: Search in the
+        // A launch override would hide this test's own edits, so put back what an earlier run saved: Search in the
         // tray and Share below the handle.
         if search.exists {
             search.tap()
@@ -255,20 +255,6 @@ final class EdgeToolbarUITests: BrowserUITests {
         let preview = items["Toolbar preview"].firstMatch
         let order = preview.value as? String ?? ""
         XCTAssertTrue(order.contains("Search, Handle"), order)
-        demo.buttons["Done"].tap()
-        XCTAssertTrue(toolbars.appears())
-        app.buttons["Toolbar Buttons"].tap()
-        let reset = app.buttons["Reset Toolbar Buttons"]
-        // Reset is the final row, so a fling cannot overshoot it.
-        let form = app.collectionViews.firstMatch
-        for _ in 0..<5 {
-            if reset.exists && reset.isHittable { break }
-            form.swipeUp(velocity: .fast)
-        }
-        XCTAssertTrue(reset.isHittable)
-        reset.tap()
-        // Later launches read the saved order. Reset disables itself once the standard toolbar is back.
-        XCTAssertTrue(settles { !reset.isEnabled }, "Reset should restore the standard toolbar buttons")
     }
 
     func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {

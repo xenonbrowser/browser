@@ -235,6 +235,7 @@ class BrowserUITests: XCTestCase {
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
     private var seededPageFixture = false
+    private var namesToolbarButtons = false
     private var hinge: NSObject?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
@@ -256,6 +257,8 @@ class BrowserUITests: XCTestCase {
         "-xenon.toolbars.hiddenContextualButtons": "",
         // More is empty. The tests that keep a button in it opt out and leave their edit behind.
         "-xenon.pill.overflow": "",
+        // The standard buttons show. The test that edits the toolbar opts out and leaves its edit behind.
+        "-xenon.pill.buttons": BrowserUITests.standardButtons,
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
         "-xenon.filters.linkRulesChecked": String(Date.distantFuture.timeIntervalSince1970),
@@ -349,6 +352,7 @@ class BrowserUITests: XCTestCase {
         XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
         XCTAssertFalse(overrides.values.contains { $0.contains(where: \.isNewline) },
                        "XCTest cuts a launch argument at its first line break, and Xenon ignores the rest", file: file, line: line)
+        if overrides["-xenon.pill.buttons"] != nil { namesToolbarButtons = true }
         for key in keys { arguments.removeValue(forKey: key) }
         arguments.merge(overrides) { _, value in value }
     }
@@ -364,7 +368,7 @@ class BrowserUITests: XCTestCase {
     /// it, as it does after someone closes a window of that profile.
     func launchWithWorkProfile(inFront: Bool = false) {
         orientation = .portrait
-        // Pin the default order with Profiles. A toolbar edit left behind on a reused simulator would hide it.
+        // The standard buttons every launch gets have no Profiles.
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "backForward,handle,share,profiles,tabs"])
         let id = UUID().uuidString
@@ -720,7 +724,7 @@ class BrowserUITests: XCTestCase {
     /// one after the standard four. A test of the toolbars' own layout names its buttons and takes the menu.
     func openPrivateTab() {
         let buttons = "-xenon.pill.buttons"
-        if running == nil, arguments[buttons] == nil {
+        if running == nil, !namesToolbarButtons {
             configure([buttons: Self.standardButtons + ",newPrivateTab"])
         }
         guard arguments[buttons]?.split(separator: ",").contains("newPrivateTab") == true else {
