@@ -5,7 +5,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     #if XENON_FEATURE_SYNC
     case sync
     #endif
-    case profiles, search, searchEngine, privacy, websiteSettings, savedWebsites, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+    case profiles, search, searchEngine, bangs, privacy, websiteSettings, savedWebsites, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, openLinks, tabs, reading, feedback,
          reportNotifications, support, about, appearance, defaultBrowser, library, historyData,
          filterLists, unrecordedSites, websiteData
@@ -73,6 +73,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let deleteAccount = "Delete Account"
         public static let disconnect = "Disconnect"
         #endif
+        public static let bangs = "Bangs"
         public static let searchEngine = "Search Engine"
         public static let searchSuggestions = "Search Suggestions"
         public static let pastSearches = "Past Searches"

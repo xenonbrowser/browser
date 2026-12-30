@@ -22,6 +22,9 @@ extension SettingsView {
     /// The page itself, the same whether the list or a search leads to it.
     @ViewBuilder func destination(_ page: SettingsPage, focus: String? = nil) -> some View {
         switch page {
+        case .bangs:
+            let table = BangTable.shared
+            BangSettings(search: BangSearch(table: table)).id(ObjectIdentifier(table)).id(browser.profile.id)
         case .searchEngine: SearchEngineSettings()
         case .search:
             SearchSettings { url in

@@ -150,7 +150,7 @@ private struct YourApps: View {
                                  explanation: "Xenon can’t detect every installed app. Turn one on to include it when you open links.")
             }
         }
-        .searchable(text: $search)
+        .listFilter("Search apps", query: $search)
         .task {
             browser.findInstalledApps()
             catalog = await LinkApp.loadedCatalog()

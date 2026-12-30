@@ -1299,8 +1299,8 @@ final class BrowserStore {
         openInput(input, in: tab, savedLink: true)
     }
 
-    /// Addresses and bangs never wait for preferences. For searches, do not
-    /// construct, route or remember a provider URL until its owner is known.
+    /// A direct address can open immediately. A profile can override even a built-in bang,
+    /// so defer search destinations until the profile is known, without blocking Return.
     private func openInput(_ input: String, in tab: BrowserTab, savedLink: Bool = false, searchOnly: Bool = false) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -1311,16 +1311,16 @@ final class BrowserStore {
             submit(login.url, input: nil, query: nil, in: tab, prefersBundled: false, signIn: credential)
             return
         }
-        let resolved = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink)
+        let resolved = searchOnly ? nil : BrowserAddressResolver(savedLink: savedLink, bangs: profile.preferences.bangs)
             .resolveDetailed(text, allowSearch: false)
+        if profile.restoreSettings != nil, resolved == nil || (!savedLink && resolved?.kind != .direct) {
+            tab.pendingProviderSearch = (input, savedLink, searchOnly)
+            return
+        }
         let destination = resolved?.url
         if case .bang(let key, _) = resolved?.kind { count(.bang(key), in: tab, at: destination) }
         let query = destination == nil ? text : nil
         let address = searchOnly ? text : input
-        if let query, profile.restoreSettings != nil {
-            tab.pendingProviderSearch = (address, query, savedLink, !searchOnly)
-            return
-        }
         guard let url = destination ?? searchURL(for: text, in: tab, typed: !searchOnly && !savedLink) else { return }
         submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
     }
@@ -1337,11 +1337,8 @@ final class BrowserStore {
         for tab in tabManager.tabs {
             guard let pending = tab.pendingProviderSearch else { continue }
             tab.pendingProviderSearch = nil
-            guard !retired, !covered, !privacy.isLocked(tab),
-                  let url = searchURL(for: pending.query, in: tab, typed: pending.prefersBundled && !pending.savedLink)
-            else { continue }
-            submit(url, input: pending.input, query: pending.query, in: tab,
-                   prefersBundled: pending.prefersBundled, savedLink: pending.savedLink)
+            guard !retired, !covered, !privacy.isLocked(tab) else { continue }
+            openInput(pending.input, in: tab, savedLink: pending.savedLink, searchOnly: pending.searchOnly)
         }
     }
 

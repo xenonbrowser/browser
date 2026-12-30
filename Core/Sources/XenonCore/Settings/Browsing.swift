@@ -12,6 +12,8 @@ extension SettingsPage {
         ]),
         Entry(.searchEngine, Control.searchEngine, "magnifyingglass", parent: .search,
               aliases: SearchEngine.builtIn.map(\.displayName) + ["custom", "add", "edit", "provider"]),
+        Entry(.bangs, Control.bangs, "exclamationmark.circle", parent: .search,
+              aliases: ["search shortcuts", "custom", "favorite", "add", "edit", "remove", "restore"]),
         Entry(.tabs, "Tabs", "square.on.square", controls: [
             (Control.showTabsOpens, ["toolbar"]),
             (Control.tabLayout, ["stack", "tiles", "overview"]),

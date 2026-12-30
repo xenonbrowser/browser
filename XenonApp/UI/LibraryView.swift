@@ -542,8 +542,8 @@ struct LibraryList: View {
         .safeAreaInset(edge: .top) {
             if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
                 HStack {
-                    if !query.isEmpty { chip(query) { query = "" } }
-                    if let read, kind == .reading { chip(read ? "Read" : "Unread") { self.read = nil } }
+                    if !query.isEmpty { filterChip(query) { query = "" } }
+                    if let read, kind == .reading { filterChip(read ? "Read" : "Unread") { self.read = nil } }
                     Spacer()
                 }.padding(.horizontal)
             }
@@ -681,12 +681,6 @@ struct LibraryList: View {
 
     private func delete(_ action: @escaping () -> Void) -> some View {
         Button("Delete", systemImage: "trash", role: .destructive, action: action)
-    }
-
-    private func chip(_ text: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) { Label(text, systemImage: "xmark.circle.fill").lineLimit(1).labelStyle(.titleAndIcon) }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .accessibilityLabel("Remove filter \(text)").help("Remove filter")
     }
 
     @ViewBuilder private func empty(_ title: String, _ symbol: String) -> some View {
@@ -838,6 +832,7 @@ struct LibraryRow: View {
     private var site: String?
     private var favorite: QuickLink?
     private var status: String?
+    private var shortcuts: String?
     private var accessory: String?
     private var accessoryTitle: String?
     private var suggestion = false
@@ -846,13 +841,14 @@ struct LibraryRow: View {
     var symbol = "globe"
     let action: () -> Void
 
-    init(title: Text, detail: String? = nil, symbol: String, url: URL? = nil, status: String? = nil,
-         action: @escaping () -> Void) {
+    init(title: Text, detail: String? = nil, symbol: String = "globe", url: URL? = nil, status: String? = nil,
+         shortcuts: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.site = url.flatMap(AddressSuggestions.site)
         self.status = status
+        self.shortcuts = shortcuts
         self.action = action
     }
 
@@ -905,17 +901,11 @@ struct LibraryRow: View {
                             .accessibilityHidden(true)
                         }
                     }
+                } else if shortcuts != nil {
+                    compactLabel
                 } else {
-                    Label {
-                        VStack(alignment: .leading, spacing: 3) {
-                            title.lineLimit(1)
-                            if let detail {
-                                Text([detail, status].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    } icon: { Image(systemName: symbol) }
-                    .labelStyle(.titleAndIcon)
+                    Label { compactLabel } icon: { Image(systemName: symbol) }
+                        .labelStyle(.titleAndIcon)
                 }
             }
             // The whole row opens the page, not only its words.
@@ -925,6 +915,21 @@ struct LibraryRow: View {
         .foregroundStyle(tint == nil && !suggestion ? Color.primary : theme.ink)
         .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
         .listRowSeparator(tint == nil ? .hidden : .automatic)
+    }
+
+    private var compactLabel: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            title.lineLimit(typeSize.isAccessibilitySize || shortcuts != nil ? nil : 1)
+            if let shortcuts {
+                Text(verbatim: shortcuts)
+                    .font(.subheadline.monospaced().weight(.medium)).foregroundStyle(theme.tint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let detail {
+                Text([detail, status].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            }
+        }
     }
 
     /// Opening a library never contacts a site. Favorites also keep their custom marks.

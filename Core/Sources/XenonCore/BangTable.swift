@@ -5,17 +5,28 @@ import os
 /// main actor, and every resolver shares the one table.
 public final class BangTable: Decodable, Sendable {
     private let entries: [String: BangShortcut]
+    let keys: [String]
+    public let categories: [String]
+
     /// How many tables this process has built.
     static let builds = OSAllocatedUnfairLock(initialState: 0)
 
     /// The first bang keeps a key that two of them claim.
     private init(next: () throws -> BangShortcut?) rethrows {
         var entries: [String: BangShortcut] = [:]
+        var keys = [String]()
+        var categories = Set<String>()
         while let bang = try next() {
+            if entries[bang.key] == nil {
+                keys.append(bang.key)
+                if let category = bang.category { categories.insert(category) }
+            }
             for key in [bang.key] + (bang.aliases ?? []) where entries[key.lowercased()] == nil {
                 entries[key.lowercased()] = bang
             }
         }
+        self.keys = keys
+        self.categories = categories.sorted()
         self.entries = entries
         Self.builds.withLock { $0 += 1 }
     }
@@ -31,7 +42,7 @@ public final class BangTable: Decodable, Sendable {
     }
 
     /// `key` is lowercase, without its `!`.
-    subscript(key: String) -> BangShortcut? { entries[key] }
+    public subscript(key: String) -> BangShortcut? { entries[key] }
 
     /// Serves until the bundled list is read, and always for saved links.
     static let builtIn = BangTable(BangShortcut.defaults)
@@ -44,7 +55,7 @@ public final class BangTable: Decodable, Sendable {
     public static func preload() { _ = loading }
 
     /// The table every address uses: the bundled list once it is read, the built-in bangs before that.
-    static var shared: BangTable { bundled.current ?? builtIn }
+    public static var shared: BangTable { bundled.current ?? builtIn }
 
     typealias Source = AsyncResource<BangTable>
 }

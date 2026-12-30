@@ -95,6 +95,12 @@ struct BrowserMenusTests {
         }
     }
 
+    @Test func bangShortcutsAreUnderSearchAndAddressBar() {
+        let match = SettingsPage.search("bangs").first
+        #expect(match?.control == "Bangs")
+        #expect(match?.page.location == "Search & Address Bar › Bangs")
+    }
+
     @Test func settingsSearchOffersAccountSetupOnlyWithSync() {
         let results = SettingsPage.search("Set Up Xenon Sync", christmasWeek: false)
         #if XENON_FEATURE_SYNC

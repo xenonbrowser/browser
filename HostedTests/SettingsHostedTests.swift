@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import XCTest
 @testable import Xenon
-import XenonCore
+@testable import XenonCore
 
 extension HostedView {
     func help(_ text: String, in window: UIWindow) async throws -> NSObject {
@@ -69,6 +69,168 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testDeletingAFilteredBangKeepsItsNeighborsBelowTheChips() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.bangs), variant: .init(size: CGSize(width: 475, height: 669), style: .dark))
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("github")
+        try await press("Close filter", in: window)
+        let chip = try await settledElement("Remove filter github", in: window)
+        let first = try await settledElement("Favorite !gh", in: window)
+        let list = try await reader(for: first, in: window)
+        // Row heights become exact as they enter the viewport.
+        try await awaitCondition("Last filtered result is inside the window") {
+            let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+            if abs(list.contentOffset.y - bottom) > 1 {
+                list.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                list.layoutIfNeeded()
+                return false
+            }
+            guard let last = self.accessible("Favorite !xbps", in: window) else { return false }
+            return window.bounds.contains(last.accessibilityFrame)
+        }
+        // Deleting the tall penultimate row used to push the last result down and then back up.
+        for key in ["sisku", "qun"] {
+            let star = "Favorite !" + key
+            let row = try await settledElement(star, in: window).accessibilityFrame
+            let start = CGPoint(x: row.minX - 20, y: row.midY)
+            try await gesture(in: window, from: start, to: CGPoint(x: start.x - 100, y: start.y))
+            _ = try await settledElement(star, in: window) { $0.accessibilityFrame.midX < row.midX - 32 }
+            let last = try await settledElement("Favorite !xbps", in: window)
+            let view = try XCTUnwrap(list as? UICollectionView)
+            func cell(_ star: NSObject) throws -> UICollectionViewCell {
+                let point = view.convert(star.accessibilityActivationPoint, from: window.screen.coordinateSpace)
+                return try XCTUnwrap(view.cellForItem(at: XCTUnwrap(view.indexPathForItem(at: point))))
+            }
+            let anchor = try cell(last)
+            let neighbor = try cell(await settledElement("Favorite !perdola", in: window))
+            let before = anchor.convert(anchor.bounds, to: window).midY
+            let prior = neighbor.convert(neighbor.bounds, to: window).midY
+            var positions = [CGFloat]()
+            try await gesture(in: window, from: CGPoint(x: row.midX, y: row.midY))
+            var settled = Stillness<CGFloat>()
+            var movement: CGFloat = 0
+            try await awaitCondition("Last result settled after removing !" + key) {
+                guard let layer = anchor.layer.presentation(), let moving = neighbor.layer.presentation(),
+                      let screen = window.layer.presentation() else { return false }
+                let y = layer.convert(layer.bounds, to: screen).midY
+                let position = moving.convert(moving.bounds, to: screen).midY
+                positions.append(position)
+                movement = max(movement, abs(y - before))
+                return host.browser.profile.preferences.bangs.removed.contains(key)
+                    && self.accessible(star, in: window) == nil && settled.settles(at: position)
+            }
+            let final = try XCTUnwrap(positions.last)
+            XCTAssertTrue(positions.contains { $0 > prior + 2 && $0 < final - 2 },
+                          "The gap snapped shut for !\(key): \(prior) → \(positions)")
+            XCTAssertLessThanOrEqual(movement, 2, "The last result jumped while removing !" + key)
+        }
+        let previous = try await settledElement("Favorite !perdola", in: window)
+        let next = try await settledElement("Favorite !rclippy", in: window)
+        XCTAssertLessThan(previous.accessibilityFrame.midY, next.accessibilityFrame.midY)
+        XCTAssertGreaterThanOrEqual(list.convert(list.bounds, to: window.screen.coordinateSpace).minY, chip.accessibilityFrame.maxY,
+                                    "Scrolling results pass behind the active filter")
+    }
+
+    func testAddingABangFromAnExampleSearch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("!mycatalog")
+        try await press("Close filter", in: window)
+        try await awaitElement("Tap + to create !mycatalog.", in: window)
+        try await press("Add Bang", in: window)
+        let name = try await field(in: window) { $0.placeholder == "Name" }
+        name.text = "Catalog"
+        name.sendActions(for: .editingChanged)
+        let address = try XCTUnwrap(elements(in: window) { $0 is UITextView }.first as? UITextView)
+        address.insertText("https://example.org/search?q=cats")
+        try await press("Replace “cats” with {query}", in: window)
+        try await press("Save bang", in: window)
+        try await awaitElement("!mycatalog, Catalog, example.org, Yours", in: window)
+        let resolver = BangResolver(bangs: host.browser.profile.preferences.bangs)
+        XCTAssertEqual(resolver.resolve("dogs !mycatalog")?.url.absoluteString, "https://example.org/search?q=dogs")
+    }
+
+    func testFavoriteBangShowsItsAliasesAbovePersonalShortcutsWithoutTheCatalog() async throws {
+        let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
+        let mine = try BangShortcut.custom(key: "tasks", name: "Tasks", template: "https://work.example/{query}")
+        host.browser.profile.preferences.bangs.save(mine)
+        host.browser.profile.preferences.bangs.setFavorite(true, key: "ghr")
+        let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
+        let personal = try await settledElement("Favorite !tasks", in: window)
+        XCTAssertNil(accessible("Favorite !01net", in: window), "The full catalog should start collapsed")
+        let favorite = try XCTUnwrap(accessible("Favorite !ghr", in: window), "Favorite missing above personal shortcuts")
+        XCTAssertLessThan(favorite.accessibilityFrame.midY, personal.accessibilityFrame.midY)
+        let row = try await awaitElement("!ghr, GitHub Repo, github.com", in: window)
+        XCTAssertTrue(row.accessibilityValue?.contains("!ghrepo") == true)
+        try await press("Browse Built-in Bangs", in: window)
+        try await awaitElement("Favorite !01net", in: window)
+    }
+
+    func testBangListAndFilterAcceptInputWhileIndexIsHeld() async throws {
+        let host = try await HostedBrowser(in: self)
+        let gate = AsyncStream<Void>.makeStream()
+        let index = Task {
+            for await _ in gate.stream { break }
+            return await BangIndex.build(.builtIn)
+        }
+        defer { gate.continuation.finish() }
+        let search = BangSearch(table: .builtIn, index: index)
+        let window = try host.mount(NavigationStack {
+            BangSettings(search: search).settingsPage(SettingsPage.bangs.title)
+        }, variant: .fastPadPortrait)
+        try await press("Browse Built-in Bangs", in: window)
+        try await awaitElement("Favorite !g", in: window)
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("Wikipedia")
+        try await press("Close filter", in: window)
+        try await awaitElement("Remove filter Wikipedia", in: window)
+        try await awaitElement("Favorite !g", in: window)
+        gate.continuation.finish()
+        try await awaitNoElement("Favorite !g", in: window)
+        try await awaitElement("Favorite !w", in: window)
+    }
+
+    func testCustomBangFromSettingsSearchSavesAnOverrideAndStarsIt() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(), variant: .fastPadPortrait)
+        try await searchSettings("bangs", in: window)
+        try await press("Bangs, in Search & Address Bar › Bangs", in: window)
+        try await press("Browse Built-in Bangs", in: window)
+        try await press("!01net, 01net, www.01net.com", in: window)
+        try await press("Save bang", in: window)
+        try await awaitElement("!01net, 01net, www.01net.com, Yours", in: window)
+        try await press("Favorite !01net", in: window)
+        try await awaitCondition("The profile owns the selected override") {
+            let bangs = host.browser.profile.preferences.bangs
+            return bangs.custom.count == 1 && BangResolver(bangs: bangs).favorites == bangs.custom
+        }
+    }
+
+    func testBangsOpenFromSearchSettingsAndAnnounceFavoriteState() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.search), variant: .fastPadPortrait)
+        try await settledElement("Search Suggestions", in: window)
+        let link = try XCTUnwrap(accessible("Bangs", in: window), "Missing Bangs beside the search engine")
+        XCTAssertTrue(HostedAccessibility.activate(link))
+        try await press("Filter", in: window)
+        let search = try await field(in: window) { $0.isFirstResponder }
+        search.insertText("wikipedia.org")
+        try await press("Close filter", in: window)
+        try await awaitElement("!w, Wikipedia, wikipedia.org", in: window)
+        let star = "Favorite !w"
+        try await control(star, in: window, matching: { !$0.accessibilityTraits.contains(.selected) })
+        try await press(star, in: window)
+        try await control(star, in: window, matching: { $0.accessibilityTraits.contains(.selected) })
+        try await press(star, in: window)
+        try await control(star, in: window, matching: { !$0.accessibilityTraits.contains(.selected) })
+    }
+
     func testFoldedToolbarPreviewMatchesTheDuoCover() async throws {
         let host = try await toolbarBrowser()
         let window = try host.mount(.settings(.toolbars), variant: .init(size: HostedSize.duoInner))

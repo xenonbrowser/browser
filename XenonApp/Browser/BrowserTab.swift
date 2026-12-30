@@ -84,7 +84,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var addressInput: String?
     private var pendingSearchQuery: String?
     // Only the latest submission may outlive the initial settings read.
-    var pendingProviderSearch: (input: String, query: String, savedLink: Bool, prefersBundled: Bool)?
+    var pendingProviderSearch: (input: String, savedLink: Bool, searchOnly: Bool)?
     @Published var faviconURL: URL?
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false {

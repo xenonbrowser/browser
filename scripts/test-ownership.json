@@ -218,6 +218,16 @@
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
     "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
+    "bangs": [
+      "XenonTests/SettingsHostedTests/testDeletingAFilteredBangKeepsItsNeighborsBelowTheChips",
+      "XenonTests/SettingsHostedTests/testAddingABangFromAnExampleSearch",
+      "XenonTests/SettingsHostedTests/testFavoriteBangShowsItsAliasesAbovePersonalShortcutsWithoutTheCatalog",
+      "XenonTests/SettingsHostedTests/testBangListAndFilterAcceptInputWhileIndexIsHeld",
+      "XenonTests/SettingsHostedTests/testBangsOpenFromSearchSettingsAndAnnounceFavoriteState",
+      "XenonTests/SettingsHostedTests/testCustomBangFromSettingsSearchSavesAnOverrideAndStarsIt",
+      "XenonTests/BrowserSessionTests/testColdReturnUsesTheSavedBangInsteadOfTheBundledSite",
+      "XenonTests/BrowserSessionTests/testBangEditsDuringRestoreStayWithTheirProfileAcrossRelaunch"
+    ],
     "search": "XenonTests/SettingsHostedTests/testSettingsSearchOpensToolbarsOnTheActiveLayout",
     "website": "XenonTests/SettingsHostedTests/testWebsiteSettingsPanel",
     "siteLocation": [
@@ -591,6 +601,8 @@
         "open()": ["@link", "@incomingLink", "@profilePages", "@lockedProfileLinks"],
         "rememberLocation()": ["@siteLocation"],
         "rememberDarkPage()": ["@darkPages"],
+        "openInput()": ["@address", "@bangs", "@suggestions"],
+        "resumeSearches()": ["@bangs", "XenonTests/BrowserSessionTests/testColdSearchOnlySubmitsToTheSavedProvider"],
         "submit()": ["@address", "@suggestions"],
         "search()": ["@suggestions"],
         "navigate()": ["@addressNavigation", "@navigation"]
@@ -1044,7 +1056,14 @@
       "XenonTests/BrowserSessionTests/testTheStartPageShowsTheSectionsChosenForIt",
       "@savedSettings"
     ],
+    "UI/Settings/Browsing/BangSettings": [
+      "@bangs"
+    ],
+    "UI/Settings/Shared/ListFilter": [
+      "@bangs"
+    ],
     "UI/Settings/Browsing/SearchSettings": [
+      "@bangs",
       "@search",
       "XenonTests/SettingsHostedTests/testBangButtonDefaultsOnAndPersistsFromSearch"
     ],
@@ -1052,6 +1071,7 @@
       "@search"
     ],
     "UI/Settings/Browsing/SearchEngineEditor": [
+      "@bangs",
       "@search"
     ],
     "UI/Settings/Browsing/SavedWebsiteSettings": [
@@ -1066,6 +1086,7 @@
       "@readingVoice"
     ],
     "UI/Settings/Browsing/OpenLinksSettings": [
+      "@bangs",
       "@link",
       "@settings"
     ],
@@ -1556,9 +1577,17 @@
       "@replayHighlights"
     ],
     "AddressResolution": [
+      "@bangs",
       "@suggestions"
     ],
+    "BangPreferences": [
+      "@bangs"
+    ],
+    "BangIndex": [
+      "@bangs"
+    ],
     "BangTable": [
+      "@bangs",
       "@suggestions"
     ],
     "PublicSuffixList": [

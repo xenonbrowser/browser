@@ -630,11 +630,210 @@ extension AddressResolutionTests {
     struct Bangs {
         // The shape scripts/third-party-bangs.js writes.
         private static let list = #"""
-        [{"k":"plus","a":["p"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
+        [{"k":"plus","a":["p","alternate"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
           "f":["url_encode_placeholder","url_encode_space_to_plus"]},
          {"k":"raw","n":"Raw","u":"https://example.com/{query}","h":"https://example.com/","f":[]},
          {"k":"p","n":"Later","u":"https://later.example/{query}","h":"https://later.example/"}]
         """#
+
+        @Test func profileBangsOverrideAndRestoreTheSelectedEngine() throws {
+            var profile = try JSONDecoder().decode(BrowserPreferences.self, from: Data("{}".utf8))
+            #expect(profile.bangs == BangPreferences())
+            let other = profile
+            let jira = try BangShortcut.custom(key: "JIRA", name: "Jira",
+                                               template: "https://example.atlassian.net/search?q={query}")
+            profile.bangs.save(jira)
+            let saved = try JSONEncoder().encode(profile)
+            let restored = try JSONDecoder().decode(BrowserPreferences.self, from: saved)
+            #expect(other.bangs.custom.isEmpty)
+            for engine in SearchEngine.builtIn {
+                let resolver = BrowserAddressResolver(searchEngine: engine, bangs: restored.bangs)
+                for text in ["!jira ABC-1", "ABC-1 !jira"] {
+                    #expect(resolver.resolve(text)?.absoluteString == "https://example.atlassian.net/search?q=ABC-1")
+                }
+                #expect(resolver.resolve("!JIRA")?.absoluteString == "https://example.atlassian.net")
+            }
+            let table = BangTable.builtIn
+            let original = try #require(table["w"])
+            let work = try BangShortcut.custom(key: "w", name: "Work", template: "https://work.example/{query}")
+            profile.bangs.save(work)
+            func resolve() -> URL? {
+                BrowserAddressResolver(searchEngine: .brave, bangResolver: BangResolver(table: table, bangs: profile.bangs))
+                    .resolve("!w cats")
+            }
+            #expect(resolve()?.host == "work.example")
+            profile.bangs.delete(work, table: table)
+            #expect(resolve() == original.destination(for: "cats"))
+            profile.bangs.delete(original, table: table)
+            #expect(resolve() == SearchEngine.brave.searchURL(for: "!w cats"))
+            profile.bangs.restore(original)
+            #expect(resolve() == original.destination(for: "cats"))
+        }
+
+        @Test func renamingAListedBangPreservesHowItsSiteReceivesSearches() throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let listed = try #require(table["plus"])
+            let renamed = try BangShortcut.custom(key: listed.key, name: "Work", template: listed.destinationTemplate)
+            var bangs = BangPreferences()
+            bangs.save(renamed, replacing: listed, table: table)
+            let resolver = BangResolver(table: table, bangs: bangs)
+            #expect(resolver.resolve("!plus")?.url.absoluteString == "https://example.com/home")
+            #expect(resolver.resolve("!plus a b")?.url.absoluteString == "https://example.com/?q=a+b")
+            let changed = try BangShortcut.custom(key: listed.key, name: "Work", template: "https://new.example/{query}")
+            let saved = try #require(bangs.custom.first)
+            bangs.save(changed, replacing: saved, table: table)
+            #expect(BangResolver(table: table, bangs: bangs).resolve("!plus a b")?.url.absoluteString == "https://new.example/a%20b")
+        }
+
+        @Test func favoritesFollowTheActiveKeyAcrossAliasesEditsAndRelaunch() throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let listed = try #require(table["plus"])
+            let custom = try BangShortcut.custom(key: "plus", name: "Edited", template: "https://edited.example/{query}")
+            var preferences = BrowserPreferences()
+            func favorites() -> [BangShortcut] { BangResolver(table: table, bangs: preferences.bangs).favorites }
+            preferences.bangs.setFavorite(true, key: "p", table: table)
+            preferences.bangs.setFavorite(true, key: "plus", table: table)
+            #expect(favorites() == [listed])
+            preferences.bangs.save(custom)
+            preferences = try JSONDecoder().decode(BrowserPreferences.self, from: JSONEncoder().encode(preferences))
+            #expect(favorites() == [custom])
+            preferences.bangs.delete(custom, table: table)
+            #expect(favorites() == [listed])
+            preferences.bangs.delete(listed, table: table)
+            #expect(favorites().isEmpty)
+            #expect(BangResolver(table: table, bangs: preferences.bangs).resolve("!p text") == nil)
+            preferences.bangs.restore(listed)
+            #expect(favorites().isEmpty)
+            let mine = try BangShortcut.custom(key: "p", name: "Personal", template: "https://mine.example/{query}")
+            preferences.bangs.save(mine)
+            preferences.bangs.setFavorite(true, key: "p", table: table)
+            #expect(favorites() == [mine])
+            preferences.bangs.delete(mine, table: table)
+            #expect(favorites() == [listed], "The same key still resolves as a bundled alias")
+            preferences.bangs.setFavorite(false, key: "p", table: table)
+            #expect(favorites().isEmpty)
+        }
+
+        @Test func aSearchAddressCanBecomeABangWithoutChangingOtherParameters() throws {
+            let sample = "https://example.org/find?lang=en&q=red+fox&page=1#results"
+            let offer = try #require(BangShortcut.suggestion(for: sample))
+            #expect(offer.term == "red fox")
+            let bang = try BangShortcut.custom(key: "find", name: "Find", template: offer.template)
+            #expect(bang.destination(for: "a&b")?.absoluteString == "https://example.org/find?lang=en&q=a%26b&page=1#results")
+            for address in ["https://example.org/?token=secret", "https://example.org/?q=a&q=b",
+                            "https://example.org/?q={query}", "http://example.org/?q=cats"] {
+                #expect(BangShortcut.suggestion(for: address) == nil)
+            }
+        }
+
+        @Test func customBangsRequireAKeyNameAndFixedHTTPSOrigin() {
+            for (key, name, template) in [("a b", "One", "https://example.org/{query}"),
+                                          ("!a", "One", "https://example.org/{query}"),
+                                          ("a", " ", "https://example.org/{query}"),
+                                          ("a", "One", "https://example.org/"),
+                                          ("a", "One", "http://example.org/{query}"),
+                                          ("a", "One", "https://{query}.example.org/")] {
+                #expect(throws: BangShortcut.Problem.self) {
+                    try BangShortcut.custom(key: key, name: name, template: template)
+                }
+            }
+        }
+
+        @Test @MainActor func thePageCanFilterBeforeTheIndexFinishesAndOnlyAppliesTheLastEdit() async throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let gate = AsyncStream<Void>.makeStream()
+            let build = Task {
+                for await _ in gate.stream { break }
+                return await BangIndex.build(table)
+            }
+            defer { gate.continuation.finish() }
+            let page = BangSearch(table: table, index: build)
+            let bangs = BangPreferences()
+            #expect(await page.initialKeys(bangs) == ["plus", "raw"])
+            var filter = BangFilter()
+            var displayed = [[String]]()
+            var requests = [Task<Void, Never>]()
+            for i in 1...20 {
+                filter.query = i == 20 ? "Ráw" : "plus"
+                requests.append(page.update(filter, bangs: bangs) { displayed.append($0) })
+            }
+            #expect(displayed.isEmpty)
+            #expect(requests.dropLast().allSatisfy { $0.isCancelled })
+            gate.continuation.finish()
+            for request in requests { await request.value }
+            #expect(displayed == [["raw"]])
+        }
+
+        @Test @MainActor func bangSearchRanksTheSiteAndItsToolsBeforeIncidentalHosts() async throws {
+            let data = #"""
+            [{"k":"elm","n":"Elm Search","u":"https://elm.github.io/?q={query}","h":"https://elm.github.io"},
+             {"k":"tool","n":"A GitHub tool","u":"https://tool.example/{query}","h":"https://tool.example"},
+             {"k":"ghrepo","a":["ghr"],"n":"GitHub Repo","u":"https://github.com/{query}","h":"https://github.com"},
+             {"k":"gh","a":["github"],"n":"GitHub","u":"https://github.com/search?q={query}","h":"https://github.com"}]
+            """#
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(data.utf8))
+            let page = BangSearch(table: table)
+            var bangs = BangPreferences()
+            bangs.save(try .custom(key: "ghdocs", name: "GitHub Docs", template: "https://docs.example/{query}"))
+            bangs.setFavorite(true, key: "ghrepo", table: table)
+            func results(_ query: String) async -> [String] {
+                var filter = BangFilter()
+                filter.query = query
+                var keys = [String]()
+                await page.update(filter, bangs: bangs) { keys = $0 }.value
+                return keys
+            }
+            #expect(await results("GitHub") == ["gh", "ghrepo", "ghdocs", "tool", "elm"])
+            #expect(await results("  repo   GITHUB ") == ["ghrepo"])
+            let resolver = BangResolver(table: table, bangs: bangs)
+            let repo = try #require(resolver["ghr"])
+            #expect(resolver.displayKeys(for: repo, query: "GitHub").primary == "!ghr")
+            #expect(resolver.displayKeys(for: repo, query: "!ghrepo").primary == "!ghrepo")
+            #expect(resolver.displayKeys(for: repo, query: "!ghrepo").others == "!ghr")
+            #expect(await results("!ghr").first == "ghrepo")
+            #expect(await results("docs").first == "ghdocs")
+        }
+
+        @Test @MainActor func filtersUseTheCurrentOverlayAndTheListedCategory() async throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let page = BangSearch(table: table)
+            var bangs = BangPreferences()
+            var filter = BangFilter()
+            var displayed = [String]()
+            func results() async -> [String] {
+                await page.update(filter, bangs: bangs) { displayed = $0 }.value
+                return displayed
+            }
+            bangs.save(try .custom(key: "page", name: "Page", template: "https://page.example/{query}"))
+            filter.query = "!p"
+            #expect(await results().first == "plus")
+            bangs.delete(try #require(bangs.custom.first), table: table)
+            let override = try BangShortcut.custom(key: "plus", name: "Work", template: "https://work.example/{query}")
+            bangs.save(override)
+            filter.query = "altern"
+            filter.source = .yours
+            #expect(await results() == ["plus"])
+            bangs.delete(override, table: table)
+            filter.source = .all
+            filter.category = "Tech"
+            filter.query = "EXAMPLE.COM"
+            #expect(await results() == ["plus"])
+            let listed = try #require(table["plus"])
+            bangs.delete(listed, table: table)
+            #expect(await results() == [])
+            filter.source = .removed
+            #expect(await results() == ["plus"])
+            filter = BangFilter()
+            filter.source = .yours
+            filter.query = "cafe"
+            bangs.save(try .custom(key: "raw", name: "Café", template: "https://mine.example/{query}"))
+            #expect(await results() == ["raw"])
+            bangs.save(try .custom(key: "raw", name: "Tea", template: "https://mine.example/{query}"))
+            #expect(await results() == [])
+            filter = BangFilter()
+            filter.source = .builtIn
+            #expect(await results() == [])
+        }
 
         @Test func aBangWritesItsQueryTheWayItsSiteReadsIt() throws {
             let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
@@ -674,6 +873,22 @@ extension AddressResolutionTests {
             BangTable.preload()
             for _ in 0..<1_000 { #expect(BrowserAddressResolver().bangResolver.table === table) }
             #expect(BrowserAddressResolver(savedLink: true).bangResolver.table === builtIn)
+            var bangs = BangPreferences()
+            for number in 0..<100 {
+                let key = "local\(number)"
+                for name in ["Initial", "Edited"] {
+                    bangs.save(try BangShortcut.custom(key: key, name: name, template: "https://example.org/{query}"))
+                    let resolver = BrowserAddressResolver(bangs: bangs).bangResolver
+                    #expect(resolver.table === table)
+                    #expect(resolver[key]?.name == name)
+                }
+                bangs.delete(try #require(bangs.custom.first))
+                let listed = try #require(table[table.keys[number % table.keys.count]])
+                bangs.delete(listed)
+                #expect(BrowserAddressResolver(bangs: bangs).bangResolver[listed.key] == nil)
+                bangs.restore(listed)
+                #expect(BrowserAddressResolver(bangs: bangs).bangResolver.table === table)
+            }
             let favorites = (0..<500).map { QuickLink(title: "Site \($0)", address: "site\($0).example") }
             let ranked = await AddressSuggestions.Library(visited: [], bookmarks: [], favorites: favorites).rank("site1").value
             #expect(!ranked.sites.isEmpty)

@@ -28,7 +28,9 @@ struct SearchSettings: View {
     var body: some View {
         Form {
             Section {
-                SettingsPage.searchEngine.link(value: browser.profile.preferences.searchEngine.displayName)
+                let preferences = browser.profile.preferences
+                SettingsPage.searchEngine.link(value: preferences.searchEngine.displayName)
+                SettingsPage.bangs.link(value: BangResolver(bangs: preferences.bangs).count.formatted())
             }
             if browser.profile.preferences.searchEngine == .kagi { kagi }
             Section {
@@ -90,7 +92,7 @@ private extension SearchSettings {
             Button("Kagi Settings", systemImage: "slider.horizontal.3") { open(Kagi.settings) }
         } header: {
             SettingHelpLabel(title: "Kagi Account and Bangs",
-                             explanation: "Xenon opens the bangs it knows, such as \(BangShortcut.inText("w")), without asking Kagi. All other bangs go to Kagi, including ones you made there.")
+                             explanation: "Xenon opens built-in and custom shortcuts directly. Edit them in Bangs. All other bangs go to Kagi.")
         }
     }
 

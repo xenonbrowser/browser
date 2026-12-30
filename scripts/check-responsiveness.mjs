@@ -260,6 +260,9 @@ const policy = [
   { root: app, in: ["TabManager.bookmarkPages()", "TabManager.iconSites()", "FavoriteOffers.sections()", "Profile.index()"], rules: [
     [notConcurrent, "Build bookmark indexes, icon lists and favorite offers off the main actor."],
   ] },
+  { root: core, in: ["BangIndex.build()", "BangIndex.matches()", "BangSearch.initialKeys()"], rules: [
+    [notConcurrent, "Keep bang indexing and filtering off the main actor."],
+  ] },
   { root: core, in: ["OpenTabCandidate.suggestions()"], rules: [
     [notConcurrent, "Match and filter open tabs off the main actor."],
   ] },

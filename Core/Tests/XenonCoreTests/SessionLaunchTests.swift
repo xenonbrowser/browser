@@ -322,6 +322,44 @@ extension BrowserSessionTests {
         XCTAssertEqual(fixture.defaults.launchReadsOnMain, [])
     }
 
+    func testBangEditsDuringRestoreStayWithTheirProfileAcrossRelaunch() async throws {
+        let first = try BrowserFixture()
+        defer { first.remove() }
+        let other = try BrowserFixture()
+        defer { other.remove() }
+        let shortcut = try BangShortcut.custom(key: "tasks", name: "Tasks", template: "https://tasks.example/{query}")
+        var saved = BrowserPreferences()
+        saved.bangs.save(shortcut)
+        try first.write(saved, key: BrowserStore.Keys.preferences)
+        let browser = first.launch()
+        let added = try BangShortcut.custom(key: "work", name: "Work", template: "https://work.example/{query}")
+        browser[editing: \.preferences].bangs.save(added)
+        browser[editing: \.preferences].bangs.setFavorite(true, key: "work")
+        await browser.tabManager.finishRestoration()
+        await browser.profile.snapshots.finish()
+        let loaded = await first.browser()
+        let isolated = await other.browser()
+        let resolver = BangResolver(bangs: loaded.profile.preferences.bangs)
+        XCTAssertEqual(resolver["tasks"], shortcut)
+        XCTAssertEqual(resolver.favorites, [added])
+        XCTAssertEqual(isolated.profile.preferences.bangs, BangPreferences())
+    }
+
+    func testColdReturnUsesTheSavedBangInsteadOfTheBundledSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let shortcut = BangShortcut(key: "w", name: "Work", destinationTemplate: "https://work.example/{query}",
+                                    homepage: try XCTUnwrap(URL(string: "https://work.example")))
+        try fixture.write(["bangs": ["custom": [shortcut]]], key: BrowserStore.Keys.preferences)
+        let browser = fixture.launch()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        browser.navigate("!w draft", in: tab)
+        XCTAssertNil(tab.url, "Do not send a profile search to the built-in site during restore")
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(tab.url?.absoluteString, "https://work.example/draft")
+        XCTAssertFalse(browser.profile.pastSearches.contains("!w draft"))
+    }
+
     func testColdSearchOnlySubmitsToTheSavedProvider() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
