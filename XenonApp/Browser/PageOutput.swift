@@ -52,8 +52,10 @@ extension BrowserTab {
         return sheet
     }
 
-    func printPage() {
-        guard let view = outputView, UIPrintInteractionController.isPrintingAvailable else { return }
+    /// Returns whether the panel opened. `closed` runs once it is gone.
+    @discardableResult
+    func printPage(closed: @escaping () -> Void = {}) -> Bool {
+        guard let view = outputView, UIPrintInteractionController.isPrintingAvailable else { return false }
         let printer = UIPrintInteractionController.shared
         let formatter = view.viewPrintFormatter()
         activePrintFormatter = formatter
@@ -61,8 +63,9 @@ extension BrowserTab {
         let info = UIPrintInfo(dictionary: nil)
         info.jobName = isPrivate ? "Page" : title
         printer.printInfo = info
-        printer.present(from: view.bounds, in: view, animated: true) { controller, _, _ in
+        return printer.present(from: view.bounds, in: view, animated: true) { controller, _, _ in
             if controller.printFormatter === formatter { controller.printFormatter = nil }
+            closed()
         }
     }
 

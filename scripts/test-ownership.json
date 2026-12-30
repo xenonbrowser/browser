@@ -351,6 +351,13 @@
     "aboveHelp": "XenonTests/SettingsHostedTests/testSettingHelpPointsDownWhenThereIsRoomAbove",
     "privacyHelp": "XenonTests/SettingsHostedTests/testPrivacyHelpLeavesTheSwitchUnchanged",
     "closeHelp": "XenonTests/SettingsHostedTests/testCloseHelpStaysVisibleWhenReadingLargeText",
+    "pagePrint": [
+      "XenonTests/BrowserSessionTests/testAPagesOwnPrintButtonOpensOnePanel",
+      "XenonTests/BrowserSessionTests/testAPageThatPrintsWhileLoadingGetsOnePanelOnceItHasLoaded",
+      "XenonTests/BrowserSessionTests/testOnlyAFrameOfThePagesOwnSitePrintsIt",
+      "XenonTests/BrowserSessionTests/testAPageThatIsNotOnScreenOpensNoPrintPanel",
+      "XenonTests/BrowserSessionTests/testAReceiptWindowThatClosesItselfWaitsForItsPrintPanel"
+    ],
     "blockedPopUps": [
       "XenonTests/BrowserSessionTests/testOnlyTheMainPageCanOfferABlockedPopUp",
       "XenonTests/BrowserSessionTests/testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal",
@@ -690,7 +697,11 @@
       "@hostedSmoke",
       "@reader"
     ],
+    "Browser/TabPrintController": [
+      "@pagePrint"
+    ],
     "Browser/PageOutput": [
+      "@pagePrint",
       "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
       "XenonTests/PageToolsHostedTests/testClosingLastPrivateTabRemovesOnlyAbandonedPageExports",

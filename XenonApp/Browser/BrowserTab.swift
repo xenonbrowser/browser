@@ -177,6 +177,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var reader = TabReaderController(self)
     private(set) lazy var translator = TabTranslationController(self)
     private(set) lazy var popUps = TabPopUpController(self)
+    private(set) lazy var pagePrint = TabPrintController(self)
     private var pageDialogs: TabPageDialogs?
     var dialogs: TabPageDialogs {
         if let pageDialogs { return pageDialogs }
@@ -478,6 +479,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.userContentController.add(TabTranslationController.Observer(), contentWorld: .defaultClient,
                                                 name: "xenonTranslation")
         configuration.userContentController.add(FieldObserver(), contentWorld: .defaultClient, name: "xenonField")
+        configuration.userContentController.add(PrintObserver(), contentWorld: .defaultClient, name: "xenonPrint")
         configuration.userContentController.add(CookieAnswerObserver(), contentWorld: PageTools.consentWorld,
                                                 name: "xenonCookieAnswer")
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration) { [weak self] address, frame, view in
@@ -1725,6 +1727,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         traceNavigation("scripts reinstalled", in: webView)
         controller.removeAllUserScripts()
         PopUpObserver.install(on: controller)
+        PrintObserver.install(on: controller)
         controller.addUserScript(Self.pinnedBarsScript)
         controller.addUserScript(FieldObserver.activity)
         if let script = FieldObserver.script { controller.addUserScript(script) }
@@ -1946,6 +1949,7 @@ extension BrowserTab: WKNavigationDelegate {
         if committed, displayedPage == url, reader.usesAutomaticReader { reader.toggleReader(automatically: true) }
         notePinnedTop()
         snapshots.pageFinished(in: webView)
+        pagePrint.pageFinished()
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation
         let document = documents
@@ -1980,6 +1984,7 @@ extension BrowserTab: WKNavigationDelegate {
         hasPageZoom = false
         reader.pageReplaced()
         translator.pageReplaced()
+        pagePrint.pageReplaced()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -2531,6 +2536,7 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func webViewDidClose(_ webView: WKWebView) {
+        guard !pagePrint.holds(closing: webView) else { return }
         closeWindow(in: webView, forDownload: false)
     }
 
