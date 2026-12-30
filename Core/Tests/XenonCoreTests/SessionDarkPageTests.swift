@@ -722,8 +722,13 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         }
         // The bar arrives after load, so nothing has looked for it yet.
         tab.notePinnedTop()
-        try await rendered("Page pinned at the top", timeout: 5) { tab.pinsItsTop }
-        let band = tab.bandColour
+        // Its colour is sampled on the frame after the bar is found.
+        let band = UIColor(red: 0, green: 0, blue: 128 / 255, alpha: 1)
+        try await rendered("Page pinned at the top, under a band in its colour", timeout: 5) { tab.pinsItsTop && tab.bandColour == band }
+        // Every colour the band takes, since a wrong one can be gone by the frame after the page shows.
+        var bands: [UIColor] = []
+        let shown = view.publisher(for: \.underPageBackgroundColor).sink { _ in bands.append(tab.bandColour) }
+        defer { shown.cancel() }
         await completedNavigation(of: tab) { tab.reload() }
         let asked = await Task.detached { Self.signalled(contentRequested) }.value
         XCTAssertTrue(asked, "The reloaded page asked for its content")
@@ -741,6 +746,7 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
                       "The rebuilt page shows once its pictures on screen are drawn")
         XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")
         XCTAssertEqual(tab.bandColour, band, "The band takes the rebuilt page's colour, not the empty page's")
+        XCTAssertTrue(bands.allSatisfy { $0 == band }, "The band flashed another colour as the rebuilt page showed: \(bands)")
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
