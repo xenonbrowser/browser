@@ -99,6 +99,17 @@ test("a loop over the bang table fails", () => {
   assert.deepEqual(findings("for bang in entries.values { }"), ["Look a bang up by its key, never by going through the table."]);
 });
 
+test("building and filtering the bang index require the concurrent executor", () => {
+  const file = "Core/Sources/XenonCore/BangIndex.swift";
+  for (const method of ["build", "matches"]) {
+    const findings = attribute => check({ [file]: `struct BangIndex {
+      ${attribute} static func ${method}() async { }
+    }` }).filter(finding => finding.startsWith(file));
+    assert.deepEqual(findings("@concurrent"), []);
+    assert.match(findings("@MainActor").join(), /Keep bang indexing and filtering off the main actor/);
+  }
+});
+
 test("a type the rules name that is gone asks for a review of them", t => {
   const run = moved(t, "ImportExportSettings", { rename: "Renamed", indent: "    " });
   assert.deepEqual(run(), { status: 1, stderr: "Review the responsiveness rules for ImportExportSettings\n" });

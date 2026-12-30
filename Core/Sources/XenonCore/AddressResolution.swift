@@ -73,7 +73,10 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
     /// Whether a template is a web address with a place for the search, somewhere that cannot change the
     /// server it is sent to.
     public static func accepts(_ template: String, for purpose: Purpose = .search) -> Bool {
-        let template = completed(template)
+        origin(completed(template), for: purpose) != nil
+    }
+
+    static func origin(_ template: String, for purpose: Purpose) -> URL? {
         func server(for text: String) -> URL? {
             guard let url = address(template, for: text),
                   url.isWebAddress, purpose == .search || url.scheme?.lowercased() == "https",
@@ -83,8 +86,9 @@ public struct SearchEngine: Codable, Hashable, Identifiable, Sendable {
             parts.fragment = nil
             return parts.url
         }
-        guard template.contains("%s") || template.contains("{query}"), let first = server(for: "a b") else { return false }
-        return first == server(for: "c d")
+        guard template.contains("%s") || template.contains("{query}"), let first = server(for: "a b"),
+              first == server(for: "c d") else { return nil }
+        return first
     }
 
     public static let kagi = SearchEngine("kagi", "Kagi", search: "https://kagi.com/search?q=%s",
@@ -618,13 +622,39 @@ public struct BangResolution: Equatable, Sendable {
 /// Finds a bang in the first word, then in the last. Unknown bangs deliberately return nil
 /// so they can be sent to the selected search engine unchanged.
 public struct BangResolver: Sendable {
-    let table: BangTable
+    public let table: BangTable
+    let bangs: BangPreferences
 
-    init(table: BangTable) { self.table = table }
+    public init(table: BangTable = .shared, bangs: BangPreferences = .init()) {
+        self.table = table
+        self.bangs = bangs
+    }
+
+    /// A user can also give just one alias its own destination.
+    public subscript(key: String) -> BangShortcut? {
+        let key = key.lowercased()
+        if let custom = bangs.byKey[key] { return custom }
+        guard let listed = table[key] else { return nil }
+        if let override = bangs.byKey[listed.key] { return override }
+        return bangs.removed.contains(listed.key) ? nil : listed
+    }
+
+    public var favorites: [BangShortcut] {
+        var seen = Set<String>()
+        return bangs.favorites.sorted().compactMap { key in
+            guard let bang = self[key], seen.insert(bang.key).inserted else { return nil }
+            return bang
+        }
+    }
+
+    public var count: Int {
+        let hidden = bangs.removed.union(bangs.byKey.keys).count { table[$0]?.key == $0 }
+        return table.keys.count - hidden + bangs.byKey.count
+    }
 
     init(shortcuts: [BangShortcut]) { self.init(table: BangTable(shortcuts)) }
 
-    public func resolve(_ input: String) -> BangResolution? { Self.resolve(input) { table[$0] } }
+    public func resolve(_ input: String) -> BangResolution? { Self.resolve(input) { self[$0] } }
 
     /// Include a lone ! and unknown shortcuts before checking the local catalog.
     fileprivate static func candidates(in text: String) -> [(word: Substring, rest: Substring)] {
@@ -668,9 +698,9 @@ public struct BrowserAddressResolver: Sendable {
     private var savedLink = false
 
     /// A saved link keeps to the built-in bangs, so it opens the same page before and after the list is read.
-    public init(searchEngine: SearchEngine = .standard, savedLink: Bool = false) {
+    public init(searchEngine: SearchEngine = .standard, savedLink: Bool = false, bangs: BangPreferences = .init()) {
         self.init(searchEngine: searchEngine,
-                  bangResolver: BangResolver(table: savedLink ? .builtIn : .shared))
+                  bangResolver: BangResolver(table: savedLink ? .builtIn : .shared, bangs: savedLink ? .init() : bangs))
         self.savedLink = savedLink
     }
 

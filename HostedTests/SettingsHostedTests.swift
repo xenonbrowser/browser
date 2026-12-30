@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import XCTest
 @testable import Xenon
-import XenonCore
+@testable import XenonCore
 
 extension HostedView {
     func help(_ text: String, in window: UIWindow) async throws -> NSObject {
@@ -69,6 +69,64 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testBangListAndFilterAcceptInputWhileIndexIsHeld() async throws {
+        let host = try await HostedBrowser(in: self)
+        let gate = AsyncStream<Void>.makeStream()
+        let index = Task {
+            for await _ in gate.stream { break }
+            return await BangIndex.build(.builtIn)
+        }
+        defer { gate.continuation.finish() }
+        let search = BangSearch(table: .builtIn, index: index)
+        let window = try host.mount(NavigationStack {
+            BangSettings(search: search).settingsPage(SettingsPage.bangs.title)
+        }, variant: .fastPadPortrait)
+        try await awaitElement("Favorite !g", in: window)
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("Wikipedia")
+        try await press("Close filter", in: window)
+        try await awaitElement("Remove filter Wikipedia", in: window)
+        try await awaitElement("Favorite !g", in: window)
+        gate.continuation.finish()
+        try await awaitNoElement("Favorite !g", in: window)
+        try await awaitElement("Favorite !w", in: window)
+    }
+
+    func testCustomBangFromSettingsSearchSavesAnOverrideAndStarsIt() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(), variant: .fastPadPortrait)
+        try await searchSettings("bangs", in: window)
+        try await press("Bangs, in Search & Address Bar › Bangs", in: window)
+        try await press("!01net, 01net, www.01net.com", in: window)
+        try await press("Save bang", in: window)
+        try await awaitElement("!01net, 01net, www.01net.com, Yours", in: window)
+        try await press("Favorite !01net", in: window)
+        try await awaitCondition("The profile owns the selected override") {
+            let bangs = host.browser.profile.preferences.bangs
+            return bangs.custom.count == 1 && BangResolver(bangs: bangs).favorites == bangs.custom
+        }
+    }
+
+    func testBangsOpenFromSearchSettingsAndAnnounceFavoriteState() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.search), variant: .fastPadPortrait)
+        try await settledElement("Search Suggestions", in: window)
+        let link = try XCTUnwrap(accessible("Bangs", in: window), "Missing Bangs beside the search engine")
+        XCTAssertTrue(HostedAccessibility.activate(link))
+        try await press("Filter", in: window)
+        let search = try await field(in: window) { $0.isFirstResponder }
+        search.insertText("wikipedia.org")
+        try await press("Close filter", in: window)
+        try await awaitElement("!wikipedia, Wikipedia, wikipedia.org", in: window)
+        let star = "Favorite !wikipedia"
+        try await control(star, in: window, matching: { !$0.accessibilityTraits.contains(.selected) })
+        try await press(star, in: window)
+        try await control(star, in: window, matching: { $0.accessibilityTraits.contains(.selected) })
+        try await press(star, in: window)
+        try await control(star, in: window, matching: { !$0.accessibilityTraits.contains(.selected) })
+    }
+
     func testFoldedToolbarPreviewMatchesTheDuoCover() async throws {
         let host = try await toolbarBrowser()
         let window = try host.mount(.settings(.toolbars), variant: .init(size: HostedSize.duoInner))

@@ -147,6 +147,7 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
             searchEngineID = newValue.id
         }
     }
+    public var bangs = BangPreferences()
     /// The engines the user added by their address.
     public var customSearchEngines: [SearchEngine] = []
     public var privacy: PrivacySettings
@@ -184,18 +185,20 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
             customSearchEngines.removeAll { previous.contains($0.id) }
             customSearchEngines.append(contentsOf: after.customSearchEngines)
         }
+        if before.bangs != after.bangs { bangs.applyEdit(from: before.bangs, to: after.bangs) }
         copy(\.searchEngineID)
     }
 
     private enum CodingKeys: String, CodingKey {
         case searchEngineID = "searchEngine"
-        case customSearchEngines
+        case customSearchEngines, bangs
         case privacy
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         searchEngineID = try values.decodeIfPresent(String.self, forKey: .searchEngineID) ?? SearchEngine.standard.id
+        bangs = try values.decodeIfPresent(BangPreferences.self, forKey: .bangs) ?? BangPreferences()
         customSearchEngines = try values.decodeIfPresent([SearchEngine].self, forKey: .customSearchEngines) ?? []
         privacy = try values.decodeIfPresent(PrivacySettings.self, forKey: .privacy) ?? PrivacySettings()
     }

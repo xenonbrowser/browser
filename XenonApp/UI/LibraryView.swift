@@ -542,8 +542,8 @@ struct LibraryList: View {
         .safeAreaInset(edge: .top) {
             if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
                 HStack {
-                    if !query.isEmpty { chip(query) { query = "" } }
-                    if let read, kind == .reading { chip(read ? "Read" : "Unread") { self.read = nil } }
+                    if !query.isEmpty { filterChip(query) { query = "" } }
+                    if let read, kind == .reading { filterChip(read ? "Read" : "Unread") { self.read = nil } }
                     Spacer()
                 }.padding(.horizontal)
             }
@@ -681,12 +681,6 @@ struct LibraryList: View {
 
     private func delete(_ action: @escaping () -> Void) -> some View {
         Button("Delete", systemImage: "trash", role: .destructive, action: action)
-    }
-
-    private func chip(_ text: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) { Label(text, systemImage: "xmark.circle.fill").lineLimit(1).labelStyle(.titleAndIcon) }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .accessibilityLabel("Remove filter \(text)").help("Remove filter")
     }
 
     @ViewBuilder private func empty(_ title: String, _ symbol: String) -> some View {
@@ -908,10 +902,10 @@ struct LibraryRow: View {
                 } else {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
-                            title.lineLimit(1)
+                            title.lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             if let detail {
                                 Text([detail, status].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             }
                         }
                     } icon: { Image(systemName: symbol) }
