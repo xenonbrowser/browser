@@ -2,6 +2,12 @@
   "counts": {},
   "exceptions": [
     {
+      "rule": "heavy-menu-setup-tab",
+      "file": "UITests/XenonUITests.swift",
+      "count": 1,
+      "reason": "XEN-385: testBackClosesATabALinkOpenedButNotAScriptWindow checks that a typed address in a fresh tab has nothing to go back to. The typed address is the starting state under test, not setup."
+    },
+    {
       "rule": "oversized-settings-visit-per-state",
       "file": "UITests/SettingsUITests.swift",
       "count": 1,

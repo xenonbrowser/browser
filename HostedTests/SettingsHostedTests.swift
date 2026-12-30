@@ -595,6 +595,24 @@ final class SettingsHostedTests: HostedView {
         XCTAssertNil(accessible("Attach Current Page Screenshot", in: window))
     }
 
+    func testALinkFromOutsideWaitsForTheOpenReport() async throws {
+        let host = try await HostedBrowser(in: self, feedbackPreview: FeedbackPreview())
+        let page = try article()
+        let window = try await website(host, page: page, privateTab: true)
+        _ = try await requireElementScrolling("Report a Problem with This Page", in: window)
+        try await press("Report a Problem with This Page", in: window)
+        try await navigationBar("Report a Problem", in: window)
+        let address = try page.url("/").absoluteString
+        try await settledElement(address, in: window)
+        await host.scene.receive(BrowserEntry.link("bookmarks"))?.value
+        // The window holds the page it was asked for only while the report is up.
+        try await awaitCondition("Bookmarks waiting for the report") { host.browser.libraryDestination == .bookmarks }
+        let report = try await settledElement(address, in: window)
+        XCTAssertTrue(isHittable(report, in: window), "The link covered or closed the report")
+        try await press("Close", in: window)
+        try await navigationBar("Bookmarks", in: window)
+    }
+
     func testSettingsSearchOpensToolbarsOnTheActiveLayout() async throws {
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set(false, forKey: ToolbarOptions.bottomKey)

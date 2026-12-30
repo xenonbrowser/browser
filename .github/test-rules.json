@@ -366,8 +366,8 @@
     "heavy-menu-setup-tab": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["func test\\w+\\(\\)(?: throws)? \\{\\n(?:(?:        (?://|XCUIDevice|configure\\(|seedLibrary\\(|let \\w+ = try (?:readingFixture|XCTUnwrap)\\()[^\\n]*\\n|                   [^\\n]*\\n))*        openTab\\(named: \"New Tab\"\\)\\s*\\n\\s*openAddress\\("],
-      "message": "test-audit heavy: launch onto the regular page a test starts on with launchOntoReadingFixture or launchOntoRestoredPage. Opening it through the page menu's Tab Actions and typing its address cost 13 to 16 s of a hosted iPad's 30 s budget."
+      "patterns": ["openTab\\(named: \"New Tab\"\\)\\s*\\n\\s*(?:(?://|let \\w+ = )[^\\n]*\\n\\s*)*openAddress\\("],
+      "message": "test-audit heavy: never open a regular page through the page menu's Tab Actions and its typed address, 10 to 16 s of a hosted iPad's 30 s budget. Launch onto the page a test starts on with launchOntoReadingFixture or launchOntoRestoredPage. Open a later one from a seeded bookmark with a xenon://bookmark link, and let it load during the next steps."
     },
     "heavy-lazy-swipe-target": {
       "paths": ["UITests"],
