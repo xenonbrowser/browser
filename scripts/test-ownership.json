@@ -598,6 +598,7 @@
       "failedAddress": ["@swipeFromFailure"],
       "stackCards": ["@stackSwipe"],
       "zoomSurfaces": ["@siteZoom"],
+      "addressKeys": ["XenonTests/AddressHostedTests/testEscapeClearsTheSuggestionThenLeavesTheAddress"],
       "completions": ["@typing"],
       "startSections": ["@returnToStart"],
       "translation": ["@translationFailure"],
