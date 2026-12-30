@@ -867,7 +867,7 @@
     "ready-row-after-long-press": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["\\.press\\(forDuration:[^,\\n]*\\)\\n(?:(?!\\n    \\}|\\.tap\\(|\\.press\\()[\\s\\S])*?XCTAssertTrue\\((?!settles\\b)[^\\n]*\\.isHittable"],
+      "patterns": ["\\.press\\(forDuration:[^,\\n]*\\)[^\\n]*\\n(?:(?!\\n    \\}|\\.tap\\(|\\.press\\()[\\s\\S])*?XCTAssertTrue\\((?!\\s*settles\\b)[^\\n]*\\.isHittable"],
       "message": "test-audit ready: check a row of a long-press menu with settles { row.exists && row.isHittable }. The system can report a drawn row untappable while its menu is still opening. A clipped row stays untappable, so the check still fails for it."
     },
     "ready-relaunch-fixture-response": {
