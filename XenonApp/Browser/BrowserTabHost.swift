@@ -16,7 +16,7 @@ protocol BrowserTabHost: AnyObject {
     /// Renames a visit that `recordNavigation` added, or takes it back, while its page is still loading.
     func retitleVisit(to url: URL, title: String)
     @discardableResult
-    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool
+    func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView?
     func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool)

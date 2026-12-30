@@ -44,7 +44,9 @@ final class StandInHost: BrowserTabHost {
         return window?.recordNavigation(of: tab, to: url, title: title, countsAsVisit: countsAsVisit) == true
     }
     func retitleVisit(to url: URL, title: String) { window?.retitleVisit(to: url, title: title) }
-    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool { window?.withdrawVisit(of: tab, to: url) == true }
+    func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool {
+        window?.withdrawVisit(of: tab, to: url, since: date) == true
+    }
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         window?.openWindow(configuration, url: url, prompt: prompt, from: tab)
     }

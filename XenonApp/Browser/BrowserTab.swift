@@ -303,7 +303,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The address history last heard from this document. Nil until the document appears.
     private var recordedPage: URL?
     /// The visit history took when a page appeared, with the page's step in the tab, until the page finishes.
-    private var openVisit: (page: URL, step: WKBackForwardListItem?)?
+    private var openVisit: (page: URL, step: WKBackForwardListItem?, date: Date)?
     /// The visit waiting for a changed address to stay put.
     private var addressVisit: Task<Void, Never>?
     private(set) var hasRenderedDocument = false
@@ -989,8 +989,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func pageAppeared(_ page: URL, in webView: WKWebView) {
         // Loading an unfinished page again is still the same visit.
         let again = openVisit.map { HistoryEntry.key($0.page) } == HistoryEntry.key(page)
+        let date = again ? openVisit?.date : Date()
         let recorded = recordVisit(to: page, title: name(of: page, in: webView), countsAsVisit: !again && reconstruction == nil)
-        openVisit = again || recorded ? (page, webView.backForwardList.currentItem) : nil
+        openVisit = again || recorded ? date.map { (page, webView.backForwardList.currentItem, $0) } : nil
     }
 
     /// Clearing history covers the page on screen, even one whose visit is still waiting.
@@ -1583,7 +1584,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // An error takes the place of the page that appeared. A retry counts the visit again, unless it recovers one.
         if committed, !recovering, let visit = openVisit {
             openVisit = nil
-            host?.withdrawVisit(of: self, to: visit.page)
+            host?.withdrawVisit(of: self, to: visit.page, since: visit.date)
         }
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
         retireNavigation()
@@ -1873,7 +1874,7 @@ extension BrowserTab: WKNavigationDelegate {
         if let visit = openVisit {
             openVisit = nil
             if moved || !canKeepPage {
-                if host?.withdrawVisit(of: self, to: visit.page) == true { countsAgain = moved }
+                if host?.withdrawVisit(of: self, to: visit.page, since: visit.date) == true { countsAgain = moved }
             } else {
                 host?.retitleVisit(to: visit.page, title: resolvedTitle)
             }

@@ -405,9 +405,8 @@ final class BrowserStore {
             save(historyIndex, key: Keys.history)
         }
 
-        func withdrawVisit(to page: URL) -> Bool {
-            guard historyIndex.title(of: page) != nil else { return false }
-            historyIndex.withdrawVisit(to: page)
+        func withdrawVisit(to page: URL, since date: Date) -> Bool {
+            guard historyIndex.withdrawVisit(to: page, since: date) else { return false }
             save(historyIndex, key: Keys.history)
             return true
         }
@@ -2065,7 +2064,9 @@ extension BrowserStore: BrowserTabHost {
 
     func retitleVisit(to url: URL, title: String) { library.retitleVisit(url: url, title: title) }
 
-    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool { library.withdrawVisit(tab: tab, url: url) }
+    func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool {
+        library.withdrawVisit(tab: tab, url: url, since: date)
+    }
 
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         tabManager.openWindow(configuration, url: url, prompt: prompt, from: tab)

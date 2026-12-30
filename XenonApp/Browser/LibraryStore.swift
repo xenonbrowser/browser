@@ -534,8 +534,8 @@ final class LibraryStore {
     }
 
     /// Takes back a visit `recordNavigation` added. False when history has been cleared of it since.
-    func withdrawVisit(tab: BrowserTab, url: URL) -> Bool {
-        guard !browser.retired, profile.withdrawVisit(to: url) else { return false }
+    func withdrawVisit(tab: BrowserTab, url: URL, since date: Date) -> Bool {
+        guard !browser.retired, profile.withdrawVisit(to: url, since: date) else { return false }
         count(-1, to: url, in: tab)
         return true
     }

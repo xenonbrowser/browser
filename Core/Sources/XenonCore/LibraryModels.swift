@@ -220,11 +220,15 @@ public struct HistoryIndex: Sendable, Encodable {
         links[id]?.entry.title = title
     }
 
-    /// Takes back the latest visit to a page. Earlier ones go back to their place in the list.
-    public mutating func withdrawVisit(to page: URL) {
-        guard let id = byPage[HistoryEntry.key(page)], let entry = unlink(id) else { return }
-        guard let earlier = entry.withoutLatestVisit() else { return }
-        self = HistoryIndex((entries + [earlier]).sorted { $0.lastVisitedAt > $1.lastVisitedAt })
+    /// Takes back the latest visit to a page. Earlier ones go back to their place in the list. False when history has
+    /// been cleared of every visit since `date`.
+    public mutating func withdrawVisit(to page: URL, since date: Date) -> Bool {
+        guard let id = byPage[HistoryEntry.key(page)], let latest = links[id]?.entry.lastVisitedAt, latest >= date,
+              let entry = unlink(id) else { return false }
+        if let earlier = entry.withoutLatestVisit() {
+            self = HistoryIndex((entries + [earlier]).sorted { $0.lastVisitedAt > $1.lastVisitedAt })
+        }
+        return true
     }
 
     private mutating func prepend(_ entry: HistoryEntry, id existing: UUID? = nil) {
