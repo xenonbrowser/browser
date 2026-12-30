@@ -58,8 +58,8 @@
     "leak-device-turn": {
       "paths": ["UITests"],
       "excludePaths": ["UITests/BrowserUITests.swift"],
-      "patterns": ["XCUIDevice\\.shared\\.orientation\\s*=(?!=)"],
-      "message": "test-audit leak: set the test's own orientation instead. A turn before launch waits up to a minute for animations in the Xenon an earlier test left, and that property ends it first."
+      "patterns": ["XCUIDevice\\.shared\\.orientation\\s*=(?!=)", "XCUIDevice\\.shared\\b(?!\\s*\\.)"],
+      "message": "test-audit leak: set the test's own orientation instead, and never keep XCUIDevice.shared in a variable that could turn the device. A turn before launch waits up to a minute for animations in the Xenon an earlier test left, and that property ends it first unless the test reuses it."
     },
     "ready-sheet-grabber": {
       "paths": ["UITests"],
