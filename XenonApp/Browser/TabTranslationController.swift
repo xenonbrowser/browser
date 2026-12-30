@@ -43,9 +43,12 @@ final class TabTranslationController: TabController {
         }
     }
 
-    /// The language pages are translated into: the stored choice, or the device's own.
-    nonisolated static func translationTarget(_ stored: String) -> Locale.Language {
-        stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
+    /// What the system can translate into, listed once, off the main actor. iOS restarts Xenon when the device's
+    /// languages change.
+    nonisolated static let supportedLanguages = Task.detached { await LanguageAvailability().supportedLanguages }
+
+    nonisolated static func translationTarget(_ stored: String) async -> Locale.Language {
+        .translationTarget(stored, supported: stored.isEmpty ? await supportedLanguages.value : [])
     }
 
     /// Another document replaced the one being translated.

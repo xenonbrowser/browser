@@ -1,5 +1,4 @@
 import AVFoundation
-import Translation
 import SwiftUI
 import XenonCore
 
@@ -112,6 +111,6 @@ struct ReadingSettings: View {
 
     /// Off the main actor, where the system's language list is made.
     nonisolated private static func translationLanguages() async -> [String] {
-        await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier)
+        await TabTranslationController.supportedLanguages.value.map(\.minimalIdentifier)
     }
 }

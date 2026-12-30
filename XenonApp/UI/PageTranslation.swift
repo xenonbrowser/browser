@@ -32,14 +32,11 @@ struct PageTranslation: ViewModifier {
         content
             // The session lasts as long as the page is shown translated, for the text the page adds, and
             // starts over for another tab that is shown translated.
-            .onChange(of: activeRequest, initial: true) {
-                if activeRequest == nil {
-                    configuration = nil
-                } else if configuration == nil {
-                    configuration = TranslationSession.Configuration(target: TabTranslationController.translationTarget(into))
-                } else {
-                    configuration?.invalidate()
-                }
+            .task(id: activeRequest) {
+                guard activeRequest != nil else { configuration = nil; return }
+                guard configuration == nil else { configuration?.invalidate(); return }
+                let target = await TabTranslationController.translationTarget(into)
+                if !Task.isCancelled { configuration = TranslationSession.Configuration(target: target) }
             }
             .translationTask(configuration) { [request = activeRequest] session in
                 guard let request else { return }
