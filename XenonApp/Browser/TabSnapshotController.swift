@@ -129,7 +129,7 @@ final class TabSnapshotController: TabController {
         }
         let document = tab.documents
         let navigation = tab.currentNavigation
-        webView.callAsyncJavaScript("return await " + PageScripts.app.call("DrawnFrame"), arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
+        webView.afterDrawnFrame { [weak self, weak webView] _ in
             guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll > 0, tab.documents == document,
                   tab.currentNavigation === navigation, tab.loadedWebView === webView else { return }
             if !hasDrawn {
@@ -356,6 +356,14 @@ final class TabSnapshotController: TabController {
         }
     }
     #endif
+}
+
+extension WKWebView {
+    /// WebKit runs no animation frame while it still withholds a new document's first drawing.
+    func afterDrawnFrame(_ completion: @escaping @MainActor (Result<Any, any Error>) -> Void) {
+        callAsyncJavaScript("return await " + PageScripts.app.call("DrawnFrame"), arguments: [:], in: nil, in: .defaultClient,
+                            completionHandler: completion)
+    }
 }
 
 private extension UIImage {

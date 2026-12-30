@@ -579,7 +579,8 @@ to compare the allowlist with the Swift declarations. Pre-push and Linux tooling
   Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
   so the request and the drawing each get the ceiling and a failure names the stage that stalled.
   Tap a page's own controls with `tapInPage()`, swipe up on a page with `swipeUp(onceDrawn:)` and answer an alert
-  with `answerAlert()`. CI rejects a plain `tap()` or `swipeUp()` there. After one of iOS's own prompts, act on a
+  with `answerAlert()`. The first two wait for Xenon's `Page.drawn` mark: WebKit drops touches while the page being
+  left is still on screen. CI rejects a plain `tap()` or `swipeUp()` there. After one of iOS's own prompts, act on a
   still page with a key, not a tap.
   Use `disappears()` for transitions away and `settles` for any other state. XCTest's own waits look again only after a
   whole second. Avoid sleeps and retries.

@@ -282,12 +282,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether an address submitted now is requested at once: the page process has answered, the page's scripts
     /// are read and the blocking rules have arrived. UI tests time a first request from here.
     var readyToLoad: Bool { committed || pageProcessReady && pageScriptsReady && privacySettings != nil }
+    /// Whether WebKit has drawn the committed document. Until then the last page stays on screen and WebKit drops
+    /// every touch. Only a traced navigation asks, for the UI tests that tap the page next.
+    private var drewDocument = false { didSet { syncNavigationMarker() } }
     /// UI tests time each stage of a navigation from here: WebKit starting the page's process, WebKit asking for
-    /// the navigation, Xenon allowing it, WebKit starting its load, Xenon allowing the page's response, then WebKit
-    /// committing the document.
+    /// the navigation, Xenon allowing it, WebKit starting its load, Xenon allowing the page's response, WebKit
+    /// committing the document, then WebKit drawing it.
     var navigationMarker: String? {
-        committed ? "Page.committed" : allowedResponse ? "Page.allowed" : startedNavigation ? "Page.started"
-            : allowedNavigation ? "Page.requested" : askedNavigation ? "Page.asked"
+        committed ? (drewDocument ? "Page.drawn" : "Page.committed") : allowedResponse ? "Page.allowed"
+            : startedNavigation ? "Page.started" : allowedNavigation ? "Page.requested" : askedNavigation ? "Page.asked"
             : pageProcessReady ? "Page.ready" : nil
     }
 
@@ -751,6 +754,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let entry = String(format: "%.3f ", ProcessInfo.processInfo.systemUptime) + event
         let kept = view.accessibilityValue.map { $0.split(separator: ";").suffix(23).map(String.init) } ?? []
         view.accessibilityValue = (kept + [entry]).joined(separator: ";")
+    }
+
+    private func traceFirstFrame(in webView: WKWebView) {
+        guard Self.tracesNavigation else { return }
+        let document = documents
+        webView.afterDrawnFrame { [weak self, weak webView] result in
+            guard case .success = result, let self, let webView, webView === loadedWebView, document == documents else { return }
+            drewDocument = true
+            traceNavigation("drawn", in: webView)
+        }
     }
 
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
@@ -1723,6 +1736,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard !committed, accepts(webView, navigation) else { return }
         popUps.pageCommitted(navigation, in: webView)
+        drewDocument = false
         committed = true
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
@@ -1750,6 +1764,7 @@ extension BrowserTab: WKNavigationDelegate {
         if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
         replaceDocument()
+        traceFirstFrame(in: webView)
         (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
         pickedAddress = nil
