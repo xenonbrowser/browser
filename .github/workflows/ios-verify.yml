@@ -158,6 +158,18 @@ jobs:
           key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.build/setup-ios/action.yml') }}
       - name: Let the icon compiler use that folder
         run: mkdir -p .build/icon-catalog
+      # A hosted Mac can lose DNS during the build (run 52632275461). The build still downloads the current lists first, and
+      # a test build uses these copies only when that fails. A Release build never does.
+      - name: Restore saved filter lists for a failed download
+        id: lists
+        env: *github-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build/FilterLists
+            .build/AdultSites
+          key: filter-lists-${{ hashFiles('scripts/third-party.json') }}
+          restore-keys: filter-lists-
       - uses: ./.build/setup-ios
         env:
           ADBLOCK_RESTORED: ${{ steps.adblock.outputs.cache-hit }}
@@ -315,6 +327,9 @@ jobs:
           if [[ -n "${XENON_BUILD_ROOT:-}" && "${{ steps.icons.outputs.cache-hit }}" != true ]]; then
             cp -cR .build/icon-catalog/. "$GITHUB_WORKSPACE/.build/icon-catalog/"
           fi
+          if [[ -n "${XENON_BUILD_ROOT:-}" && "${{ steps.lists.outputs.cache-hit }}" != true ]]; then
+            cp -R .build/FilterLists .build/AdultSites "$GITHUB_WORKSPACE/.build/"
+          fi
       - name: Check the repository cache budget
         if: steps.compilation.outcome == 'success' && inputs.background && matrix.shard == 1 && steps.compilation.outputs['cache-hit'] != 'true'
         id: budget
@@ -355,6 +370,15 @@ jobs:
         with:
           path: .build/icon-catalog
           key: ${{ steps.icons.outputs.cache-primary-key }}
+      - name: Save the filter lists for a later failed download
+        if: github.ref == 'refs/heads/main' && inputs.background && matrix.shard == 1 && steps.lists.outputs.cache-hit != 'true'
+        env: *github-cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build/FilterLists
+            .build/AdultSites
+          key: ${{ steps.lists.outputs.cache-primary-key }}
       # Only the queue compares its PRs with main. A release's base is older, and its archive is checked.
       - name: Compare the app's size with the recorded one
         if: github.event_name == 'merge_group' && matrix.shard == 0
