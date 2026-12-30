@@ -154,11 +154,11 @@
       "patterns": ["\\bdismiss\\.firstMatch\\.(?:tap\\(\\)|disappears\\(\\)\\))(?:\\s|//[^\\n]*)*app\\.buttons\\[\"Connection is not secure\"\\]"],
       "message": "test-audit ready: wait for the notice to leave, then for the connection button to rest, before tapping it. The notice's controls leave the tree as its exit starts, so a tap right after their disappearance reaches the lock while the notice still slides over it. To prove the leaving notice takes no touches, find the lock's point before the dismissal and tap that point right after it."
     },
-    "ready-child-window-sign-in": {
+    "ready-undrawn-page-tap": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["let (\\w+) = app\\.webViews\\.buttons\\[\"Sign in\"\\](?:(?!\\n    \\})[\\s\\S])*?awaitFixtureResponse\\(for: \"/authorize\"\\)\\s*\\{\\s*\\1\\.tap\\("],
-      "message": "test-audit ready: XCTest can report an invalid hit point for the child window's Sign in button. Wait for its frame to settle and tap its center."
+      "patterns": ["let (\\w+) = (?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.(?:tap\\(|coordinate\\(withNormalizedOffset: CGVector\\(dx: 0\\.5, dy: 0\\.5\\)\\)\\.tap\\()", "\\b(?:app\\.webViews|page)\\.(?:firstMatch\\.)?(?:links|buttons|textFields|secureTextFields)\\[[^\\n]*\\]\\.(?:firstMatch\\.)?tap\\("],
+      "message": "test-audit ready: tap a control in a page with tapInPage. Accessibility lists it before WebKit draws the page, and WebKit drops a touch on a page it has not drawn."
     },
     "host-private-tab-cards": {
       "paths": ["UITests"],

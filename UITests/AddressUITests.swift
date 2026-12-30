@@ -48,7 +48,7 @@ final class AddressUITests: BrowserUITests {
         launchOntoRestoredPage(try local.url(), title: "Linking page")
         let link = app.webViews.links["Broken link"]
         XCTAssertTrue(link.appears())
-        awaitFixtureResponse(for: "/broken", commits: false) { link.tap() }
+        awaitFixtureResponse(for: "/broken", commits: false) { link.tapInPage() }
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
     }
 
@@ -84,8 +84,7 @@ final class AddressUITests: BrowserUITests {
         launchOntoRestoredPage(try site.url(), title: "First chapter")
         let next = app.webViews.buttons["Next chapter"]
         XCTAssertTrue(next.appears())
-        next.waitForRest()
-        awaitFixtureResponse(for: "/next") { next.tap() }
+        awaitFixtureResponse(for: "/next") { next.tapInPage() }
     }
 
     func testReaderSwipesUseTheTabsBackAndForwardHistory() throws {

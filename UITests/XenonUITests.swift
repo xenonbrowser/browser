@@ -39,14 +39,10 @@ final class XenonUITests: BrowserUITests {
         launchOntoRestoredPage(try local.url(), title: "Account")
         let account = app.webViews.links["Account"]
         XCTAssertTrue(account.appears())
-        awaitFixtureResponse(for: "/account") { account.tap() }
+        awaitFixtureResponse(for: "/account") { account.tapInPage() }
         let signIn = app.webViews.buttons["Sign in"]
         XCTAssertTrue(signIn.appears())
-        // XCTest can return (-1, -1) for a visible web button in a new window.
-        signIn.waitForRest()
-        awaitFixtureResponse(for: "/authorize") {
-            signIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        awaitFixtureResponse(for: "/authorize") { signIn.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Authorize access"].appears())
     }
 
@@ -71,13 +67,11 @@ final class XenonUITests: BrowserUITests {
         let open = tabs.value as? String
         let result = app.webViews.links["Result"]
         XCTAssertTrue(result.appears())
-        awaitFixtureResponse(for: "/landing") { result.tap() }
+        awaitFixtureResponse(for: "/landing") { result.tapInPage() }
         let next = app.webViews.links["Next"]
         XCTAssertTrue(next.appears())
         XCTAssertTrue(settles { back.isEnabled }, "A tapped link can go back")
-        // XCTest can return (-1, -1) for a visible web element in a new window.
-        next.waitForRest()
-        awaitFixtureResponse(for: "/next") { next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        awaitFixtureResponse(for: "/next") { next.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Next page"].appears())
         back.tap()
         XCTAssertTrue(next.appears(), "Back follows the new tab's own history first")
@@ -88,10 +82,7 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(settles { !back.isEnabled })
 
         let script = app.webViews.buttons["Script"]
-        script.waitForRest()
-        awaitFixtureResponse(for: "/script") {
-            script.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        awaitFixtureResponse(for: "/script") { script.tapInPage() }
         XCTAssertTrue(app.webViews.staticTexts["Script window"].appears())
         XCTAssertFalse(back.isEnabled, "A script's window never closes into its opener")
     }
@@ -145,10 +136,7 @@ final class XenonUITests: BrowserUITests {
         if answer == "Allow" { allowXenonToUseLocation() }
         assertLocation(result)
         let reload = app.webViews.buttons["Reload the map"].firstMatch
-        reload.waitForRest()
-        awaitFixtureResponse(for: "/") {
-            reload.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        awaitFixtureResponse(for: "/") { reload.tapInPage() }
         assertLocation(result)
     }
 
@@ -189,23 +177,23 @@ final class XenonUITests: BrowserUITests {
         let page = app.webViews.firstMatch
         let email = page.textFields["Email"]
         XCTAssertTrue(email.appears())
-        email.tap()
+        email.tapInPage()
         app.typeText("reader@example.test")
         let next = page.buttons["Next"]
         XCTAssertTrue(next.appears())
-        next.tap()
+        next.tapInPage()
 
         let password = page.secureTextFields["Password"]
         XCTAssertTrue(password.appears())
         if !reveal {
             local.assertUsernameSubmission()
             // A new document needs a user gesture. An in-page reveal must keep focus without another tap.
-            password.tap()
+            password.tapInPage()
         }
         app.typeText("sample123")
         let submit = page.buttons["Sign in"]
         XCTAssertTrue(submit.appears())
-        submit.tap()
+        submit.tapInPage()
         XCTAssertTrue(page.staticTexts["Signed in"].appears())
         local.assertSignInSubmission(reveal: reveal)
     }

@@ -94,6 +94,28 @@ extension XCUIElement {
         }, "\(self) kept moving", file: file, line: line)
     }
 
+    /// Taps a control in a web page once WebKit has drawn it. A short page reaches the accessibility tree at its
+    /// commit, up to a second before WebKit draws it on a hosted iPad, and WebKit drops a touch on a page it has not
+    /// drawn yet: the link opened nothing and the field took no focus. The tap goes to the center, since XCTest can
+    /// return (-1, -1) for a visible web control in a new window.
+    func tapInPage(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(settles { self.exists && self.isDrawn }, "WebKit never drew \(self)", file: file, line: line)
+        waitForRest(file: file, line: line)
+        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Whether the display shows more than one color where the control is. A page WebKit has not drawn is one flat color,
+    /// and an empty field adds only a pale edge.
+    private var isDrawn: Bool {
+        let screen = XCUIScreen.main.screenshot().image, frame = frame
+        guard !frame.isEmpty, let shown = try? pixels(width: Int(frame.width), height: Int(frame.height), drawing: { context in
+            UIGraphicsPushContext(context)
+            defer { UIGraphicsPopContext() }
+            screen.draw(at: CGPoint(x: -frame.minX, y: -frame.minY))
+        }), let first = shown.first else { return false }
+        return shown.contains { $0 != first }
+    }
+
     /// Turns a paging scroll view to its next page by dragging across this element's row.
     func dragPageLeft() { drag(by: -1, across: true) }
 
