@@ -354,12 +354,14 @@ extension BrowserSessionTests {
 
     private func checkPanelScreenshot(_ panel: String) async throws {
         // The page redraws every frame, as one with a spinner does, which makes WebKit drop a zoom set in one step.
+        // It starts once the pinch has landed: a frame the page drew before it heard of its first pinch, arriving
+        // after the zoom has finished, undoes the zoom even though the page reports the new scale.
         try await withPanelPage("""
             <header style='height:60px;background:lime'></header>\(panel)
-            <script>(function draw(frame) {
+            <script>function draw(frame) {
                 document.querySelector('header').style.opacity = frame % 2 ? 1 : 0.9;
                 requestAnimationFrame(() => draw(frame + 1));
-            })(0)</script>
+            }</script>
             """) { browser, tab, view, root in
             let scroller = try XCTUnwrap(panelScroller(in: view.scrollView))
             let place = "(document.querySelector('main')?.scrollTop ?? frames[0].scrollY)"
@@ -372,9 +374,13 @@ extension BrowserSessionTests {
                     return false;
                     """, contentWorld: .page) as? Bool == true
             }
+            // A snapshot returns once the page has drawn, so no frame from its load is still on the way.
+            _ = try await view.takeSnapshot(configuration: nil)
             view.scrollView.setZoomScale(1.5, animated: true)
+            try await rendered("The pinch finished") { !view.scrollView.isZoomAnimating }
             let pinched = try await page(reaches: "visualViewport.scale === 1.5")
             XCTAssertTrue(pinched)
+            _ = try await view.evaluateJavaScript("draw(0); true")
             view.scrollView.contentOffset = CGPoint(x: 40, y: 70)
             scroller.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
             let scrolled = try await page(reaches: "\(place) === 900")

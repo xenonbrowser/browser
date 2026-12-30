@@ -105,6 +105,12 @@
       "patterns": ["\\b_killWebContentProcess\\b"],
       "message": "test-audit ready. Use endProcess(of:) to reset the page and confirm WebKit's termination callback. A kill request can leave the page alive."
     },
+    "ready-pinch-before-redraw": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["requestAnimationFrame\\((?:(?!</script>)[\\s\\S])*?\\}\\)\\(\\w*\\);?\\s*</script>(?:(?!\\n    \\})[\\s\\S])*?\\.setZoomScale\\("],
+      "message": "test-audit ready: start a page's redraw loop from the test after its first pinch has landed. A frame drawn before the page hears of the pinch arrives late on a slow host and undoes the zoom, while the page still reports it."
+    },
     "ready-download-preview-dismissal": {
       "paths": ["Core/Tests"],
       "multiline": true,
