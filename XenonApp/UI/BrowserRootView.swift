@@ -240,11 +240,26 @@ struct BrowserRootView: View {
     #if DEBUG && targetEnvironment(simulator)
     private func launchSettingsScenario(_ route: String) async {
         guard browser.canShowReports, !browser.retired else { return }
+        // Open the page first. A report can wait there for its Report Notifications switch.
+        if let page = SettingsPage(rawValue: route) {
+            openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: page)
+        }
         if let data = UserDefaults.standard.data(forKey: "xenon.test.reports") {
             // Never send test data to an ordinary intake or manufacture a verified receipt.
             guard FeedbackConfiguration.shared.preview, let reports = reportInbox else { return }
             let feedbackStore = feedbackStore ?? FeedbackConfiguration.shared.composer()
             await reports.load()
+            // iOS asks for permission once, from the switch itself.
+            if route == "myReports", await !FeedbackConfiguration.permission() {
+                openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: .reportNotifications)
+            }
+            // Its prompt sends Xenon inactive and back, which refreshes the reports. A report sent before the answer
+            // could alert before the test is ready for it.
+            while !Task.isCancelled {
+                if UserDefaults.standard.bool(forKey: NoticeKind.reportAlertsKey), await FeedbackConfiguration.permission(),
+                   UIApplication.shared.applicationState == .active { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             for message in String(decoding: data, as: UTF8.self).split(separator: "\n") {
                 guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
                 feedbackStore.edit { $0.notes = String(message) }
@@ -253,11 +268,7 @@ struct BrowserRootView: View {
             }
         }
         guard !Task.isCancelled, !browser.retired, browser.canShowReports else { return }
-        if route == "myReports", FeedbackConfiguration.shared.preview {
-            showReports()
-        } else if let page = SettingsPage(rawValue: route) {
-            openSettings(isPrivate: false, tab: browser.tabManager.selectedTab, page: page)
-        }
+        if route == "myReports", FeedbackConfiguration.shared.preview { showReports() }
     }
     #endif
 

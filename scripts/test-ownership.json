@@ -88,6 +88,7 @@
     "profileSwitch": "XenonTests/EdgeToolbarHostedTests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
     "readerReturn": "XenonTests/PageToolsHostedTests/testLeavingReaderRestoresTheOriginalPageScrollPosition",
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
+    "reportSent": "XenonTests/FeedbackHostedTests/testDoneKeepsFeedbackSentUntilItsSheetCloses",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
     "privateReport": [
@@ -196,6 +197,7 @@
       "XenonTests/FeedbackHostedTests/testMyReportsWithNoOpenTabs",
       "XenonTests/FeedbackHostedTests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
       "@reportConsent",
+      "@reportSent",
       "XenonTests/FeedbackHostedTests/testFollowedFeedbackOpensVerifiedHistory",
       "@reportRelaunch",
       "@reportPrivate",
@@ -600,6 +602,8 @@
       },
       "BrowserRootView": {
         "showReports()": ["@reportFromTabs"],
+        "launchSettingsScenario()": ["XenonUITests/SettingsUITests/testReportNotificationOpensDetailsFromMyReports",
+          "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings", "@reportFromTabs"],
         "presentPageFeedback()": ["@pageAttachment", "@privateReport"],
         "openSettings()": ["@settings"],
         "addressLane()": ["@coveredPage", "@address"],
@@ -625,10 +629,11 @@
         "attachments": ["@feedbackImages"],
         "send()": ["@reportConsent", "@privateReport", "@reportPrivate"],
         "followSheet": ["@reportConsent", "@reportPrivate"],
+        "confirmationView()": ["@reportSent"],
         "pageSection": ["@privateReport", "@startReport"]
       },
       "FeedbackModalView": {
-        "open()": ["@reportFromTabs", "@privateReport", "@startReport"]
+        "open()": ["@reportSent", "@privateReport", "@startReport"]
       },
       "BrowserLayout": {
         "pillRest()": ["@pillDrag"],

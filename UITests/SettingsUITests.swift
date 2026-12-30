@@ -281,51 +281,40 @@ final class SettingsUITests: BrowserUITests {
         if #available(iOS 26, *) { swipeBack(from: 0.25, velocity: .fast) }
     }
 
-    /// Opens Send Feedback from `button`, then the general topic beside This Page.
-    private func openGeneralFeedback(from button: XCUIElement) {
-        XCTAssertTrue(button.appears(within: controlTimeout))
-        button.tap()
-        guard app.buttons["This Page"].appears() else { return XCTFail("Send Feedback should open the topic sheet") }
-        app.buttons["Xenon in General"].tap()
-        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
-        XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
-    }
-
-    private func submitSampleReport() {
-        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
-        message.tap()
-        message.typeText("A sample report")
-        let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(settles(within: controlTimeout) { send.isEnabled })
-        send.tap()
-    }
-
-    private func previewFeedback() {
+    /// Starts with one followed report, sent once iOS lets Xenon announce it. Only the notification is under test, so
+    /// the report goes through the preview intake without the form, which FeedbackHostedTests owns.
+    private func launchWithFollowedReport(_ route: String, _ overrides: [String: String] = [:]) {
         orientation = .portrait
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO",
-                   "-xenon.feedback.preview": UUID().uuidString])
+                   "-xenon.feedback.notice.started": "NO", "-xenon.feedback.preview": UUID().uuidString])
+        configure(overrides)
+        launchSettings(route, reports: ["A sample report"])
+    }
+
+    /// Opens My Reports with the sample's alert posted. A simulator that never answered iOS's permission prompt opens
+    /// the Report Notifications switch first, and My Reports replaces it.
+    private func launchOntoUpdatedReport() {
+        launchWithFollowedReport("myReports", ["-xenon.feedback.reportAlerts": "YES"])
+        let list = app.navigationBars["My Reports"]
+        XCTAssertTrue(settles { list.exists || reportAlerts.exists })
+        if !list.exists { turnOnReportAlerts() }
+        XCTAssertTrue(list.appears())
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
+        XCTAssertTrue(row.appears())
+        XCTAssertTrue(settles { row.value as? String == "Updated" }, "A report with news is marked until it is opened")
+        captureHighlight("Updated report in My Reports")
     }
 
     func testReportNotificationOpensDetailsFromMyReports() {
-        previewFeedback()
-        configure(["-xenon.feedback.notice.started": "NO"])
-        sendFollowedSample()
-        allowReportAlerts()
-        app.buttons["My Reports"].firstMatch.tap()
-        tapReportUpdate()
+        launchOntoUpdatedReport()
+        openReportAlert()
+        XCTAssertTrue(app.staticTexts["A sample report"].exists)
     }
 
     func testReportNotificationOpensDetailsWithNoOpenTabs() {
-        previewFeedback()
-        configure(["-xenon.feedback.notice.started": "NO"])
-        sendFollowedSample()
-        allowReportAlerts()
-        app.buttons["My Reports"].firstMatch.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
-        XCTAssertTrue(row.appears())
-        XCTAssertTrue(settles { row.value as? String == "Updated" })
-        app.navigationBars["My Reports"].buttons.firstMatch.tap()
-        closeWithDone()
+        launchOntoUpdatedReport()
+        app.navigationBars["My Reports"].buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["My Reports"].disappears())
         closeTabsFromShortcut()
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
@@ -337,32 +326,14 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testReportNotificationOpensDetailsOverSettings() {
-        previewFeedback()
-        configure(["-xenon.feedback.notice.started": "NO"])
-        // iOS's permission prompt can send Xenon inactive and back, which refreshes the reports. Answer it before
-        // there is a report, or the banner can come and go before My Reports opens.
-        openSettings()
-        openSettingsPage("Feedback")
+        launchWithFollowedReport("feedback")
         openSettingsPage("Report Notifications")
-        allowReportAlerts()
+        turnOnReportAlerts()
+        XCTAssertTrue(settles { reportAlerts.value as? String == "1" })
+        captureHighlight("Report notification consent")
         app.navigationBars["Report Notifications"].buttons.firstMatch.tap()
-        app.navigationBars["Feedback"].buttons.firstMatch.tap()
-        closeWithDone()
-        sendFollowedSample()
-        let done = app.buttons["Done"].firstMatch
-        // A tap through Xenon waits for it to go idle, and a quick host has closed the sheet by then. SpringBoard's
-        // returns while the sheet still slides away.
-        let target = done.frame
-        springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
-        // The page menu counts the lists on screen before its tap. A closing sheet's list still counts, and the menu
-        // that replaces it adds none, so the sheet must be gone first. Done leaves with it only if
-        // Feedback Sent stays up until then.
-        XCTAssertTrue(done.disappears())
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch.exists,
-                       "Feedback Sent must stay until its sheet has closed")
-        openSettings()
-        openSettingsPage("Feedback")
-        let reports = app.buttons["My Reports"].firstMatch
+        // The report is sent once alerts are allowed, and My Reports then counts it.
+        let reports = app.buttons.matching(NSPredicate(format: "identifier == 'My Reports' AND label CONTAINS 'Received'")).firstMatch
         XCTAssertTrue(reports.appears())
         reports.tap()
         // The banner arrives while Xenon stays active, as it does on a device.
@@ -379,53 +350,25 @@ final class SettingsUITests: BrowserUITests {
     /// took 10.3 to 11.5 s, all marked `inferenceTimedOut`, and the rest at most 2.4 s (XEN-516).
     private let alertTimeout: TimeInterval = 15
 
-    /// Sends a followed sample report from the start page.
-    private func sendFollowedSample() {
-        openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
-        submitSampleReport()
-        let send = app.buttons["Send Report"].firstMatch
-        XCTAssertTrue(send.appears())
-        send.tap()
-    }
+    private var reportAlerts: XCUIElement { app.switches["Report Notifications"].firstMatch }
 
-    /// Closes the sheet on screen, and waits until it is gone so the next tap reaches the page under it.
-    private func closeWithDone() {
-        let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.appears())
-        done.tap()
-        XCTAssertTrue(done.disappears())
-    }
-
-    private func allowReportAlerts() {
-        let alerts = app.switches["Report Notifications"].firstMatch
+    private func turnOnReportAlerts() {
+        let alerts = reportAlerts
         XCTAssertTrue(alerts.appears())
         // Xenon keeps the switch off limits until iOS answers for its permission, which a cold simulator can delay.
         XCTAssertTrue(settles(within: controlTimeout) { alerts.isEnabled },
                       "iOS never returned the notification permission")
-        if alerts.value as? String != "1" {
-            // A first grant must finish before the switch can reflect it.
-            alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
-            let allow = springboard.alerts.buttons["Allow"].firstMatch
-            XCTAssertTrue(settles { allow.exists || alerts.value as? String == "1" })
-            if allow.exists { allow.answerAlert() }
-        }
-        XCTAssertTrue(settles { alerts.value as? String == "1" })
-        captureHighlight("Report notification consent")
+        guard alerts.value as? String != "1" else { return }
+        // A first grant must finish before the switch can reflect it.
+        alerts.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.2)
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        XCTAssertTrue(settles { allow.exists || alerts.value as? String == "1" })
+        if allow.exists { allow.answerAlert() }
     }
 
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     private var reportBanner: XCUIElement {
         springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
-    }
-
-    /// My Reports has refreshed and posted the sample's alert. Opens it from Notification Center.
-    private func tapReportUpdate() {
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "In progress")).firstMatch
-        XCTAssertTrue(row.appears())
-        XCTAssertTrue(settles { row.value as? String == "Updated" }, "A report with news is marked until it is opened")
-        captureHighlight("Updated report in My Reports")
-        openReportAlert()
-        XCTAssertTrue(app.staticTexts["A sample report"].exists)
     }
 
     /// Opens the sample's posted alert from Notification Center.

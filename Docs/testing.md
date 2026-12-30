@@ -120,9 +120,10 @@ before a cold launch. A test that reuses the running Xenon keeps it open, so its
 
 In `SettingsUITests`, use `launchSettings("profiles")` with a `SettingsPage` raw value
 when reaching the page is setup. Call `seedWorkProfile()` first if a second profile is needed.
-For report lists, `previewFeedback()` followed by `launchSettings("myReports", reports: ["Sample fix"])`
-uses the local preview intake and the normal verified feed. Launch routes apply once. Keep the
-menu, search, submission and notification journeys on their real entry points.
+For a followed report, `launchWithFollowedReport("myReports")` uses the local preview intake and the
+normal verified feed. The report is sent once Report Notifications is on and iOS allows it, so its alert
+never arrives before the test is ready. Launch routes apply once. Keep the menu, search and notification
+journeys on their real entry points. The feedback form and its confirmation belong to `FeedbackHostedTests`.
 
 ### Which UI journeys run
 
