@@ -970,6 +970,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    /// Clearing history covers the page on screen, even one whose visit is still waiting.
+    func dropWaitingVisit() {
+        addressVisit?.cancel()
+        if recordedPage != nil { recordedPage = displayedPage }
+    }
+
     private func recordVisit(to page: URL, title: String, countsAsVisit: Bool) {
         recordedPage = page
         host?.recordNavigation(of: self, to: page, title: title, countsAsVisit: countsAsVisit)

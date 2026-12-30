@@ -677,6 +677,18 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testClearingHistoryDropsTheVisitStillWaiting() async throws {
+        let (_, local, browser, tab, clock) = try await pageAwaitingVisits()
+        try await move(tab, on: clock, "history.pushState({}, '', '/before')")
+        browser.library.clearHistory()
+        clock.advance()
+        try await move(tab, on: clock, "history.pushState({}, '', '/after')")
+        clock.advance()
+        try await rendered("The next page in history") { browser.profile.history.first?.url.path == "/after" }
+        XCTAssertEqual(browser.profile.history.map(\.url.path), ["/after"])
+        withExtendedLifetime(local) {}
+    }
+
     func testAWindowAPageOpensShowsNoSiteUntilItsPageArrives() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
