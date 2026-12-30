@@ -434,8 +434,9 @@ final class BrowserProfiles: ObservableObject {
             id: id, updates: original.updates, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
             kagiSession: credentials(id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
             siteIcons: SiteIcons(directory: cache.appending(path: "SiteIcons")), support: original.support,
-            filterLists: FilterLists(defaults: defaults, directory: root.appending(path: "FilterLists"),
-                                     store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
+            filterLists: original.filterLists.separate(
+                defaults: defaults, directory: root.appending(path: "FilterLists"),
+                store: WKContentRuleListStore(url: root.appending(path: "Rules"))),
             downloads: DownloadStore(directory: root.appending(path: "Downloads"), profileID: id, journal: defaults),
             supportDirectory: root
         )

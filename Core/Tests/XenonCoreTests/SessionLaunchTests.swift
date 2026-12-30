@@ -1221,6 +1221,8 @@ extension BrowserSessionTests {
         let work = try XCTUnwrap(profiles.assign(id, to: "single"))
         await work.tabManager.finishRestoration()
         await work.privacy.prepareContentRules()
+        XCTAssertEqual(work.profile.filterLists.compiledVersions(), [:],
+                       "A second profile compiled the app's own filter lists instead of the fixture's")
         let url = try site.url("/work")
         let tab = try XCTUnwrap(work.tabManager.selectedTab)
         let view = tab.displayWebView()
