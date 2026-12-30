@@ -325,6 +325,29 @@ final class ProfileHostedTests: HostedView {
         XCTAssertNil(cover.superview)
     }
 
+    /// Folding the Duo while Xenon presented its first screen left the window sideways.
+    func testWindowTakesTheSizeItsSceneReachedDuringAPresentation() async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("The Duo runs iOS 27") }
+        let window = try hosting(UIViewController())
+        let restoreKey = makingKey(window)
+        defer { restoreKey() }
+        let scene = try XCTUnwrap(window.windowScene)
+        let size = window.bounds.size
+        // UIKit keeps a frame set on the window as the app's choice. The layer stands for the size UIKit itself got wrong.
+        window.layer.frame.size = CGSize(width: size.height, height: size.width)
+        let screen = UIViewController()
+        screen.modalPresentationStyle = .fullScreen
+        try XCTUnwrap(window.rootViewController).present(screen, animated: true)
+        XCTAssertNotNil(screen.transitionCoordinator, "The screen must still be arriving")
+        let delegate: any UIWindowSceneDelegate = BrowserScene()
+        delegate.windowScene?(scene, didUpdateEffectiveGeometry: scene.effectiveGeometry)
+        try await awaitCondition("The screen arrived") {
+            screen.viewIfLoaded?.window === window && screen.transitionCoordinator == nil
+        }
+        XCTAssertEqual(window.bounds.size, size)
+        XCTAssertTrue(window.isKeyWindow)
+    }
+
     func testLockedProfileKeepsItsThemeAndAppearance() async throws {
         let (host, window) = try await lockedBrowser()
         let menu = try await settledElement("Profiles, Default", in: window)
