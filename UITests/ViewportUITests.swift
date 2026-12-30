@@ -8,7 +8,7 @@ final class ViewportUITests: BrowserUITests {
     }
 
     func testDuoPageResizesOnceOnAddressKeyboard() throws {
-        try checkResize("Address keyboard") { _, address in
+        try checkResize("Address keyboard", shortens: true) { _, address in
             XCTAssertTrue(address.isHittable)
             address.tap()
             waitForAddressKeyboard()
@@ -32,7 +32,7 @@ final class ViewportUITests: BrowserUITests {
         }
     }
 
-    private func checkResize(_ name: String, landscape: Bool = false, open: Bool = false,
+    private func checkResize(_ name: String, landscape: Bool = false, open: Bool = false, shortens: Bool = false,
                              action: (XCUIElement, XCUIElement) throws -> Void) throws {
         try XCTSkipUnless(simulatorHinge() != nil, "Requires the Duo displays")
         if !landscape { orientation = .portrait }
@@ -51,7 +51,8 @@ final class ViewportUITests: BrowserUITests {
           const current = [visualViewport.width, visualViewport.height].join('x');
           if (previous && current !== previous) sizes++;
           previous = current;
-          document.querySelector('#counts').textContent = 'Resizes ' + events + ' ' + sizes;
+          document.querySelector('#counts').textContent =
+            ['Resizes', events, sizes, Math.round(visualViewport.height)].join(' ');
         }
         addEventListener('resize', () => { events++; report() });
         visualViewport.addEventListener('resize', report);
@@ -74,7 +75,7 @@ final class ViewportUITests: BrowserUITests {
         line.waitForFrame { (100...350).contains($0.minY) }
         func counts() throws -> [Int] {
             let values = counter.label.split(separator: " ").dropFirst().compactMap { Int($0) }
-            XCTAssertEqual(values.count, 2)
+            XCTAssertEqual(values.count, 3)
             return values
         }
         address.waitForRest()
@@ -85,7 +86,12 @@ final class ViewportUITests: BrowserUITests {
         try action(page, address)
         address.waitForRest()
         line.waitForRest()
-        let changes = zip(try counts(), before).map(-)
+        if shortens {
+            // The limit below also accepts a page that never heard of the keyboard.
+            XCTAssertTrue(try settles { try counts()[2] < before[2] },
+                          "\(name) left the visible page \(before[2]) points tall: \(counter.label)")
+        }
+        let changes = zip(try counts(), before).prefix(2).map(-)
         attachScreenshot(named: name)
         XCTAssertEqual(line.frame.minY, y, accuracy: 2, name)
         XCTAssertTrue(changes.allSatisfy { (0...1).contains($0) },
