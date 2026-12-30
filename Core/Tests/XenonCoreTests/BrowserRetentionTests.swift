@@ -381,8 +381,9 @@ final class BrowserRetentionTests: XCTestCase {
             ("everything", { _ = $0.clearClosedTabs(in: nil) }, []),
             ("a range", { _ = $0.clearClosedTabs(in: Date.distantPast..<Date.distantFuture) }, []),
         ]
-        // Clearing can come while the pages are still being moved, or once they are saved.
-        for ((name, clear, left), settled) in clears.flatMap({ clear in [false, true].map { (clear, $0) } }) {
+        // Clearing can come while the pages are being saved, once they are, or while the next window takes them.
+        enum Timing: CaseIterable { case saving, saved, taking }
+        for ((name, clear, left), timing) in clears.flatMap({ clear in Timing.allCases.map { (clear, $0) } }) {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
             fixture.defaults.set("away", forKey: BrowserStore.Keys.originalScene)
@@ -391,11 +392,30 @@ final class BrowserRetentionTests: XCTestCase {
             await window.tabManager.finishRestoration()
             window.open(page)
             window.profile.discard(sceneID: "gone")
-            if settled { await window.profile.closedWindowMove?.value }
-            clear(window.profile)
+            if timing != .saving { await window.profile.closedWindowMove?.value }
+            if timing != .taking { clear(window.profile) }
+            let started = expectation(description: "The waiting pages are being read")
+            let release = DispatchSemaphore(value: 0)
+            if timing == .taking {
+                await window.profile.snapshots.finish()
+                fixture.defaults.afterClosedRead = {
+                    started.fulfill()
+                    if release.wait(timeout: .now() + 15) != .success { XCTFail("The read was never released") }
+                }
+            } else {
+                started.fulfill()
+            }
             let next = fixture.launch(sceneID: "away", sharing: window)
+            await fulfillment(of: [started], timeout: 15)
+            if timing == .taking {
+                clear(window.profile)
+                release.signal()
+            }
             await next.tabManager.finishRestoration()
-            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name), settled: \(settled)")
+            XCTAssertEqual(next.tabManager.recentlyClosed.map(\.url), left, "Clearing \(name) while \(timing)")
+            let third = fixture.launch(sceneID: "third", sharing: window)
+            await third.tabManager.finishRestoration()
+            XCTAssertTrue(third.tabManager.recentlyClosed.isEmpty, "Clearing \(name) while \(timing)")
         }
     }
 

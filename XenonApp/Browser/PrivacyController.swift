@@ -361,6 +361,8 @@ final class PrivacyController {
         // before then replays the purge, even for a removal during launch.
         let generation = lockGeneration
         await profile.restoreSettings?.value
+        // Pages of a window that has closed are checked against the rule only as they are saved.
+        await profile.closedWindowMove?.value
         for window in profile.windows.allObjects { await window.tabManager.restoreMetadata?.value }
         profile.purgeClosedTabs()
         await profile.hydrateLibrary?.value

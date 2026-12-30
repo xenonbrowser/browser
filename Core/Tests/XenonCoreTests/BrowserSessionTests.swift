@@ -1394,6 +1394,69 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertTrue(fixture.defaults.launchReadsOnMain.isDisjoint(with: [BrowserStore.Keys.groups, BrowserStore.Keys.recentlyClosed]))
     }
 
+    func testChangesMadeWhileAClosedWindowMovesReachItsPages() async throws {
+        let page = URL(string: "https://closed.example/")!
+        for clears in [true, false] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            fixture.defaults.set("gone", forKey: BrowserStore.Keys.originalScene)
+            fixture.defaults.set(["gone", "live"], forKey: BrowserStore.Keys.scenes)
+            try fixture.write([BrowserFixture.Tab(title: "Closed", url: page, group: nil, selected: true)], key: BrowserStore.Keys.session)
+            let live = fixture.launch(sceneID: "live")
+            await live.tabManager.finishRestoration()
+            let started = expectation(description: "The closed window is being read")
+            let release = DispatchSemaphore(value: 0)
+            fixture.defaults.beforeSessionRead = {
+                started.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("The read was never released") }
+            }
+            live.profile.discard(sceneID: "gone")
+            await fulfillment(of: [started], timeout: 15)
+            fixture.defaults.beforeSessionRead = nil
+            var removal: Task<Void, Never>?
+            if clears {
+                live.tabManager.clearClosed()
+            } else {
+                live.privacy.addUnrecordedSite("closed.example")
+                removal = Task { await live.privacy.removeUnrecordedSite("closed.example") }
+                for _ in 0..<100 { await Task.yield() }
+                XCTAssertEqual(live.profile.unrecordedSites, ["closed.example"], "The rule outlasts the pages it has to reach")
+            }
+            release.signal()
+            await removal?.value
+            await live.profile.closedWindowMove?.value
+            XCTAssertTrue(live.tabManager.recentlyClosed.isEmpty, "Cleared the list: \(clears)")
+        }
+    }
+
+    func testPagesOfAClosedWindowSortByDateIntoAListStillRestoring() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let now = Date.now
+        let (newer, older) = (URL(string: "https://newer.example/")!, URL(string: "https://older.example/")!)
+        func entry(_ url: URL, _ age: TimeInterval) -> [TabManager.ClosedTab] {
+            [.init(id: UUID(), title: "Page", url: url, closedAt: now.addingTimeInterval(-age))]
+        }
+        fixture.defaults.set("gone", forKey: BrowserStore.Keys.originalScene)
+        fixture.defaults.set(["gone", "live"], forKey: BrowserStore.Keys.scenes)
+        try fixture.write(entry(older, 3600), key: BrowserStore.Keys.recentlyClosed)
+        try fixture.write(entry(newer, 60), key: BrowserStore.Keys.recentlyClosed + ".live")
+        let started = expectation(description: "The open window's list is being read")
+        let release = DispatchSemaphore(value: 0)
+        fixture.defaults.afterClosedRead = {
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("The read was never released") }
+        }
+        let live = fixture.launch(sceneID: "live")
+        await fulfillment(of: [started], timeout: 15)
+        live.profile.discard(sceneID: "gone")
+        await live.profile.closedWindowMove?.value
+        XCTAssertEqual(live.tabManager.recentlyClosed.map(\.url), [older])
+        release.signal()
+        await live.tabManager.finishRestoration()
+        XCTAssertEqual(live.tabManager.recentlyClosed.map(\.url), [newer, older])
+    }
+
     func testClosingTheOnlyWindowBeforeTheAdultSiteListLoadsKeepsNoListedSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

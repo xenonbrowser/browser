@@ -710,8 +710,8 @@ final class BrowserStore {
             move { profile in
                 let (saved, waiting) = await profile.storedLists(of: session)
                 let entries = profile.unerased(waiting, key: key)
-                guard !profile.disposed, !entries.isEmpty else { return }
-                profile.snapshots.save(TabManager.newestFirst(entries + saved.closed), key: session.closed)
+                guard !profile.disposed else { return }
+                if !entries.isEmpty { profile.snapshots.save(TabManager.newestFirst(entries + saved.closed), key: session.closed) }
                 profile.snapshots.remove(key)
             }
         }
@@ -858,7 +858,7 @@ final class BrowserStore {
             closing.closed = unerased(closing.closed)
             let entries = unerased(closing.entries(closedAt: closedAt))
             if !isLast, let heir = windows.allObjects.max(by: { $0.recency < $1.recency }) {
-                heir.tabManager.receive(entries)
+                heir.tabManager.receive(entries, closedAt: closedAt)
                 return []
             }
             let lists = closing.saved(isLast: isLast, entries: entries,

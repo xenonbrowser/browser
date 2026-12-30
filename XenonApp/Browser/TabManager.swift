@@ -50,7 +50,7 @@ final class TabManager {
                 let prior = priorClosed.filter { !$0.closed(in: removedDuringRestore) }
                 removedDuringRestore.removeAll()
                 let changed = !recentlyClosed.isEmpty || prior.count != priorClosed.count
-                let merged = Self.mergedClosedTabs(recentlyClosed, before: prior)
+                let merged = Self.newestFirst(recentlyClosed + prior)
                 recentlyClosed = profile.closedTabs(for: session.closed, restoring: merged)
                 if changed { profile.snapshots.save(recentlyClosed, key: session.closed) }
             }
@@ -161,6 +161,7 @@ final class TabManager {
 
     @ObservationIgnored private(set) var restoreMetadata: Task<Void, Never>?
     private var clearedDuringRestore = false
+    @ObservationIgnored private var clearedAt: Date?
     private var removedDuringRestore: [Range<Date>] = []
     @ObservationIgnored private(set) var restoreSession: Task<Void, Never>?
     @ObservationIgnored private var closedSelectionDuringRestore: UUID?
@@ -700,6 +701,7 @@ final class TabManager {
             undoTabs.removeAll { $0.closedAt.map(range.contains) == true }
         } else {
             clearedDuringRestore = true
+            clearedAt = .now
             if restoreMetadata != nil { profile.snapshots.remove(browser.session.closed) }
             removedDuringRestore.removeAll()
             recentlyClosed.removeAll()
@@ -903,7 +905,9 @@ final class TabManager {
     }
 
     /// Lists pages from a window of this profile that iOS closed. A window that is still restoring merges them then.
-    func receive(_ moved: [ClosedTab]) {
+    func receive(_ moved: [ClosedTab], closedAt: Date) {
+        // Clearing this list after that window closed clears its pages too, even if they arrive later.
+        if let clearedAt, clearedAt >= closedAt { return }
         recentlyClosed = Self.newestFirst(moved + recentlyClosed)
         if restoreMetadata == nil { profile.snapshots.save(recentlyClosed, key: browser.session.closed) }
     }
