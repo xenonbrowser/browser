@@ -15,6 +15,7 @@ struct SiteSettingsTests {
         (SiteSettings(clearCamera: false), "Buttons not clear of camera", "ClearCamera=off"),
         (SiteSettings(reader: true), "Automatic Reader", "Reader=on"),
         (SiteSettings(desktop: true), "Desktop", "Desktop=on"),
+        (SiteSettings(desktop: false), "Mobile", "Desktop=off"),
         (SiteSettings(), "", nil),
     ])
     func settingsAndReportsNameTheSameChoice(_ site: SiteSettings, shown: String, reported: String?) {

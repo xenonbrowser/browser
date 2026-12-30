@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Fixed", "summary": "On iPad, websites now recognise Xenon as Safari, so they stop calling it unsupported or showing a reduced page."},
+  {"category": "Fixed", "summary": "On iPad, Request Mobile Website now loads a site's mobile version. Website Settings can keep that choice for the site."}
+]}

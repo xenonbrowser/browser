@@ -1513,10 +1513,11 @@ final class BrowserPrivacyTests: XCTestCase {
             let pending = try XCTUnwrap(tab.currentNavigation)
             change(browser, tab, next)
             XCTAssertNotNil(tab.currentNavigation)
-            XCTAssertFalse(tab.currentNavigation === pending, "The pending GET must restart in desktop mode")
+            XCTAssertFalse(tab.currentNavigation === pending, "The pending GET must restart in the chosen layout")
         }
         XCTAssertEqual(tab.displayedPage, next)
-        XCTAssertTrue(tab.isDesktopSite)
+        // The toolbar asks for the other layout, and iPad already opens the desktop one.
+        XCTAssertEqual(tab.isDesktopSite, afterPost ? !BrowserTab.prefersDesktopSite : true)
         if afterPost { XCTAssertEqual(local.count("/sent"), 1) }
     }
 

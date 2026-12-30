@@ -782,27 +782,59 @@ final class LinkConsentTests: XCTestCase {
         }
     }
 
-    /// X sends an iPhone or iPad browser whose user agent lacks a Safari token on to Safari, as an app's web view.
-    func testSitesDoNotTakeATabForAnAppsWebView() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        let (_, view, _) = try await openedPage(fixture.browser())
-        let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
-        // X's own test for an in-app web view.
-        let inApp = try Regex(#"(?i)WebView|(iPhone|iPod|iPad)(?!.*Safari\/)|FB_\w|FB\w"#)
-        XCTAssertNil(agent.firstMatch(of: inApp), agent)
-    }
-
-    /// Sites that look for "Mobi" would serve a desktop page the phone layout.
-    func testADesktopSiteSendsNoPhoneToken() async throws {
+    /// X sends an iPhone or iPad browser without Safari's tokens on to Safari, and other sites call it unsupported.
+    /// A desktop page with the phone's tokens would get the phone layout from sites that look for "Mobi".
+    func testWebsitesAndTheirServersSeeSafarisAgentForEachLayout() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let (tab, view, page) = try await openedPage(fixture.browser())
-        await completedNavigation(of: tab) { tab.toggleDesktopSite() }
-        XCTAssertEqual(tab.url, try page.url())
-        let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
-        XCTAssertTrue(agent.contains("Macintosh"), agent)
-        XCTAssertFalse(agent.contains("Mobile"), agent)
+        // iPad asks for the desktop site until told otherwise, and iPhone for the mobile one.
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        for (step, desktop) in [("As opened", pad), ("Switched", !pad), ("Switched back", pad)] {
+            if step != "As opened" { await completedNavigation(of: tab) { tab.toggleDesktopSite() } }
+            let agent = try await agent(in: view)
+            try assertSafari(agent, desktop: desktop, step)
+            XCTAssertEqual(page.userAgents("/").last, agent, step)
+        }
+    }
+
+    /// The initial empty document is scripted before any navigation asks Xenon for its layout.
+    func testATabOpenedByAPageKeepsTheAgentOfThePage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let (tab, view, page) = try await openedPage(browser)
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opener = try await agent(in: view)
+        try assertSafari(opener, desktop: UIDevice.current.userInterfaceIdiom == .pad, "Opener")
+        let blank = try await view.evaluateJavaScript("window.open('').navigator.userAgent") as? String
+        XCTAssertEqual(blank, opener)
+
+        _ = try await view.evaluateJavaScript("void window.open('/child')")
+        let child = try XCTUnwrap(browser.tabManager.tabs.last { $0 !== tab })
+        try await rendered("The opened page") { child.committed && child.loadedWebView?.isLoading == false }
+        let opened = try await agent(in: XCTUnwrap(child.loadedWebView))
+        XCTAssertEqual(opened, opener)
+        XCTAssertEqual(page.userAgents("/child"), [opener])
+    }
+
+    private func agent(in view: WKWebView) async throws -> String {
+        let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String
+        return try XCTUnwrap(agent)
+    }
+
+    private func assertSafari(_ agent: String, desktop: Bool, _ message: String, line: UInt = #line) throws {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        let safari = "Version/\(system.majorVersion).\(system.minorVersion)"
+        if desktop {
+            XCTAssertEqual(agent, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                + "\(safari) Safari/605.1.15", message, line: line)
+        } else {
+            let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad; CPU OS" : "iPhone; CPU iPhone OS"
+            let shape = try Regex(#"Mozilla/5\.0 \(\#(device) [0-9_]+ like Mac OS X\) AppleWebKit/605\.1\.15 \(KHTML, like Gecko\) "#
+                + NSRegularExpression.escapedPattern(for: "\(safari) Mobile/15E148 Safari/604.1"))
+            XCTAssertNotNil(agent.wholeMatch(of: shape), "\(message): \(agent)", line: line)
+        }
     }
 
     func testTappedLinkIsCleanedBeforeTheFirstRequest() async throws {

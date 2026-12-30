@@ -100,8 +100,9 @@ struct WebsiteOverrides: View {
         }
     }
 
-    private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>) -> Binding<Bool> {
-        Binding { site[keyPath: key] == true } set: { site[keyPath: key] = $0 ? true : nil }
+    /// Stores only a choice that differs from what sites get without one.
+    private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>, unset: Bool = false) -> Binding<Bool> {
+        Binding { site[keyPath: key] ?? unset } set: { site[keyPath: key] = $0 == unset ? nil : $0 }
     }
 
     var body: some View {
@@ -123,7 +124,7 @@ struct WebsiteOverrides: View {
         }
         siteChoice(SettingsPage.Control.moveButtonsClearOfCamera, symbol: "camera.metering.none", selection: $site.clearCamera,
                    unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
-        Toggle(isOn: enabled(\.desktop)) {
+        Toggle(isOn: enabled(\.desktop, unset: BrowserTab.prefersDesktopSite)) {
             Label("Request Desktop Website", systemImage: "desktopcomputer")
         }
     }

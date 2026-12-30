@@ -537,11 +537,11 @@ final class SettingsHostedTests: HostedView {
         try await press("Add website", in: window)
         let input = try await field(in: window) { $0.isFirstResponder }
         input.insertText("https://www.example.com/page")
-        try await flip("Request Desktop Website", from: false, in: window)
+        try await flip("Request Desktop Website", from: BrowserTab.prefersDesktopSite, in: window)
         XCTAssertTrue(host.browser.profile.siteSettings.isEmpty)
         try await press("Save website settings", in: window)
         try await awaitCondition("Only the normalized host receives the saved override") {
-            host.browser.profile.siteSettings == ["example.com": SiteSettings(desktop: true)]
+            host.browser.profile.siteSettings == ["example.com": SiteSettings(desktop: !BrowserTab.prefersDesktopSite)]
         }
     }
 
@@ -825,12 +825,12 @@ final class SettingsHostedTests: HostedView {
         let camera = try await control(SettingsPage.Control.moveButtonsClearOfCamera, in: window, prefix: true)
         try choose("On", from: await menu(XCTUnwrap(camera.accessibilityLabel), in: window))
         try await awaitCondition("Camera clearance on") { tab.siteSettings(url).clearCamera == true }
-        try await flip("Request Desktop Website", from: false, in: window)
+        try await flip("Request Desktop Website", from: BrowserTab.prefersDesktopSite, in: window)
         let peer = browser.tabManager.newTab(isPrivate: true, select: false, url: url)
-        XCTAssertTrue(peer.isDesktopSite)
+        XCTAssertEqual(peer.isDesktopSite, !BrowserTab.prefersDesktopSite)
         XCTAssertEqual(peer.siteSettings(url).clearCamera, true)
         XCTAssertEqual(browser.privacy.site(for: url), SiteSettings())
-        XCTAssertTrue(tab.isDesktopSite)
+        XCTAssertEqual(tab.isDesktopSite, !BrowserTab.prefersDesktopSite)
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() async throws {

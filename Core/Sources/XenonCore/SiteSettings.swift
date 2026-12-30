@@ -44,7 +44,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
                 $0 ? ("Buttons clear of camera", "ClearCamera=on") : ("Buttons not clear of camera", "ClearCamera=off")
             },
             reader == true ? ("Automatic Reader", "Reader=on") : nil,
-            desktop == true ? ("Desktop", "Desktop=on") : nil,
+            desktop.map { $0 ? ("Desktop", "Desktop=on") : ("Mobile", "Desktop=off") },
         ].compactMap { $0 }
     }
 }
