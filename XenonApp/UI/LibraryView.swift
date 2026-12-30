@@ -832,8 +832,7 @@ struct LibraryRow: View {
     private var site: String?
     private var favorite: QuickLink?
     private var status: String?
-    private var shortcut: String?
-    private var aliases = ""
+    private var shortcuts: String?
     private var accessory: String?
     private var accessoryTitle: String?
     private var suggestion = false
@@ -843,14 +842,13 @@ struct LibraryRow: View {
     let action: () -> Void
 
     init(title: Text, detail: String? = nil, symbol: String = "globe", url: URL? = nil, status: String? = nil,
-         shortcut: String? = nil, aliases: String = "", action: @escaping () -> Void) {
+         shortcuts: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.site = url.flatMap(AddressSuggestions.site)
         self.status = status
-        self.shortcut = shortcut
-        self.aliases = aliases
+        self.shortcuts = shortcuts
         self.action = action
     }
 
@@ -903,13 +901,8 @@ struct LibraryRow: View {
                             .accessibilityHidden(true)
                         }
                     }
-                } else if let shortcut {
-                    AdaptiveStack(alignment: .leading, rowSpacing: 12, columnSpacing: 5) { horizontal in
-                        Text(verbatim: shortcut).monospaced().statusBadge(tint: theme.tint)
-                            .fixedSize(horizontal: horizontal, vertical: true)
-                            .frame(minWidth: 64, alignment: .leading)
-                        compactLabel.fixedSize(horizontal: horizontal, vertical: true)
-                    }
+                } else if shortcuts != nil {
+                    compactLabel
                 } else {
                     Label { compactLabel } icon: { Image(systemName: symbol) }
                         .labelStyle(.titleAndIcon)
@@ -926,9 +919,11 @@ struct LibraryRow: View {
 
     private var compactLabel: some View {
         VStack(alignment: .leading, spacing: 3) {
-            title.lineLimit(typeSize.isAccessibilitySize || shortcut != nil ? nil : 1)
-            if !aliases.isEmpty {
-                Text(verbatim: aliases).font(.subheadline.weight(.medium)).foregroundStyle(theme.tint)
+            title.lineLimit(typeSize.isAccessibilitySize || shortcuts != nil ? nil : 1)
+            if let shortcuts {
+                Text(verbatim: shortcuts)
+                    .font(.subheadline.monospaced().weight(.medium)).foregroundStyle(theme.tint)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let detail {
                 Text([detail, status].compactMap { $0 }.joined(separator: " · "))

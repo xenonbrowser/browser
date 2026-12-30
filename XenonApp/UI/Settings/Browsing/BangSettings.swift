@@ -84,8 +84,8 @@ struct BangSettings: View {
         }
         .onAppear { refresh() }
         .onChange(of: filter) { refresh() }
-        .onChange(of: bangs.custom) { refresh(animate: true) }
-        .onChange(of: bangs.removed) { refresh(animate: true) }
+        .onChange(of: bangs.custom) { refresh() }
+        .onChange(of: bangs.removed) { refresh() }
         .onDisappear { search.cancel() }
     }
 
@@ -128,7 +128,7 @@ struct BangSettings: View {
         .help(title)
     }
 
-    private func refresh(animate: Bool = false) {
+    private func refresh() {
         guard !home else {
             search.cancel()
             results = nil
@@ -138,9 +138,11 @@ struct BangSettings: View {
         let snapshot = resolver
         search.update(requested, bangs: bangs) { keys in
             guard filter == requested else { return }
-            withAnimation(animate ? motion : nil) {
-                results = (keys, snapshot, requested.source == .removed)
-            }
+            // The swipe owns its animation. Animating the resulting diff again moves the
+            // outgoing cell over the last row as UIKit clamps the scroll offset.
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { results = (keys, snapshot, requested.source == .removed) }
         }
     }
 
@@ -161,7 +163,7 @@ struct BangSettings: View {
         let aliases = shortcut.others
         return HStack {
             LibraryRow(title: Text(verbatim: bang.name).fontWeight(.medium), detail: host,
-                       status: yours ? "Yours" : nil, shortcut: key, aliases: aliases) {
+                       status: yours ? "Yours" : nil, shortcuts: aliases.isEmpty ? key : key + "  " + aliases) {
                 editing = .init(bang: bang)
             }
             .buttonStyle(.plain)

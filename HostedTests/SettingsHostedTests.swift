@@ -90,13 +90,30 @@ final class SettingsHostedTests: HostedView {
             guard let last = self.accessible("Favorite !xbps", in: window) else { return false }
             return window.bounds.contains(last.accessibilityFrame)
         }
-        let row = try await settledElement("Favorite !qun", in: window).accessibilityFrame
-        let start = CGPoint(x: row.minX - 20, y: row.midY)
-        try await gesture(in: window, from: start, to: CGPoint(x: start.x - 100, y: start.y))
-        // UIKit replaces the trailing star with the swipe action.
-        _ = try await settledElement("Favorite !qun", in: window) { $0.accessibilityFrame.midX < row.midX - 32 }
-        try await gesture(in: window, from: CGPoint(x: row.midX, y: row.midY))
-        try await awaitCondition("Removed the filtered bang") { host.browser.profile.preferences.bangs.removed.contains("qun") }
+        // Deleting the tall penultimate row used to push the last result down and then back up.
+        for key in ["sisku", "qun"] {
+            let star = "Favorite !" + key
+            let row = try await settledElement(star, in: window).accessibilityFrame
+            let start = CGPoint(x: row.minX - 20, y: row.midY)
+            try await gesture(in: window, from: start, to: CGPoint(x: start.x - 100, y: start.y))
+            _ = try await settledElement(star, in: window) { $0.accessibilityFrame.midX < row.midX - 32 }
+            let last = try await settledElement("Favorite !xbps", in: window)
+            let view = try XCTUnwrap(list as? UICollectionView)
+            let point = view.convert(last.accessibilityActivationPoint, from: window.screen.coordinateSpace)
+            let cell = try XCTUnwrap(view.cellForItem(at: XCTUnwrap(view.indexPathForItem(at: point))))
+            let before = cell.convert(cell.bounds, to: window).midY
+            try await gesture(in: window, from: CGPoint(x: row.midX, y: row.midY))
+            var settled = Stillness<CGFloat>()
+            var movement: CGFloat = 0
+            try await awaitCondition("Last result settled after removing !" + key) {
+                guard let layer = cell.layer.presentation(), let screen = window.layer.presentation() else { return false }
+                let y = layer.convert(layer.bounds, to: screen).midY
+                movement = max(movement, abs(y - before))
+                return host.browser.profile.preferences.bangs.removed.contains(key)
+                    && self.accessible(star, in: window) == nil && settled.settles(at: y)
+            }
+            XCTAssertLessThanOrEqual(movement, 2, "The last result jumped while removing !" + key)
+        }
         let previous = try await settledElement("Favorite !perdola", in: window)
         let next = try await settledElement("Favorite !rclippy", in: window)
         XCTAssertLessThan(previous.accessibilityFrame.midY, next.accessibilityFrame.midY)
