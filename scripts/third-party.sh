@@ -143,18 +143,29 @@ while package=$(manifest "packages.$index.package" 2>/dev/null); do
 done
 [ "$index" -gt 0 ] || missing scripts/third-party.json
 
+fetch() {
+    curl -q -fsSL --proto '=https' --max-time 30 "$@" -o "$work/list" "$address" && "$valid" "$work/list"
+}
+
+# A CI Mac can lose DNS for minutes and starts without a saved copy (run 52632275461). Keep trying for 10 minutes, but
+# only while the network is down or the server is busy: curl gives up at once on a missing list.
+outlast_outage() {
+    [ "${CI:-}" = true ] && fetch --connect-timeout 10 --retry 60 --retry-delay 10 --retry-max-time 600
+}
+
 # Downloads a list and keeps the copy that `valid` accepts. Development can go on with the last good copy, but a release
 # never ships one: nothing says how old it is.
 download() {
     valid=$1 name=$2 address=$3 saved=$4
-    if curl -q -fsSL --proto '=https' --retry 3 --retry-all-errors --max-time 30 -o "$work/list" "$address" &&
-        "$valid" "$work/list"; then
+    if fetch --retry 3 --retry-all-errors; then
+        mv "$work/list" "$saved"
+    elif [ "${CONFIGURATION:-}" != Release ] && "$valid" "$saved"; then
+        echo "warning: Using cached $name" >&2
+    elif outlast_outage; then
         mv "$work/list" "$saved"
     elif [ "${CONFIGURATION:-}" = Release ]; then
         echo "error: $name has no valid download, and a release cannot use a cached copy" >&2
         exit 1
-    elif "$valid" "$saved"; then
-        echo "warning: Using cached $name" >&2
     else
         echo "error: $name has no valid download or cached copy" >&2
         exit 1
