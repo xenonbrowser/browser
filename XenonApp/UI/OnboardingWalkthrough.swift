@@ -338,8 +338,6 @@ struct FeedbackTip: View {
 
 /// The walkthrough and What’s New use the same local examples, independent of profile edits.
 struct BangExamples: View {
-    @Environment(\.browserTheme) private var theme
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             sample("!w northern lights", site: "Wikipedia", host: "wikipedia.org")
@@ -352,12 +350,15 @@ struct BangExamples: View {
 
     private func sample(_ typed: String, site: String, host: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(typed, systemImage: "exclamationmark.circle")
-                .foregroundStyle(theme.tint)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(theme.paper, in: .rect(cornerRadius: 22))
+            AddressBar(onStartPage: true, isPrivate: false, insertBang: {}, clear: {}, cancel: {}) {
+                Text(verbatim: typed)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            }
+            .foregroundStyle(Color.primary)
+            .allowsHitTesting(false)
             Label("\(site) · \(host)", systemImage: "arrow.turn.down.right")
                 .font(.subheadline.weight(.semibold))
                 .padding(.leading, 14)
