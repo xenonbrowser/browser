@@ -375,7 +375,7 @@ struct BrowserChrome: View {
                             .accessibilityHidden(true)
                     }
                     if !typed.isEmpty {
-                        AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
+                        AddressSuggestionsPage(tab: tab, typed: $typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
                                                controlsHeight: controlsHeight, statusLane: lane, margins: margins,
                                                fill: { refill = $0 }) { isEditing = false }
                             .id(tab.id)

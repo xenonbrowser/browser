@@ -254,12 +254,21 @@ final class LibraryStore {
 
     func endSuggestions(in tab: BrowserTab) { localResults.removeValue(forKey: tab.id)?.work.cancel() }
 
+    @ObservationIgnored var bangSearch: BangSearch?
+
+    func matchingBangs(_ token: String, resolver: BangResolver, bangs: BangPreferences, recent: [String]) async -> [String] {
+        if token == "!" { return await resolver.suggestions(recent: recent) }
+        if bangSearch?.table !== resolver.table { bangSearch = BangSearch(table: resolver.table) }
+        return await bangSearch?.suggestions(for: token, bangs: bangs) ?? []
+    }
+
     /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
     /// Locked History stays out of suggestions, Start Page Recent, past searches, and favorite offers until unlocked.
-    func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [TabManager.ClosedTab], searches: [String]) {
-        guard !tab.isPrivate else { return ([], [], []) }
+    func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [TabManager.ClosedTab], searches: [String], bangs: [String]) {
+        guard !tab.isPrivate else { return ([], [], [], []) }
         let locked = browser.privacy.historyLocked
-        return (locked ? [] : profile.history, browser.tabManager.recentlyClosed, locked ? [] : profile.pastSearches)
+        return (locked ? [] : profile.history, browser.tabManager.recentlyClosed, locked ? [] : profile.pastSearches,
+                locked ? [] : profile.searchHistory.compactMap(\.bang))
     }
 
     private func suggestionExclusion() -> @Sendable (URL) -> Bool {
@@ -280,17 +289,16 @@ final class LibraryStore {
         return matches
     }
 
-    func rememberSearch(_ query: String, in tab: BrowserTab) {
+    func rememberSearch(_ query: String, in tab: BrowserTab, isBang: Bool = false) {
         guard !browser.retired else { return }
         guard !tab.isPrivate else { return }
-        profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
-        profile.searchHistory = Array(([BrowserStore.PastSearch(query)] + profile.searchHistory).prefix(30))
+        profile.searchHistory = BrowserStore.PastSearch.recent([.init(query, isBang: isBang)] + profile.searchHistory)
         browser.persist(profile.searchHistory, key: Keys.searches)
     }
 
     func removePastSearch(_ query: String) {
         guard !browser.retired else { return }
-        profile.searchHistory.removeAll { $0.query.caseInsensitiveCompare(query) == .orderedSame }
+        profile.searchHistory.removeAll { $0.query?.caseInsensitiveCompare(query) == .orderedSame }
         browser.persist(profile.searchHistory, key: Keys.searches)
     }
 

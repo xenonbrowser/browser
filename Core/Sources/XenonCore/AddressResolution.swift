@@ -306,7 +306,7 @@ public enum AddressSuggestions {
         public static func request(for typed: String, engine: SearchEngine, enabled: Bool, isPrivate: Bool) -> URL? {
             guard enabled, !isPrivate, typed.count >= 2 else { return nil }
             let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard BangResolver.candidates(in: input).isEmpty else { return nil }
+            guard BangResolver.token(in: input) == nil else { return nil }
             // A scheme alone is enough, even when the rest of the pasted link is incomplete.
             if let colon = input.firstIndex(of: ":"), URLComponents(string: String(input[...colon]))?.scheme != nil {
                 return nil
@@ -617,6 +617,28 @@ public struct BangResolution: Equatable, Sendable {
     public let shortcut: BangShortcut
     public let query: String
     public let url: URL
+
+    /// Never present credentials, fragments or private parameters from a saved template.
+    /// Keep the actual path and the user's search field where they are safe to display.
+    public func preview(of destination: URL) -> String? {
+        let clean = PageError.sanitizeURL(destination)
+        guard var parts = URLComponents(url: clean, resolvingAgainstBaseURL: false),
+              parts.host?.isEmpty == false, parts.user == nil, parts.password == nil else { return nil }
+        parts.fragment = nil
+        let input = (query.removingPercentEncoding ?? query).lowercased()
+        if input.contains("@") || input.contains("://") || input.contains("=") {
+            parts.path = ""
+            parts.query = nil
+        } else if let items = parts.percentEncodedQueryItems {
+            let shown = items.filter { item in
+                let name = (item.name.removingPercentEncoding ?? item.name).lowercased()
+                return BangShortcut.searchFields.contains(name)
+                    && !query.isEmpty && item.value?.removingPercentEncoding == query
+            }
+            parts.percentEncodedQueryItems = shown.isEmpty ? nil : shown
+        }
+        return parts.string
+    }
 }
 
 /// Finds a bang in the first word, then in the last. Unknown bangs deliberately return nil
@@ -673,8 +695,22 @@ public struct BangResolver: Sendable {
 
     public func resolve(_ input: String) -> BangResolution? { Self.resolve(input) { self[$0] } }
 
+    /// Return a slice of the original draft so filling a shortcut preserves the query verbatim.
+    public static func token(in input: String) -> Substring? {
+        let start = input.drop(while: \.isWhitespace)
+        guard let end = start.lastIndex(where: { !$0.isWhitespace }) else { return nil }
+        return candidates(in: start[...end]).first?.word
+    }
+
+    public static func filling(_ token: Substring, with trigger: String) -> String {
+        let draft = token.base
+        let after = draft[token.endIndex...]
+        let space = after.isEmpty && draft[..<token.startIndex].allSatisfy(\.isWhitespace) ? " " : ""
+        return draft.replacingCharacters(in: token.startIndex..<token.endIndex, with: trigger + space)
+    }
+
     /// Include a lone ! and unknown shortcuts before checking the local catalog.
-    fileprivate static func candidates(in text: String) -> [(word: Substring, rest: Substring)] {
+    private static func candidates(in text: Substring) -> [(word: Substring, rest: Substring)] {
         let first = text.prefix { !$0.isWhitespace }
         var words = [(word: first, rest: text[first.endIndex...])]
         if let space = text.lastIndex(where: \.isWhitespace) {
@@ -685,7 +721,7 @@ public struct BangResolver: Sendable {
 
     static func resolve(_ input: String, lookup: (String) -> BangShortcut?) -> BangResolution? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        for (word, rest) in candidates(in: text) where word.count > 1 {
+        for (word, rest) in candidates(in: text[...]) where word.count > 1 {
             let query = rest.trimmingCharacters(in: .whitespacesAndNewlines)
             if let shortcut = lookup(word.dropFirst().lowercased()), let url = shortcut.destination(for: query) {
                 return BangResolution(shortcut: shortcut, query: query, url: url)
@@ -884,6 +920,7 @@ public struct OpenTabCandidate: Identifiable, Sendable {
 
 /// Compose already-ranked results. Never start another library ranking while laying out the page.
 public struct AddressSuggestionSections {
+    public let bang: Substring?
     public let address: URL?
     public let sites: [SiteSuggestion]
     public let tabs: [OpenTabCandidate]
@@ -892,6 +929,15 @@ public struct AddressSuggestionSections {
 
     public init(typed: String, engine: SearchEngine, local: AddressSuggestions.LocalResults?,
                 openTabs: [OpenTabCandidate], pastSearches: [String], provider: [String]) {
+        bang = BangResolver.token(in: typed)
+        if bang != nil {
+            address = nil
+            sites = []
+            tabs = []
+            pages = []
+            searches = []
+            return
+        }
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         let direct = resolved?.kind == .direct ? resolved?.url : nil
         address = direct

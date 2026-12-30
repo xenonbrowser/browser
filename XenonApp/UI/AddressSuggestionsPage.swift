@@ -11,7 +11,7 @@ private let suggestionSession = URLSession(configuration: .xenonEphemeral())
 struct AddressSuggestionsPage: View {
     @Environment(BrowserStore.self) private var browser
     @ObservedObject var tab: BrowserTab
-    let typed: String
+    @Binding var typed: String
     /// Whether a start page stands behind the field.
     let onStartPage: Bool
     let controlsEdge: VerticalEdge
@@ -32,7 +32,12 @@ struct AddressSuggestionsPage: View {
         let revision: Int
         let tabID: UUID
         let openTabs: Bool
+        let profile: ObjectIdentifier
+        let catalog: ObjectIdentifier?
+        let bangs: BangPreferences?
+        let recent: [String]
     }
+    @State private var shortcuts: (edit: Edit, keys: [String])?
     @State private var ranked: (tabID: UUID, revision: Int, results: AddressSuggestions.LocalResults)?
     @State private var matched: (edit: Edit, tabs: [(candidate: OpenTabCandidate, tab: BrowserTab)])?
     @State private var remote = AddressSuggestions.ProviderResults()
@@ -41,6 +46,14 @@ struct AddressSuggestionsPage: View {
     @AppStorage(ToolbarOptions.openTabsKey) private var openTabs = true
 
     private var start: String { typed.trimmingCharacters(in: .whitespaces) }
+
+    private var currentEdit: Edit {
+        let active = BangResolver.token(in: typed) != nil && browser.profile.restoreSettings == nil
+        return Edit(typed: typed, revision: browser.library.suggestionRevision, tabID: tab.id, openTabs: openTabs,
+                    profile: ObjectIdentifier(browser.profile), catalog: active ? ObjectIdentifier(BangTable.shared) : nil,
+                    bangs: active ? browser.profile.preferences.bangs : nil,
+                    recent: active && pastSearches ? browser.library.suggestedActivity(in: tab).bangs : [])
+    }
 
     private var providerURL: URL? {
         AddressSuggestions.ProviderResults.request(for: typed, engine: browser.profile.preferences.searchEngine,
@@ -51,7 +64,7 @@ struct AddressSuggestionsPage: View {
     var body: some View {
         let engine = browser.profile.preferences.searchEngine
         let requestURL = providerURL
-        let edit = Edit(typed: typed, revision: browser.library.suggestionRevision, tabID: tab.id, openTabs: openTabs)
+        let edit = currentEdit
         // Keep this tab's matches through typing, but never show a removed bookmark or cleared visit.
         let local = ranked?.tabID == tab.id && ranked?.revision == edit.revision ? ranked?.results : nil
         let matches = matched?.edit == edit ? matched?.tabs ?? [] : []
@@ -76,6 +89,9 @@ struct AddressSuggestionsPage: View {
             .accessibilityAddTraits(.isHeader)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let token = sections.bang, let bangs = edit.bangs {
+                    bangRows(token: token, edit: edit, resolver: BangResolver(bangs: bangs))
+                }
                 if address != nil {
                     LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
                         choose { browser.navigate(start, in: tab) }
@@ -204,13 +220,22 @@ struct AddressSuggestionsPage: View {
         }
         .task(id: edit) {
             guard !Task.isCancelled else { return }
+            if let token = sections.bang {
+                browser.library.endSuggestions(in: tab)
+                guard let bangs = edit.bangs else { return }
+                let keys = await browser.library.matchingBangs(String(token), resolver: BangResolver(bangs: bangs),
+                                                               bangs: bangs, recent: edit.recent)
+                guard !Task.isCancelled, currentEdit == edit else { return }
+                shortcuts = (edit, keys)
+                return
+            }
             let work = browser.library.suggestions(for: typed, in: tab)
             let results = await work.value
             guard !work.isCancelled, !Task.isCancelled else { return }
             ranked = (edit.tabID, edit.revision, results)
         }
         .task(id: edit) {
-            guard edit.openTabs, !Task.isCancelled else { return }
+            guard sections.bang == nil, edit.openTabs, !Task.isCancelled else { return }
             let candidates = await browser.library.suggestedTabs(in: tab, matching: typed)
             guard !Task.isCancelled, browser.library.suggestionRevision == edit.revision else { return }
             matched = (edit, candidates.compactMap { match in
@@ -226,6 +251,44 @@ struct AddressSuggestionsPage: View {
             }
             guard !Task.isCancelled else { return }
             remote.receive(rows, from: request)
+        }
+    }
+
+    private func accepts(_ edit: Edit) -> Bool {
+        !browser.retired && !browser.covered && tab.editingAddress && !browser.privacy.isLocked(tab)
+            && (browser.tabManager.selectedTab === tab || browser.tabManager.splitTab === tab) && edit == currentEdit
+    }
+
+    @ViewBuilder private func bangRows(token: Substring, edit: Edit, resolver: BangResolver) -> some View {
+        let preview = resolver.resolve(edit.typed)
+        if let preview, let address = preview.preview(of: tab.cleanLink(preview.url)) {
+            let name = preview.shortcut.name
+            LibraryRow(title: name, url: preview.url, detail: address, accessory: "arrow.up.forward", suggestion: true) { _ in
+                guard accepts(edit), BangResolver(bangs: browser.profile.preferences.bangs).resolve(typed) == preview else { return }
+                choose { browser.navigate(edit.typed, in: tab) }
+            }
+            .frame(minHeight: 56)
+            .accessibilityLabel("Open \(name), \(address)")
+        }
+        if let shortcuts, shortcuts.edit == edit {
+            if shortcuts.keys.isEmpty && preview == nil {
+                Text("No matching shortcuts").foregroundStyle(theme.detailInk).padding(.vertical)
+            } else if !shortcuts.keys.isEmpty {
+                StartHeading("Bangs")
+                ForEach(shortcuts.keys, id: \.self) { key in
+                    if let bang = resolver[key] {
+                        let trigger = resolver.displayKeys(for: bang, query: String(token)).primary
+                        let symbol = edit.bangs?.favorites.contains(key) == true ? "star.fill" : "arrow.up.left"
+                        LibraryRow(title: Text("\(Text(verbatim: trigger).bold().foregroundStyle(theme.tint))  \(bang.name)"),
+                                   symbol: symbol, minimumHeight: 48) {
+                            guard accepts(edit) else { return }
+                            fill(BangResolver.filling(token, with: trigger))
+                            browser.haptics.play(.tap)
+                        }
+                        .accessibilityLabel("Fill in \(trigger), \(bang.name)")
+                    }
+                }
+            }
         }
     }
 

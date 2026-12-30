@@ -229,7 +229,7 @@ struct AddressField<Leading: View, Tools: View>: View {
         typed = new
         filled = nil
         completionURL = nil
-        return typedForward && fillIn && new.count >= 2
+        return typedForward && fillIn && new.count >= 2 && BangResolver.token(in: new) == nil
     }
 
     @Environment(\.browserTheme) private var theme

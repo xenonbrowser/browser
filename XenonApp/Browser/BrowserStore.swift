@@ -406,7 +406,7 @@ final class BrowserStore {
         }
         private var shieldHosts = Set<Substring>()
         var searchHistory: [PastSearch] = []
-        var pastSearches: [String] { searchHistory.map(\.query) }
+        var pastSearches: [String] { searchHistory.compactMap(\.query) }
         var siteSettings: [String: SiteSettings]
         var kagiToken: String?
         @ObservationIgnored private var tokenRevision = 0
@@ -655,12 +655,11 @@ final class BrowserStore {
             shieldExceptions.formUnion(saved.exceptions)
             siteSettings.merge(saved.sites) { live, _ in live }
             if !clearedHistory {
-                let live = Set(pastSearches.map { $0.lowercased() })
                 let prior = saved.searches.filter { search in
-                    !live.contains(search.query.lowercased()) &&
-                        !removedDates.contains { range in search.searchedAt.map(range.contains) == true }
+                    !removedDates.contains { range in search.searchedAt.map(range.contains) == true }
                 }
-                searchHistory = Array((searchHistory + prior).prefix(30))
+                searchHistory = PastSearch.recent(searchHistory + prior)
+                if !unrecordedSites.isEmpty || needsAdultPurge { purgeUnrecordedBangs() }
             }
             for key in pendingSettings {
                 switch key {
@@ -990,7 +989,26 @@ final class BrowserStore {
                             excludeAdult: needsAdultPurge, bookmarks: bookmarks, favorites: shortcuts)
         }
 
+        /// Only keys survive submission. Check both the search site and the no-query home
+        /// when a site's recording policy changes, without retaining the submitted URL.
+        func purgeUnrecordedBangs() {
+            let resolver = BangResolver(bangs: preferences.bangs)
+            let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
+            let count = searchHistory.count
+            searchHistory.removeAll { row in
+                guard let key = row.bang, let shortcut = resolver[key] else { return false }
+                return [shortcut.host, shortcut.homepage.host].contains {
+                    PrivacyController.isUnrecorded($0, manual: unrecordedSites, excludeAdultSites: excludeAdult)
+                }
+            }
+            if searchHistory.count != count {
+                forgetBackup(for: Keys.searches)
+                save(searchHistory, key: Keys.searches)
+            }
+        }
+
         func purgeAdultVisits() {
+            purgeUnrecordedBangs()
             let list = AdultSiteList.bundled.current
             forgetTotals { list?.contains($0) ?? AdultSiteList.hasAdultTLD($0) }
             let kept = history.compactMap { afterAdultPurge($0) }
@@ -1318,11 +1336,15 @@ final class BrowserStore {
             return
         }
         let destination = resolved?.url
-        if case .bang(let key, _) = resolved?.kind { count(.bang(key), in: tab, at: destination) }
+        var bang: String?
+        if case .bang(let key, _) = resolved?.kind {
+            count(.bang(key), in: tab, at: destination)
+            if !savedLink { bang = key }
+        }
         let query = destination == nil ? text : nil
         let address = searchOnly ? text : input
         guard let url = destination ?? searchURL(for: text, in: tab, typed: !searchOnly && !savedLink) else { return }
-        submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink)
+        submit(url, input: address, query: query, in: tab, prefersBundled: !searchOnly, savedLink: savedLink, bang: bang)
     }
 
     /// No provider receives an address with sign-in details, so its tab says why nothing opened.
@@ -1344,12 +1366,15 @@ final class BrowserStore {
 
     private func submit(_ url: URL, input: String?, query: String?, in tab: BrowserTab,
                         prefersBundled: Bool, savedLink: Bool = false, routed: Bool = false,
-                        signIn: URLCredential? = nil) {
+                        signIn: URLCredential? = nil, bang: String? = nil) {
         if !routed, requestProfile(for: url, from: tab, input: input, query: query, prefersBundled: prefersBundled,
-                                   signIn: signIn) {
+                                   signIn: signIn, bang: bang) {
             return
         }
         let tab = savedLink ? resolveTargetTab(preferring: tab, routed: url) : tab
+        if let bang, !privacy.isUnrecorded(url), holds(tab) {
+            library.rememberSearch(bang, in: tab, isBang: true)
+        }
         if let query {
             library.rememberSearch(query, in: tab)
             let engine = profile.preferences.searchEngine
@@ -1437,6 +1462,7 @@ final class BrowserStore {
         let incoming: Bool
         /// Sign-in details typed with the address. Only this profile may use them, so `entry` leaves them out.
         let signIn: URLCredential?
+        let bang: String?
         var entry: Entry { Entry(url: url, incoming: incoming) }
     }
 
@@ -1448,7 +1474,7 @@ final class BrowserStore {
     func requestProfile(for url: URL, from tab: BrowserTab? = nil,
                         explicit: BrowserProfiles.Identity? = nil, newWindow: Bool = false,
                         input: String? = nil, query: String? = nil, prefersBundled: Bool = false,
-                        newTab: Bool = false, incoming: Bool = false, signIn: URLCredential? = nil) -> Bool {
+                        newTab: Bool = false, incoming: Bool = false, signIn: URLCredential? = nil, bang: String? = nil) -> Bool {
         guard !retired, let profiles, profiles.hasAlternatives,
               tab?.isPrivate != true, !privacy.alwaysOpenPrivateTabs,
               Entry.canRequestProfile(for: url)
@@ -1466,7 +1492,7 @@ final class BrowserStore {
         profilePrompt = ProfilePrompt(target: target, url: Kagi.withoutToken(url), explicit: explicit != nil,
                                       sourceID: tab?.id, newWindow: newWindow, input: input, query: query,
                                       prefersBundled: prefersBundled, newTab: newTab, incoming: incoming,
-                                      signIn: signIn)
+                                      signIn: signIn, bang: bang)
         return true
     }
 
@@ -1482,7 +1508,7 @@ final class BrowserStore {
         }
         guard let source = tabManager.tabs.first(where: { $0.id == id }), !source.isPrivate, !privacy.isLocked(source) else { return }
         submit(prompt.url, input: prompt.input, query: prompt.query, in: source,
-               prefersBundled: prompt.prefersBundled, routed: true, signIn: prompt.signIn)
+               prefersBundled: prompt.prefersBundled, routed: true, signIn: prompt.signIn, bang: prompt.bang)
     }
 
     var libraryDestination: BrowserSheet?
@@ -1845,22 +1871,36 @@ final class BrowserStore {
     }
 
     struct PastSearch: Codable, Sendable {
-        let query: String
+        let query: String?
+        let bang: String?
         let searchedAt: Date?
 
-        init(_ query: String) {
-            self.query = query
+        init(_ value: String, isBang: Bool) {
+            query = isBang ? nil : value
+            bang = isBang ? value : nil
             searchedAt = .now
+        }
+
+        /// Both kinds share clearing and storage but never evict or surface as each other.
+        static func recent(_ rows: [Self]) -> [Self] {
+            var queries = Set<String>(), keys = Set<String>()
+            return rows.filter { row in
+                if let key = row.bang { return keys.count < 8 && keys.insert(key).inserted }
+                guard let query = row.query, queries.count < 30 else { return false }
+                return queries.insert(query.lowercased()).inserted
+            }
         }
 
         init(from decoder: Decoder) throws {
             // Old lists were plain strings. A range must never guess their dates.
             if let legacy = try? decoder.singleValueContainer().decode(String.self) {
                 query = legacy
+                bang = nil
                 searchedAt = nil
             } else {
                 let row = try decoder.container(keyedBy: CodingKeys.self)
-                query = try row.decode(String.self, forKey: .query)
+                bang = try row.decodeIfPresent(String.self, forKey: .bang)
+                query = bang == nil ? try row.decode(String.self, forKey: .query) : nil
                 searchedAt = try row.decodeIfPresent(Date.self, forKey: .searchedAt)
             }
         }

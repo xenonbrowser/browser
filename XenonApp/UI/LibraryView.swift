@@ -836,19 +836,21 @@ struct LibraryRow: View {
     private var accessory: String?
     private var accessoryTitle: String?
     private var suggestion = false
+    private var minimumHeight: CGFloat?
     let title: Text
     var detail: String?
     var symbol = "globe"
     let action: () -> Void
 
     init(title: Text, detail: String? = nil, symbol: String = "globe", url: URL? = nil, status: String? = nil,
-         shortcuts: String? = nil, action: @escaping () -> Void) {
+         shortcuts: String? = nil, minimumHeight: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.site = url.flatMap(AddressSuggestions.site)
         self.status = status
         self.shortcuts = shortcuts
+        self.minimumHeight = minimumHeight
         self.action = action
     }
 
@@ -909,7 +911,7 @@ struct LibraryRow: View {
                 }
             }
             // The whole row opens the page, not only its words.
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: minimumHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .foregroundStyle(tint == nil && !suggestion ? Color.primary : theme.ink)

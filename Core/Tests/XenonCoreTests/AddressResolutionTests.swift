@@ -628,6 +628,14 @@ extension AddressResolutionTests {
     /// Serialized: these are the only tests that build a table, and one counts how many are built.
     @Suite("Bangs", .serialized)
     struct Bangs {
+        @Test func localBangsReplaceOrdinarySearchAndLibraryRows() {
+            for typed in ["!", "news !", "!gh xenon", "xenon !gh", "!git"] {
+                let sections = AddressSuggestionSections(typed: typed, engine: .standard, local: nil,
+                                                         openTabs: [], pastSearches: [], provider: ["old answer"])
+                #expect(sections.searches.isEmpty, "\(typed) should only offer local bang actions")
+            }
+        }
+
         // The shape scripts/third-party-bangs.js writes.
         private static let list = #"""
         [{"k":"plus","a":["p","alternate"],"n":"Plus","u":"https://example.com/?q={query}","h":"https://example.com/home","c":"Tech",
@@ -635,6 +643,50 @@ extension AddressResolutionTests {
          {"k":"raw","n":"Raw","u":"https://example.com/{query}","h":"https://example.com/","f":[]},
          {"k":"p","n":"Later","u":"https://later.example/{query}","h":"https://later.example/"}]
         """#
+
+        @Test func fillingABangPreservesQueryAndFirstWordPrecedence() throws {
+            for (input, expected) in [("!g", "!gh "), ("  !g  two words", "  !gh  two words"),
+                                      ("🎋 news   !g", "🎋 news   !gh"), ("!g news !w", "!gh news !w")] {
+                let token = try #require(BangResolver.token(in: input))
+                #expect(BangResolver.filling(token, with: "!gh") == expected)
+            }
+            #expect(BangResolver.token(in: "onedr0p/home-ops") == nil)
+            #expect(BangResolver.token(in: "middle !gh word") == nil)
+        }
+
+        @Test func previewsKeepTheDestinationButOmitPrivateValues() throws {
+            let shortcut = BangShortcut(key: "docs", name: "Docs",
+                destinationTemplate: "https://name:pass@docs.example/find?token=secret&q={query}#credentials",
+                homepage: try #require(URL(string: "https://docs.example/")))
+            let resolver = BangResolver(shortcuts: [shortcut])
+            for (input, expected) in [("!docs", "https://docs.example/"),
+                                      ("go !docs", "https://docs.example/find?q=go"),
+                                      ("!docs https://kagi.com/search?token=private", "https://docs.example")] {
+                let result = try #require(resolver.resolve(input))
+                #expect(result.preview(of: result.url) == expected)
+            }
+            #expect(resolver.resolve("!unknown go") == nil)
+        }
+
+        @Test @MainActor func suggestionsFollowTheActiveKeysAndIgnoreShadowedAliases() async throws {
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(Self.list.utf8))
+            let search = BangSearch(table: table)
+            var bangs = BangPreferences()
+            bangs.setFavorite(true, key: "p", table: table)
+            let resolver = BangResolver(table: table, bangs: bangs)
+            #expect(await resolver.suggestions(recent: ["raw", "p", "plus", "raw"]) == ["plus", "raw"])
+            #expect(await search.suggestions(for: "!alternate", bangs: bangs) == ["plus"])
+            let replacement = try BangShortcut.custom(key: "alternate", name: "Other", template: "https://other.example/{query}")
+            bangs.save(replacement, table: table)
+            #expect(await search.suggestions(for: "!alternate", bangs: bangs) == ["alternate"])
+            bangs.delete(try #require(table["plus"]), table: table)
+            #expect(await search.suggestions(for: "!plus", bangs: bangs).isEmpty)
+            let removed = BangResolver(table: table, bangs: bangs)
+            #expect(await removed.suggestions(recent: ["plus", "raw"]) == ["raw"])
+            #expect(removed.resolve("!p search") == nil)
+            let defaults = BangResolver(table: .builtIn)
+            #expect(await defaults.suggestions(recent: []) == ["kagi", "g", "ddg", "b"])
+        }
 
         @Test func profileBangsOverrideAndRestoreTheSelectedEngine() throws {
             var profile = try JSONDecoder().decode(BrowserPreferences.self, from: Data("{}".utf8))
@@ -912,18 +964,24 @@ extension AddressResolutionTests {
 
         #if !SWIFT_PACKAGE
         // Only a built app holds the list the build wrote.
-        @Test func theBundledListOpensSitesWithoutASearchEngine() async throws {
+        @Test @MainActor func theBundledListOpensSitesWithoutASearchEngine() async throws {
             let file = try #require(Bundle.main.url(forResource: "Bangs", withExtension: "json", subdirectory: "KagiBangs"))
             let bangs = try JSONDecoder().decode([BangShortcut].self, from: Data(contentsOf: file))
             #expect(bangs.count > 10_000)
             #expect(bangs.filter { $0.destination(for: "xenon") == nil }.map(\.key) == [])
 
             await BangTable.loading.value
+            let page = BangSearch(table: .shared)
+            let keys = await page.suggestions(for: "!git", bangs: .init())
+            #expect(keys.first == "gh")
+            #expect(keys.count <= 8)
+            #expect(keys.contains("ghrepo") && keys.contains("ghus"))
             for engine in SearchEngine.builtIn {
                 let resolver = BrowserAddressResolver(searchEngine: engine)
                 for (typed, address) in [
                     ("!gh xenon", "https://github.com/search?q=xenon"), ("xenon !gh", "https://github.com/search?q=xenon"),
                     ("!sr news", "https://www.reddit.com/r/news"), ("news !sr", "https://www.reddit.com/r/news"),
+                    ("!ghr onedr0p/home-ops", "https://github.com/onedr0p/home-ops"),
                     ("!w xenon", "https://wikipedia.org/w/index.php?search=xenon"),
                     ("xenon !imdb", "https://www.imdb.com/find?s=all&q=xenon"),
                     ("xenon !yt", "https://www.youtube.com/results?search_query=xenon"),

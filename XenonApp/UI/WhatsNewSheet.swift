@@ -155,28 +155,6 @@ struct WhatsNewSheet: View {
             .accessibilityHidden(true)
     }
 
-    private func bangText(_ key: String) -> Text {
-        Text(verbatim: BangShortcut.inText(key)).fontWeight(.bold).foregroundStyle(theme.tint)
-    }
-
-    /// A typed search in a field like the address bar's, and the site it opens.
-    private func bangSample(_ typed: LocalizedStringKey, opens site: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(typed).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(theme.paper, in: .rect(cornerRadius: 22))
-            Label(site, systemImage: "arrow.turn.down.right")
-                .font(.subheadline.weight(.semibold))
-                .padding(.leading, 14)
-        }
-        .multilineTextAlignment(.leading)
-        .accessibilityElement(children: .combine)
-    }
-
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
         case .settingsGroups:
@@ -198,13 +176,7 @@ struct WhatsNewSheet: View {
             .xenonPanel()
             .allowsHitTesting(false)
         case .bangs:
-            VStack(alignment: .leading, spacing: 18) {
-                bangSample("\(bangText("w")) northern lights", opens: "Wikipedia")
-                bangSample("dune \(bangText("imdb"))", opens: "IMDb")
-            }
-            .padding(18)
-            .frame(maxWidth: 350)
-            .xenonPanel()
+            BangExamples()
         case .profiles:
             let switchSample = {
                 withAnimation(motion) { sampleWork.toggle() }

@@ -419,6 +419,31 @@ final class BrowserRetentionTests: XCTestCase {
         }
     }
 
+    func testRecentBangsRespectRecordingRulesAndHistoryClearing() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let other = browser.tabManager.newTab(isPrivate: true, select: false)
+        for index in 0...9 {
+            let key = "item\(index)"
+            browser.profile.preferences.bangs.save(try .custom(key: key, name: key, template: "https://\(key).example/{query}"))
+            browser.navigate("!\(key) words", in: tab)
+        }
+        browser.navigate("again !item5", in: tab)
+        browser.navigate("!item0 hidden", in: other)
+        browser.privacy.addUnrecordedSite("item1.example")
+        browser.navigate("!item1 excluded", in: tab)
+        let expected = ["item5", "item9", "item8", "item7", "item6", "item4", "item3", "item2"]
+        XCTAssertEqual(browser.library.suggestedActivity(in: tab).bangs, expected)
+        XCTAssertTrue(browser.library.suggestedActivity(in: other).bangs.isEmpty)
+        XCTAssertTrue(browser.profile.pastSearches.isEmpty)
+        browser.privacy.addUnrecordedSite("item5.example")
+        XCTAssertEqual(browser.library.suggestedActivity(in: tab).bangs, Array(expected.dropFirst()))
+        browser.library.clearHistory()
+        XCTAssertTrue(browser.profile.searchHistory.isEmpty)
+    }
+
     func testRangeClearUsesCloseAndSearchTimesAcrossLaunches() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -429,6 +454,8 @@ final class BrowserRetentionTests: XCTestCase {
         let original = await fixture.browser()
         let tab = try XCTUnwrap(original.tabManager.selectedTab)
         original.library.rememberSearch("recent", in: tab)
+        original.navigate("!gh recent", in: tab)
+        XCTAssertFalse(original.library.suggestedActivity(in: tab).bangs.isEmpty)
         original.tabManager.close(original.tabManager.newTab(url: recent))
         await original.tabManager.noteLeaving().value
 
@@ -442,6 +469,7 @@ final class BrowserRetentionTests: XCTestCase {
         let reopened = await fixture.browser()
         XCTAssertEqual(reopened.tabManager.recentlyClosed.map(\.url), [old])
         XCTAssertEqual(reopened.profile.pastSearches, ["legacy"])
+        XCTAssertTrue(reopened.profile.searchHistory.compactMap(\.bang).isEmpty)
     }
 
     func testRangeClearFiltersLiveUndoAndDisconnectedWindows() async throws {

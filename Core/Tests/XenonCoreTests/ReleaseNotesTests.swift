@@ -114,7 +114,7 @@ struct ReleaseNotesTests {
         #expect(history.update(ReleaseNotes.highlights, running: "1.10.0", last: "1.9.1", usedBefore: true).map(\.id) == ["bangs"])
         history.dismiss()
         let settings = history.update(ReleaseNotes.highlights, running: "1.10.1", last: "1.10.0", usedBefore: true)
-        #expect(settings.map(\.id) == ["settings-groups"])
+        #expect(settings.map(\.id) == ["settings-groups", "bangs-in-one-tap"])
         #expect(settings.first?.control == nil)
     }
     #endif

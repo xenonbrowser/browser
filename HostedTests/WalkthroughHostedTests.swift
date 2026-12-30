@@ -170,6 +170,9 @@ final class WalkthroughHostedTests: HostedView {
         for group in SettingsPage.groups {
             try await awaitElement(group.title, in: window)
         }
+        try await press("Next", in: window)
+        try await awaitElement("Bangs in One Tap", in: window)
+        try await awaitElement("!w northern lights, Wikipedia, wikipedia.org", in: window)
         try await dismiss(window, finishing: false)
         try await awaitElement("Replay Walkthrough", in: window)
     }
@@ -327,7 +330,7 @@ final class WalkthroughHostedTests: HostedView {
         XCTAssertNotNil(place.wholeMatch(of: /Left edge, \d+% down/))
         try await turn("Move the buttons", in: window)
         try await awaitElement("Bangs", in: window)
-        for name in ["!g Google", "!ddg DuckDuckGo", "!w Wikipedia", "!gh GitHub"] {
+        for name in ["!w northern lights, Wikipedia, wikipedia.org", "dune !imdb, IMDb, www.imdb.com"] {
             try await awaitElement(name, in: window)
         }
         for title in ["Bangs", "Tab groups and Search Tabs", "Tab layout", "Website Settings",

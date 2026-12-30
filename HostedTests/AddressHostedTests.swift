@@ -3,7 +3,7 @@ import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
-import XenonCore
+@testable import XenonCore
 
 final class AddressHostedTests: HostedView {
     func testNarrowAddressMakesRoomForTheHostBeforeTheProfile() async throws {
@@ -268,8 +268,96 @@ final class AddressHostedTests: HostedView {
         XCTAssertTrue(HostedAccessibility.activate(button))
     }
 
+    func testBangFavoriteFillsOnlyTheShortcutAndPreviewsTheCurrentQuery() async throws {
+        let host = try await HostedBrowser(in: self)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let bang = try BangShortcut.custom(key: "docs", name: "Docs", template: "https://docs.example/find?q={query}")
+        host.browser.profile.preferences.bangs.save(bang)
+        host.browser.profile.preferences.bangs.setFavorite(true, key: bang.key)
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        field.insertText("two words")
+        try await insertBang(in: window)
+        try await awaitCondition("Inserted trailing bang") { field.text == "two words !" }
+        try await commitDisplay(of: window)
+        XCTAssertNil(accessible("two words !, Search", in: window), "A bang must offer local shortcuts instead of Search")
+        try await press("Fill in !docs, Docs", in: window)
+        try await awaitCondition("Focused completion") {
+            field.isFirstResponder && field.text == "two words !docs" && field.selectedRange == NSRange(location: 15, length: 0)
+        }
+        try await awaitElement("Open Docs, https://docs.example/find?q=two%20words", in: window)
+        XCTAssertNil(tab.url)
+        XCTAssertTrue(host.browser.profile.searchHistory.isEmpty)
+    }
+
+    func testBangPreviewRejectsReplacedCatalogAndOpensTheCurrentAlias() async throws {
+        let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
+        let work = host.profiles.create(name: "Work")
+        host.profiles.setWebsite("github.com", profile: work.uuidString)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        field.insertText("!git")
+        try await press("Fill in !ghr, GitHub Repo", in: window)
+        try await awaitCondition("Ready to enter a repository") {
+            field.text == "!ghr " && field.isFirstResponder && field.selectedRange == NSRange(location: 5, length: 0)
+        }
+        field.insertText("onedr0p/home-ops")
+        let label = "Open GitHub Repo, https://github.com/onedr0p/home-ops"
+        let old = try await settledElement(label, in: window)
+        let override = try BangShortcut.custom(key: "ghr", name: "Work", template: "https://work.example/{query}")
+        host.browser.profile.preferences.bangs.save(override)
+        _ = HostedAccessibility.activate(old)
+        try await awaitElement("Open Work, https://work.example/onedr0p%2Fhome-ops", in: window)
+        XCTAssertNil(host.browser.profilePrompt)
+        XCTAssertTrue(field.isFirstResponder)
+        host.browser.profile.preferences.bangs.delete(override)
+        try await press(label, in: window)
+        try await awaitCondition("Preview routed to the repository") {
+            host.browser.profilePrompt?.url.absoluteString == "https://github.com/onedr0p/home-ops"
+        }
+    }
+
+    func testBangReturnAndProfileSwitchDoNotWaitForMatching() async throws {
+        let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
+        let gate = AsyncStream<Void>.makeStream()
+        let table = BangTable.shared
+        let index = Task {
+            for await _ in gate.stream { break }
+            return await BangIndex.build(table)
+        }
+        defer { gate.continuation.finish() }
+        let browser = host.browser
+        browser.library.bangSearch = BangSearch(table: table, index: index)
+        let work = host.profiles.create(name: "Work")
+        host.profiles.setWebsite("github.com", profile: work.uuidString)
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let window = try host.mount(.browser)
+        let field = try await edit(tab, in: window)
+        field.insertText("!gh")
+        try await awaitElement("Open GitHub, https://github.com", in: window)
+        field.insertText(" news")
+        try await awaitElement("Open GitHub, https://github.com/search?q=news", in: window)
+        field.insertText("\n")
+        try await awaitCondition("Go routed while matching was suspended") {
+            browser.profilePrompt?.url.absoluteString == "https://github.com/search?q=news"
+        }
+        browser.profilePrompt = nil
+        await host.scene.select(work)
+        await host.browser.tabManager.finishRestoration()
+        XCTAssertEqual(host.browser.profile.id, work)
+        gate.continuation.finish()
+        _ = await index.value
+        try await awaitElement("Address", in: window)
+        XCTAssertNil(accessible("Fill in !gh, GitHub", in: window))
+        XCTAssertTrue(host.browser.profile.searchHistory.isEmpty)
+    }
+
     func testBangReplacesSelectedTextAndKeepsThePrivateDraftFocused() async throws {
         let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
         let tab = host.browser.tabManager.newTab(isPrivate: true)
         tab.wantsAddressFocus = false
         try await host.load(article())
@@ -287,14 +375,14 @@ final class AddressHostedTests: HostedView {
         try await insert(expect: "!", caret: 1)
         XCTAssertEqual(taps, 1)
         field.insertText("sr news")
-        try await awaitElement("!sr news, Search", in: window)
+        try await awaitElement("Open Reddit subreddit, https://www.reddit.com/r/news", in: window)
         try await press("Clear address", in: window)
         try await awaitNoElement("Clear address", in: window)
         field.insertText("news   ")
         try await commitDisplay(of: window)
         try await insert(expect: "news !", caret: 6)
         field.insertText("sr")
-        try await awaitElement("news !sr, Search", in: window)
+        try await awaitElement("Open Reddit subreddit, https://www.reddit.com/r/news", in: window)
         field.selectedRange = NSRange(location: 0, length: 4)
         try await commitDisplay(of: window)
         try await insert(expect: "! !sr", caret: 1)
@@ -306,6 +394,7 @@ final class AddressHostedTests: HostedView {
 
     func testBangDiscardsTheCompletedSuffixAndSubmitsTheEditedSearch() async throws {
         let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
         let work = host.profiles.create(name: "Work")
         host.profiles.setWebsite("github.com", profile: work.uuidString)
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
@@ -317,13 +406,15 @@ final class AddressHostedTests: HostedView {
             field.text == "wikip !" && field.selectedRange == NSRange(location: 7, length: 0) && field.isFirstResponder
         }
         field.insertText("gh")
-        try await awaitElement("wikip !gh, Search", in: window)
+        try await awaitElement("Open GitHub, https://github.com/search?q=wikip", in: window)
         field.insertText("\n")
         try await awaitCondition("Go offered the GitHub search to Work") { host.browser.profilePrompt != nil }
         XCTAssertEqual(host.browser.profilePrompt?.url.absoluteString, "https://github.com/search?q=wikip")
+        XCTAssertTrue(host.browser.profile.searchHistory.isEmpty, "A profile prompt isn't a submission")
     }
 
     func testHiddenBangButtonLeavesManualBangsAvailable() async throws {
+        await BangTable.loading.value
         let host = try await HostedBrowser(in: self) {
             $0.defaults.set(false, forKey: "xenon.address.showBangButton")
             $0.defaults.set(true, forKey: ToolbarOptions.standardKeyboardKey)
@@ -340,7 +431,7 @@ final class AddressHostedTests: HostedView {
             XCTAssertEqual(field.keyboardType, .default)
             let query = isPrivate ? "news !sr" : "!sr news"
             field.insertText(query)
-            try await awaitElement(query + ", Search", in: window)
+            try await awaitElement("Open Reddit subreddit, https://www.reddit.com/r/news", in: window)
             try await press("Cancel", in: window)
             try await awaitNoElement("Cancel", in: window)
             hostedScene.dismantleWindows()
