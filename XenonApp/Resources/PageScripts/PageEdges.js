@@ -223,7 +223,8 @@ authorDark => {
     });
     await Promise.all(inView.map(image => image.decode().catch(() => {})));
     globalThis.__xenonSetDark?.settle();
-    await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+    // Two frames draw the pictures. The band's colour is reported within them, before the page shows.
+    await globalThis.__xenonSettledBackground();
     bridge.postMessage('pictured');
   })();
 }
