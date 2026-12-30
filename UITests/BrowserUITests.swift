@@ -84,9 +84,11 @@ extension XCUIElement {
 
     /// XCTest can report the app idle while a control still slides after a keyboard or overlay leaves, then tap
     /// where it was. Read only the frame, a quarter second apart: XCTest's predicate wait read it again only after a
-    /// whole second, which every press on the toolbar handle paid before the editor opened.
+    /// whole second, which every press on the toolbar handle paid before the editor opened. One read says nothing about
+    /// movement, and on a loaded iPad one took longer than the ceiling (XEN-966), so the ceiling starts at the second.
     func waitForRest(file: StaticString = #filePath, line: UInt = #line) {
-        var previous = CGRect.null
+        var previous = frame
+        RunLoop.current.run(until: .now.addingTimeInterval(0.25))
         XCTAssertTrue(settles {
             let frame = self.frame
             defer { previous = frame }
@@ -94,10 +96,10 @@ extension XCUIElement {
         }, "\(self) kept moving", file: file, line: line)
     }
 
-    /// Taps a control in a web page once WebKit has drawn it. A short page reaches the accessibility tree at its
-    /// commit, up to a second before WebKit draws it on a hosted iPad, and WebKit drops a touch on a page it has not
-    /// drawn yet: the link opened nothing and the field took no focus. The tap goes to the center, since XCTest can
-    /// return (-1, -1) for a visible web control in a new window.
+    /// Taps a control in a web page once WebKit has drawn that page. A page reaches the accessibility tree at its
+    /// commit, up to a second before WebKit draws it on a hosted iPad, and WebKit drops a touch until then: the link
+    /// opened nothing and the field took no focus. The tap goes to the center, since XCTest can return (-1, -1) for a
+    /// visible web control in a new window.
     func tapInPage(file: StaticString = #filePath, line: UInt = #line) {
         waitUntilDrawn(file: file, line: line)
         waitForRest(file: file, line: line)
@@ -111,20 +113,13 @@ extension XCUIElement {
         swipeUp()
     }
 
+    /// Xenon reports the drawing, since the display cannot show it: the page being left stays on screen until then, and
+    /// its Next button stood exactly where the new page listed Password (XEN-966). A page Xenon has let WebKit show
+    /// can already list its controls, so wait from there.
     private func waitUntilDrawn(file: StaticString, line: UInt) {
-        XCTAssertTrue(settles { self.exists && self.isDrawn }, "WebKit never drew \(self)", file: file, line: line)
-    }
-
-    /// Whether the display shows more than one color where the control is. A page WebKit has not drawn is one flat color,
-    /// and an empty field adds only a pale edge.
-    private var isDrawn: Bool {
-        let screen = XCUIScreen.main.screenshot().image, frame = frame
-        guard !frame.isEmpty, let shown = try? pixels(width: Int(frame.width), height: Int(frame.height), drawing: { context in
-            UIGraphicsPushContext(context)
-            defer { UIGraphicsPopContext() }
-            screen.draw(at: CGPoint(x: -frame.minX, y: -frame.minY))
-        }), let first = shown.first else { return false }
-        return shown.contains { $0 != first }
+        let undrawn = XCUIApplication().webViews
+            .matching(NSPredicate(format: "identifier IN {'Page.allowed', 'Page.committed'}")).firstMatch
+        XCTAssertTrue(settles { self.exists && !undrawn.exists }, "WebKit never drew \(self)", file: file, line: line)
     }
 
     /// Answers an alert with this button. An alert reaches the accessibility tree while it still opens, and XCTest
@@ -959,7 +954,8 @@ class BrowserUITests: XCTestCase {
 
     /// A web view whose navigation reached `stage` or a later one, in the order BrowserTab marks them.
     func page(reaching stage: String) -> XCUIElement {
-        let stages = ["Page.ready", "Page.asked", "Page.requested", "Page.started", "Page.allowed", "Page.committed"]
+        let stages = ["Page.ready", "Page.asked", "Page.requested", "Page.started", "Page.allowed", "Page.committed",
+                      "Page.drawn"]
         return app.webViews.matching(NSPredicate(format: "identifier IN %@", Array(stages.drop { $0 != stage })))
             .firstMatch
     }
@@ -991,7 +987,7 @@ class BrowserUITests: XCTestCase {
     /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
     /// appeared. Name the stage it stopped at: Xenon prepares the page's scripts before it allows the response.
     private func awaitCommit(_ origin: LocalPageFixture, from mark: Int, file: StaticString, line: UInt) {
-        guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else {
+        guard !page(reaching: "Page.committed").appears() else {
             origin.mark("committed")
             // The first pages after a simulator boots commit slowest (XEN-315), and a passing test reports no stages,
             // so the result bundle keeps the timeline of the first ten commits each test process waits for here,
