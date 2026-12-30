@@ -826,6 +826,177 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertEqual(result as? String, "First choice")
     }
 
+    /// A sheet whose dismissal ends only when the test says so.
+    private final class HeldSheet: UIViewController, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
+        private var closing: (any UIViewControllerContextTransitioning)?
+
+        func close(in test: HostedView) async throws {
+            dismiss(animated: true)
+            try await test.awaitCondition("Sheet started closing") { self.isBeingDismissed && self.closing != nil }
+        }
+
+        func finishClosing() {
+            view.removeFromSuperview()
+            closing?.completeTransition(true)
+            closing = nil
+        }
+
+        func animationController(forDismissed dismissed: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { self }
+        func transitionDuration(using context: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0 }
+        func animateTransition(using context: any UIViewControllerContextTransitioning) { closing = context }
+    }
+
+    private final class FrameReader: NSObject, WKScriptMessageHandler {
+        var frame: WKFrameInfo?
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            frame = message.frameInfo
+        }
+    }
+
+    /// A page under an open sheet, and the calls WebKit makes for its `alert`, `confirm` and `prompt`.
+    private struct SheetedPage {
+        let browser: BrowserStore
+        let window: UIWindow
+        let tab: BrowserTab
+        let web: WKWebView
+        let frame: WKFrameInfo
+        let sheet: HeldSheet
+
+        @MainActor func alert(_ reply: @escaping @MainActor (String) -> Void) {
+            tab.webView(web, runJavaScriptAlertPanelWithMessage: "Saved", initiatedByFrame: frame) { reply("closed") }
+        }
+        @MainActor func confirm(_ reply: @escaping @MainActor (Bool) -> Void) {
+            tab.webView(web, runJavaScriptConfirmPanelWithMessage: "Delete?", initiatedByFrame: frame, completionHandler: reply)
+        }
+        @MainActor func prompt(_ reply: @escaping @MainActor (String?) -> Void) {
+            tab.webView(web, runJavaScriptTextInputPanelWithPrompt: "Name", defaultText: "First", initiatedByFrame: frame,
+                        completionHandler: reply)
+        }
+    }
+
+    private func sheetedPage(privateTab: Bool = false) async throws -> SheetedPage {
+        let host = try await toolbarBrowser("tabs,handle")
+        if privateTab {
+            await host.browser.privacy.setPrivateLock(true)
+            host.browser.tabManager.newTab(isPrivate: true).wantsAddressFocus = false
+        }
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: portrait)
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        let reader = FrameReader()
+        web.configuration.userContentController.add(reader, name: "frame")
+        defer { web.configuration.userContentController.removeScriptMessageHandler(forName: "frame") }
+        _ = try await web.evaluateJavaScript("webkit.messageHandlers.frame.postMessage(0); 0")
+        try await awaitCondition("Page mounted") { web.window === window && reader.frame != nil }
+        let sheet = HeldSheet()
+        sheet.modalPresentationStyle = .custom
+        sheet.transitioningDelegate = sheet
+        try XCTUnwrap(window.rootViewController).present(sheet, animated: false)
+        addTeardownBlock { @MainActor in sheet.finishClosing() }
+        try await awaitCondition("Sheet open") { sheet.viewIfLoaded?.window != nil && !sheet.isBeingPresented }
+        return try SheetedPage(browser: host.browser, window: window, tab: tab, web: web,
+                               frame: XCTUnwrap(reader.frame), sheet: sheet)
+    }
+
+    func testPageAlertAppearsOnceAClosingSheetHasGone() async throws {
+        let page = try await sheetedPage()
+        var replies: [String] = []
+        try await page.sheet.close(in: self)
+        page.alert { replies.append($0) }
+        XCTAssertEqual(replies, [], "The page's alert was dropped")
+        page.sheet.finishClosing()
+        try await answer("OK", in: page.window) { XCTAssertEqual($0.message, "Saved") }
+        XCTAssertEqual(replies, ["closed"])
+    }
+
+    func testPageConfirmAppearsOnceAClosingSheetHasGone() async throws {
+        let page = try await sheetedPage()
+        var replies: [Bool] = []
+        try await page.sheet.close(in: self)
+        page.confirm { replies.append($0) }
+        XCTAssertEqual(replies, [], "The page heard Cancel, which nobody chose")
+        page.sheet.finishClosing()
+        try await answer("OK", in: page.window) { XCTAssertEqual($0.message, "Delete?") }
+        XCTAssertEqual(replies, [true])
+    }
+
+    func testPagePromptAppearsOnceAClosingSheetHasGone() async throws {
+        let page = try await sheetedPage()
+        var replies: [String?] = []
+        try await page.sheet.close(in: self)
+        page.prompt { replies.append($0) }
+        XCTAssertEqual(replies, [], "The page heard Cancel, which nobody chose")
+        page.sheet.finishClosing()
+        try await answer("OK", in: page.window) { XCTAssertEqual($0.message, "Name") }
+        XCTAssertEqual(replies, ["First"])
+    }
+
+    func testPageQuestionsUnderAnOpenSheetAreCancelledAtOnce() async throws {
+        let page = try await sheetedPage()
+        var replies: [String] = []
+        page.alert { replies.append($0) }
+        page.confirm { replies.append("\($0)") }
+        page.prompt { replies.append($0 ?? "none") }
+        XCTAssertEqual(replies, ["closed", "false", "none"])
+        XCTAssertIdentical(page.window.rootViewController?.presentedViewController, page.sheet)
+    }
+
+    /// Asks while the sheet closes, ends the question with `event`, then lets the sheet go.
+    private func cancelsWaitingQuestion(privateTab: Bool = false, file: StaticString = #filePath, line: UInt = #line,
+                                        by event: (SheetedPage) -> Void) async throws -> SheetedPage {
+        let page = try await sheetedPage(privateTab: privateTab)
+        var replies: [Bool] = []
+        try await page.sheet.close(in: self)
+        page.confirm { replies.append($0) }
+        XCTAssertEqual(replies, [], "The question never waited", file: file, line: line)
+        event(page)
+        try await awaitCondition("Cancelled the waiting question", file: file, line: line) { !replies.isEmpty }
+        page.sheet.finishClosing()
+        try await awaitCondition("Sheet gone", file: file, line: line) { page.sheet.presentingViewController == nil }
+        try await commitDisplay(of: page.window)
+        XCTAssertNil(page.window.rootViewController?.presentedViewController, "The ended question appeared", file: file, line: line)
+        XCTAssertEqual(replies, [false], file: file, line: line)
+        return page
+    }
+
+    func testClosingATabCancelsItsWaitingQuestion() async throws {
+        _ = try await cancelsWaitingQuestion { $0.browser.tabManager.close($0.tab) }
+    }
+
+    func testLockingATabCancelsItsWaitingQuestion() async throws {
+        let page = try await cancelsWaitingQuestion(privateTab: true) { $0.browser.noteBackgrounding() }
+        XCTAssertTrue(page.browser.privacy.isLocked(page.tab))
+    }
+
+    func testLeavingAPageCancelsItsWaitingQuestion() async throws {
+        _ = try await cancelsWaitingQuestion { $0.tab.reload() }
+    }
+
+    func testBackgroundingCancelsAWaitingQuestion() async throws {
+        _ = try await cancelsWaitingQuestion { $0.browser.noteBackgrounding() }
+    }
+
+    func testSwitchingTabsCancelsTheWaitingQuestion() async throws {
+        _ = try await cancelsWaitingQuestion {
+            $0.browser.tabManager.newTab(isPrivate: false).wantsAddressFocus = false
+        }
+    }
+
+    func testBackgroundingKeepsAQuestionAlreadyOnScreen() async throws {
+        let page = try await sheetedPage()
+        var replies: [Bool] = []
+        try await page.sheet.close(in: self)
+        page.sheet.finishClosing()
+        try await awaitCondition("Sheet gone") { page.sheet.presentingViewController == nil }
+        page.confirm { replies.append($0) }
+        _ = try await presentedController(UIAlertController.self, in: page.window)
+        page.browser.noteBackgrounding()
+        XCTAssertEqual(replies, [], "Leaving Xenon answered a question the person can still see")
+        try await answer("OK", in: page.window)
+        XCTAssertEqual(replies, [true])
+    }
+
     func testInterruptedDownloadOffersRetryAndReplacesTheFailure() async throws {
         let name = "Notes-\(UUID().uuidString).txt", bytes = Data(repeating: 65, count: 16384)
         let file = "/" + name

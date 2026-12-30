@@ -103,6 +103,12 @@ final class TabPageDialogs: TabController {
         answer?.finish(nil)
     }
 
+    /// Ends a question still waiting for a closing sheet. One already on screen stays for the person's return.
+    func cancelWaitingPanel() {
+        guard let panel, panel.presentingViewController == nil else { return }
+        answer?.finish(nil)
+    }
+
     /// Dismisses the page's modal once its tab has left both panes. Panes swap tabs one at a time, so this looks after both.
     func cancelHiddenPanel() {
         guard panel != nil else { return }

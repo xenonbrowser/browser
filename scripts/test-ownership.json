@@ -246,6 +246,18 @@
       "XenonTests/BrowserPrivacyTests/testPageBeingLeftCannotUseTheNextSitesLocationChoice",
       "XenonTests/BrowserPrivacyTests/testChangingLocationReloadsOnlyAPageThatHeardAnotherAnswer"
     ],
+    "pageQuestions": [
+      "XenonTests/PageToolsHostedTests/testPageAlertAppearsOnceAClosingSheetHasGone",
+      "XenonTests/PageToolsHostedTests/testPageConfirmAppearsOnceAClosingSheetHasGone",
+      "XenonTests/PageToolsHostedTests/testPagePromptAppearsOnceAClosingSheetHasGone",
+      "XenonTests/PageToolsHostedTests/testPageQuestionsUnderAnOpenSheetAreCancelledAtOnce",
+      "XenonTests/PageToolsHostedTests/testClosingATabCancelsItsWaitingQuestion",
+      "XenonTests/PageToolsHostedTests/testLockingATabCancelsItsWaitingQuestion",
+      "XenonTests/PageToolsHostedTests/testLeavingAPageCancelsItsWaitingQuestion",
+      "XenonTests/PageToolsHostedTests/testBackgroundingCancelsAWaitingQuestion",
+      "XenonTests/PageToolsHostedTests/testSwitchingTabsCancelsTheWaitingQuestion",
+      "XenonTests/PageToolsHostedTests/testBackgroundingKeepsAQuestionAlreadyOnScreen"
+    ],
     "serverSignIn": [
       "XenonTests/BrowserFlowHostedTests/testServerSignInAsksAgainAfterAWrongPassword",
       "XenonTests/BrowserFlowHostedTests/testServerSignInAppearsWhenABookmarkClosesTheLibrary",
@@ -948,7 +960,8 @@
     ],
     "Browser/TabPageDialogs": [
       "@siteLocation",
-      "@serverSignIn"
+      "@serverSignIn",
+      "@pageQuestions"
     ],
     "Browser/TabSnapshotController": [
       "XenonTests/BrowserSessionTests/testPostUncoverDiagnosticsOnlyDescribeXenonPagesWithoutSignInDetails",
