@@ -1038,6 +1038,37 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertFalse(authorized)
     }
 
+    func testDarkPageWaitsForLinkedSheetToJoinDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let local = try LocalPageFixture { _ in ("text/css", Data("body{color:navy}".utf8)) }
+        let address = try local.url("/colors.css")
+        // WebKit can expose link.sheet during parsing before it appears in document.styleSheets.
+        // Hold back that list until the real parser reaches interactive.
+        let html = """
+            <link rel="stylesheet" href="\(address)">
+            <script>
+              const link = document.querySelector('link');
+              const sheets = document.styleSheets;
+              Object.defineProperty(document, 'styleSheets', {
+                get: () => document.readyState === 'loading' ? [] : sheets
+              });
+              window.atStart = [document.readyState, !!link.sheet, document.styleSheets.length];
+              window.result = \(PageScripts.app.call("StylesheetAccess", "link.href"));
+            </script><body>Form</body>
+            """
+        await completedNavigation(of: tab) { view.loadHTMLString(html, baseURL: address.deletingLastPathComponent()) }
+        let start = try await view.evaluateJavaScript("window.atStart.join(',')")
+        XCTAssertEqual(start as? String, "loading,true,0")
+        let allowed = try await view.callAsyncJavaScript("return await window.result", contentWorld: .page)
+        XCTAssertEqual(allowed as? Bool, true, "WebKit listed the linked stylesheet after parsing")
+    }
+
     func testDarkPageImportsFromAnOpaqueSheetRespectWebKitRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

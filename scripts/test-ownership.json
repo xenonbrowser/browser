@@ -439,6 +439,8 @@
       "XenonTests/SessionDarkPageTests/testOffOnlySamplesMainFrameEdgesOncePerPaint",
       "XenonTests/SessionDarkPageTests/testToggleReachesAFrameStillLoadingAnImage",
       "XenonTests/SessionDarkPageTests/testLiveDarkPageKeepsEmbeddedTextReadable",
+      "XenonTests/SessionDarkPageTests/testLateFrameStaysDarkWhileReloading",
+      "XenonTests/BrowserPrivacyTests/testDarkPageWaitsForLinkedSheetToJoinDocument",
       "XenonTests/SessionDarkPageTests/testTurningDarkPagesBackOnReleasesOccupiedSlots",
       "XenonTests/SessionDarkPageTests/testRemovingAFrameReleasesItsStylesheetSlots",
       "XenonTests/SessionDarkPageTests/testNativeStylesheetBudgetBelongsToTheDocument",

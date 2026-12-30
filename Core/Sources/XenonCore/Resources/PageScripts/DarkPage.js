@@ -1,5 +1,29 @@
-(loadEngine, channel, isDark) => (apply => {
+(loadEngine, channel, isDark) => (transform => {
   const appearance = matchMedia('(prefers-color-scheme: dark)');
+  // WebKit paints the initial about:blank canvas white when its scheme
+  // differs from the dark iframe. Match just that empty document. Navigation
+  // replaces it, and the incoming document makes its own theme decision.
+  const tinted = new WeakSet();
+  function matchBlankFrame(frame, dark) {
+    const doc = frame.contentDocument;
+    if (doc?.URL !== 'about:blank' || !doc.documentElement) return;
+    const root = doc.documentElement;
+    if (!dark) {
+      if (tinted.delete(root) && root.style.colorScheme === 'dark') root.style.removeProperty('color-scheme');
+    } else if (/^https?:/.test(frame.src) && !frame.hasAttribute('srcdoc') &&
+               !doc.body?.hasChildNodes() && !root.style.colorScheme) {
+      root.style.colorScheme = 'dark';
+      tinted.add(root);
+    }
+  }
+  function apply(enabled) {
+    const wasDark = !!globalThis.DarkReader?.isEnabled();
+    const dark = transform(enabled);
+    if (dark !== wasDark && window.length) {
+      for (const frame of document.getElementsByTagName('iframe')) matchBlankFrame(frame, dark);
+    }
+    return dark;
+  }
   function authorDark() {
     // Ask WebKit for the cascaded root value, including cross-origin styles. Dark Reader
     // forces dark !important and rewrites site rules. Exclude its sheets for this synchronous
@@ -44,6 +68,17 @@
   };
   const source = node => node?.matches?.('style:not(.darkreader), link[rel~="stylesheet" i], meta[name="color-scheme" i]');
   const changes = new MutationObserver(records => {
+    if (window.length && globalThis.DarkReader?.isEnabled()) {
+      for (const {target, attributeName, addedNodes} of records) {
+        if (attributeName === 'src' && target.localName === 'iframe') matchBlankFrame(target, true);
+        for (const node of addedNodes) {
+          if (node.localName === 'iframe') matchBlankFrame(node, true);
+          else if (node.firstElementChild) {
+            for (const frame of node.getElementsByTagName('iframe')) matchBlankFrame(frame, true);
+          }
+        }
+      }
+    }
     if (records.some(({target, type, attributeName, addedNodes, removedNodes}) => {
       if (type === 'attributes' && target === document.documentElement)
         return !attributeName.startsWith('data-darkreader');
@@ -62,7 +97,7 @@
       if (requested) {
         changes.observe(document.documentElement, {attributes: true});
         changes.observe(document, {subtree: true, childList: true, characterData: true,
-          attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
+          attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled', 'src']});
         appearance.addEventListener('change', refresh);
         document.addEventListener(changed, refresh);
         // WebKit can start either world first. Ask now and again if the page starts later.

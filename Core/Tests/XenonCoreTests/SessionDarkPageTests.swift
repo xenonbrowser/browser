@@ -628,6 +628,61 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         XCTAssertEqual(reports as? [String], ["themed", "rgb(24, 26, 27)", "pictured", "rgb(255, 255, 255)"])
     }
 
+    func testLateFrameStaysDarkWhileReloading() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let requested = expectation(description: "Sign-in frame requested")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let form = try LocalPageFixture { _ in
+            requested.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Frame did not resume") }
+            return ("text/html", Data("<body style='background:navy;color:white'>Account</body>".utf8))
+        }
+        let site = try LocalPageFixture { _ in
+            ("text/html", Data("<!doctype html><meta name=viewport content='width=device-width'><body style='background:white'>Account".utf8))
+        }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try site.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }),
+              await completedNavigation(of: tab, action: { tab.reload() }) else { return }
+        try await waitForUncoveredPage(view)
+        func center(_ name: String) async throws -> [Int] {
+            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            let shot = try await view.takeSnapshot(configuration: nil)
+            let attachment = XCTAttachment(image: shot)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let image = try XCTUnwrap(shot.cgImage)
+            let sample = try XCTUnwrap(image.cropping(to: CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)))
+            let pixel = try pixels { $0.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }[0]
+            return [pixel.red, pixel.green, pixel.blue]
+        }
+        let background = try await center("Parent")
+        XCTAssertLessThan(try XCTUnwrap(background.max()), 60)
+        _ = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.style = 'position:fixed;inset:10%;width:80%;height:80%;border:none';
+            frame.src = address;
+            window.shown = new Promise(resolve => frame.onload = () => resolve(true));
+            document.body.append(frame);
+            """, arguments: ["address": try form.url().absoluteString], contentWorld: .page)
+        await fulfillment(of: [requested], timeout: 15)
+        let loading = try await center("Loading")
+        XCTAssertLessThan(try XCTUnwrap(loading.max()), 60, "The late frame flashed white: \(loading)")
+        release.signal()
+        _ = try await view.callAsyncJavaScript("await window.shown", contentWorld: .page)
+        let loaded = try await center("Loaded")
+        XCTAssertGreaterThan(loaded[2], loaded[0] + 40, "The form should show its own blue background")
+    }
+
     func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
