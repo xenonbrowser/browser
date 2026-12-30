@@ -37,6 +37,7 @@
     "backForward": [
       "@backForwardPrivacy",
       "XenonTests/BrowserSessionTests/testARestartKeepsBackForwardAndTheScrollPosition",
+      "XenonTests/BrowserSessionTests/testARestartKeepsAPageThatWasScrolledBackToItsTop",
       "XenonTests/BrowserSessionTests/testUndoCloseAndRecentlyClosedKeepBackAndForward",
       "XenonTests/BrowserSessionTests/testReopeningATabNeverSendsItsFormAgain",
       "XenonTests/BrowserSessionTests/testAnUnusableFileLoadsTheSavedAddress",
@@ -48,7 +49,8 @@
       "XenonTests/BrowserSessionTests/testNoFileKeepsAPrivateTabASentFormOrASignInReply",
       "XenonTests/BrowserSessionTests/testEveryRemovalDeletesTheFileAndLeavingDoesNotWriteItAgain",
       "XenonTests/BrowserSessionTests/testClearingHistoryForgetsClosedAndUnopenedTabs",
-      "XenonTests/BrowserSessionTests/testAPageClearedWhileOnScreenIsNotSavedBehindTheNextOne"
+      "XenonTests/BrowserSessionTests/testAPageClearedWhileOnScreenIsNotSavedBehindTheNextOne",
+      "XenonTests/BrowserSessionTests/testAClearReachesTheBackListsOfAWindowThatIsStillClosing"
     ],
     "undoNotice": "XenonTests/BrowserSessionTests/testUndoCloseStaysUsableBesideAnUnexpectedCloseNotice",
     "cutShort": "XenonTests/BrowserSessionTests/testAConnectionThatDropsKeepsAPageWithSomethingToRead",

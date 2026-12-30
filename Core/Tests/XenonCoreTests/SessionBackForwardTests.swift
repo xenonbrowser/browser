@@ -28,6 +28,37 @@ extension BrowserSessionTests {
         }
     }
 
+    /// WebKit wrote 900 into the list when the page was left, and nothing since.
+    func testARestartKeepsAPageThatWasScrolledBackToItsTop() async throws {
+        let site = try backForwardSite()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let screen = try hosting(UIViewController())
+        defer { screen.isHidden = true; screen.rootViewController = nil }
+        let tab = try await openThreePages(of: site, in: browser, on: screen)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        // The page scrolls itself, so WebKit knows the position when the page is left.
+        _ = try await view.callAsyncJavaScript("scrollTo(0, 900)", arguments: [:], in: nil, contentWorld: .page)
+        guard await completedNavigation(of: tab, action: { tab.goBack() }),
+              await completedNavigation(of: tab, action: { tab.goForward() }) else { return }
+        try await rendered("the page back where it was left") { abs(view.scrollView.contentOffset.y - 900) < 2 }
+        view.scrollView.contentOffset.y = -view.scrollView.contentInset.top
+        await browser.tabManager.noteLeaving().value
+
+        let relaunched = await fixture.browser()
+        await relaunched.privacy.prepareContentRules()
+        let restored = try XCTUnwrap(relaunched.tabManager.selectedTab)
+        guard await completedNavigation(of: restored, action: { self.show(restored, on: screen) }) else { return }
+        try await rendered("the restored page") { restored.snapshots.hasDrawn }
+        let page = try XCTUnwrap(restored.loadedWebView)
+        for _ in 0..<3 {
+            await withCheckedContinuation { drawn in page.afterDrawnFrame { _ in drawn.resume() } }
+        }
+        XCTAssertEqual(page.scrollView.contentOffset.y, -page.scrollView.contentInset.top, accuracy: 2)
+    }
+
     func testUndoCloseAndRecentlyClosedKeepBackAndForward() async throws {
         for undo in [true, false] {
             let site = try backForwardSite()
@@ -285,19 +316,24 @@ extension BrowserSessionTests {
 
     func testPagesOfAClosedWindowKeepBackAndForwardInRecentlyClosed() async throws {
         let site = try backForwardSite()
-        let (fixture, browser, screen) = try await backForwardWindow()
-        let other = fixture.launch(sceneID: "other", sharing: browser)
-        await other.tabManager.finishRestoration()
-        await other.privacy.prepareContentRules()
-        let tab = try await openThreePages(of: site, in: other, on: screen)
-        await other.tabManager.noteLeaving().value
-        XCTAssertTrue(hasHistoryFile(tab, in: fixture))
-        browser.profile.discard(sceneID: "other")
-        await browser.profile.closedWindowMove?.value
-        await browser.profile.snapshots.finish()
-        XCTAssertFalse(hasHistoryFile(tab, in: fixture))
-        browser.tabManager.reopen(try XCTUnwrap(browser.tabManager.recentlyClosed.first { $0.url?.path == "/three" }))
+        let (_, browser, screen) = try await backForwardWindow()
+        let closed = try await pageOfADiscardedWindow(beside: browser, site: site, on: screen)
+        browser.tabManager.reopen(closed)
         try await assertBackAndForward(in: try XCTUnwrap(browser.tabManager.selectedTab), of: browser, site: site, on: screen)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testAClearReachesTheBackListsOfAWindowThatIsStillClosing() async throws {
+        let site = try backForwardSite()
+        let (_, browser, screen) = try await backForwardWindow()
+        let closed = try await pageOfADiscardedWindow(beside: browser, site: site, on: screen) {
+            await browser.library.clearWebsiteData()
+        }
+        browser.tabManager.reopen(closed)
+        let reopened = try XCTUnwrap(browser.tabManager.selectedTab)
+        guard await completedNavigation(of: reopened, action: { self.show(reopened, on: screen) }) else { return }
+        XCTAssertEqual(reopened.url, try site.url("/three"))
+        XCTAssertEqual(reopened.loadedWebView?.backForwardList.backList.count, 0)
         await browser.tabManager.noteLeaving().value
     }
 
@@ -343,6 +379,25 @@ extension BrowserSessionTests {
         await completedNavigation(of: tab) { self.show(tab, on: screen) }
         for path in ["/two", "/three"] { try await completedNavigation(of: tab) { tab.load(try site.url(path)) } }
         return tab
+    }
+
+    /// Opens three pages in a second window that iOS then closes. `closing` starts before its pages have moved.
+    private func pageOfADiscardedWindow(beside browser: BrowserStore, site: LocalPageFixture, on screen: UIWindow,
+                                        closing: () async -> Void = {}) async throws -> TabManager.ClosedTab {
+        let other = browser.profile.connect("other")
+        await other.tabManager.finishRestoration()
+        await other.privacy.prepareContentRules()
+        let tab = try await openThreePages(of: site, in: other, on: screen)
+        await other.tabManager.noteLeaving().value
+        let files = browser.profile.snapshots.tabHistories
+        XCTAssertNotNil(files.load(tab.id))
+        browser.profile.discard(sceneID: "other")
+        XCTAssertNotNil(browser.profile.closedWindowMove)
+        await closing()
+        await browser.profile.closedWindowMove?.value
+        await browser.profile.snapshots.finish()
+        XCTAssertNil(files.load(tab.id))
+        return try XCTUnwrap(browser.tabManager.recentlyClosed.first { $0.url?.path == "/three" })
     }
 
     /// Restoring shows the third page without a visit. Back then reaches the first and Forward the third again.

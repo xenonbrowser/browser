@@ -11,7 +11,7 @@ final class TabSnapshotController: TabController {
     /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
     @Published private(set) var launchPicture: UIImage?
     /// How far down that page was scrolled.
-    private var launchScroll = 0.0
+    private var launchScroll: Double?
     private var coverTimeout: Task<Void, Never>?
 
     /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
@@ -51,20 +51,23 @@ final class TabSnapshotController: TabController {
 
     func restoreScroll(_ top: Double) { launchScroll = top }
 
+    /// A page saved at its top opens there by itself, so it need not wait for a drawn frame.
+    func restorePictureScroll(_ top: Double) { launchScroll = top > 0 ? top : nil }
+
     /// How far down the page is, or will be once a restored page is laid out.
     func scrolledTop(of webView: WKWebView) -> Double {
-        launchScroll > 0 ? launchScroll : webView.scrollView.contentOffset.y + webView.scrollView.contentInset.top
+        launchScroll ?? (webView.scrollView.contentOffset.y + webView.scrollView.contentInset.top)
     }
 
     func clearLaunchPicture() {
-        launchScroll = 0
+        launchScroll = nil
         if launchPicture != nil { launchPicture = nil }
     }
 
     func showAtLaunch(_ picture: UIImage, scrolledTo top: Double) {
         guard !hasDrawn, tab?.isPrivate == false, previewsEnabled else { return }
         launchPicture = picture
-        restoreScroll(top)
+        restorePictureScroll(top)
     }
 
     /// Native time advances even when the page's event loop never replies. Do not join the
@@ -91,7 +94,7 @@ final class TabSnapshotController: TabController {
 
     @discardableResult
     private func restorePosition() -> Bool {
-        guard launchScroll > 0, let scroll = tab?.loadedWebView?.scrollView else { return false }
+        guard let launchScroll, let scroll = tab?.loadedWebView?.scrollView else { return false }
         let most = max(0, scroll.contentSize.height - scroll.bounds.height)
         guard most > 0 else { return false }
         scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
@@ -119,30 +122,30 @@ final class TabSnapshotController: TabController {
 
     /// WebKit can return the new page to the top after the load finishes, on its first drawn frame.
     func pageFinished(in webView: WKWebView) {
-        if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }
+        if hasDrawn, launchScroll != nil { uncoverFirstPage(in: webView) }
         if hasDrawn { capturePagePreview() }
     }
 
     func uncoverFirstPage(in webView: WKWebView) {
-        guard let tab, !hasDrawn || launchScroll > 0 else { return }
+        guard let tab, !hasDrawn || launchScroll != nil else { return }
         // A fresh tab has no previous page to protect. Let WebKit present incremental content
         // from commit, even when a deferred script holds DOMContentLoaded. Only restoration
         // needs to wait for WebKit to lay out the page and reset its scroll position.
-        if tab.reconstruction == nil, launchPicture == nil, launchScroll == 0 {
+        if tab.reconstruction == nil, launchPicture == nil, launchScroll == nil {
             revealPage()
             return
         }
         let document = tab.documents
         let navigation = tab.currentNavigation
         webView.afterDrawnFrame { [weak self, weak webView] _ in
-            guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll > 0, tab.documents == document,
+            guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll != nil, tab.documents == document,
                   tab.currentNavigation === navigation, tab.loadedWebView === webView else { return }
             if !hasDrawn {
                 revealPage()
             } else if tab.pageError == nil, restorePosition() || tab.finished {
                 // A drawn frame follows WebKit's return to the top for the new page, so this position holds.
                 // A page too short for it keeps it owed until the load finishes.
-                launchScroll = 0
+                launchScroll = nil
             }
         }
     }

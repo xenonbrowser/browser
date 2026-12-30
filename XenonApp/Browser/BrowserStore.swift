@@ -842,18 +842,20 @@ final class BrowserStore {
             let live = window?.tabManager.closingContents()
             // The last window's tabs come back with the next one, so their files stay.
             let histories = isLast ? [:] : window?.tabManager.handOverHistories() ?? [:]
+            movingHistories.merge(histories) { $1 }
             let ranges = closedRanges.removeValue(forKey: session.closed)?.dates ?? []
             let closedAt = Date.now
             retireOwner(of: session)
             move { profile in
                 var kept: Set<String> = []
+                defer { for tab in histories.keys { profile.movingHistories[tab] = nil } }
                 if known {
                     await profile.loadRules()
                     var (closing, waiting) = await profile.storedLists(of: session)
                     guard !profile.disposed else { return }
                     closing.closed.removeAll { $0.closed(in: ranges) }
                     if let live { closing = live(closing) }
-                    kept = profile.keep(closing, closedAt: closedAt, isLast: isLast, waiting: waiting, histories: histories)
+                    kept = profile.keep(closing, closedAt: closedAt, isLast: isLast, waiting: waiting)
                 }
                 for key in session.keys where !kept.contains(key) { profile.snapshots.remove(key) }
                 profile.snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
@@ -872,7 +874,7 @@ final class BrowserStore {
 
         /// Returns the keys it saved to, which can be the closed window's own.
         private func keep(_ window: TabManager.ClosedWindow, closedAt: Date, isLast: Bool,
-                          waiting: [TabManager.ClosedTab], histories: [UUID: BrowserTab.HeldHistory]) -> Set<String> {
+                          waiting: [TabManager.ClosedTab]) -> Set<String> {
             var closing = window
             let excludeAdult = flag(PrivacyController.excludeAdultSitesKey)
             closing.forget { PrivacyController.isUnrecorded($0, manual: unrecordedSites, excludeAdultSites: excludeAdult) }
@@ -881,7 +883,7 @@ final class BrowserStore {
             let gone = window.tabIDs.subtracting(isLast ? closing.tabIDs : [])
             snapshots.editTabHistories { $0.remove(gone) }
             if !isLast, let heir = windows.allObjects.max(by: { $0.recency < $1.recency }) {
-                heir.tabManager.receive(entries, closedAt: closedAt, histories: histories)
+                heir.tabManager.receive(entries, closedAt: closedAt, histories: movingHistories)
                 return []
             }
             let lists = closing.saved(isLast: isLast, entries: entries,
@@ -967,10 +969,15 @@ final class BrowserStore {
             return changed
         }
 
+        /// Back and Forward of the tabs in windows iOS has closed, until another window lists their pages.
+        @ObservationIgnored private var movingHistories: [UUID: BrowserTab.HeldHistory] = [:]
+
         /// Removes every Back and Forward list with a matching page: of this profile's windows, open or not, and of the
         /// tabs they closed. With no rule all of them go.
         func forgetTabHistories(where matches: (@Sendable ([URL]) -> Bool)? = nil) {
-            for window in windows.allObjects { window.tabManager.forgetHistories(where: matches ?? { _ in true }) }
+            let forgotten = matches ?? { _ in true }
+            for window in windows.allObjects { window.tabManager.forgetHistories(where: forgotten) }
+            movingHistories = movingHistories.compactMapValues { $0.unless(forgotten) }
             snapshots.editTabHistories { $0.remove(where: matches) }
         }
 

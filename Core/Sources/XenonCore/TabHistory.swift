@@ -48,9 +48,11 @@ public struct TabHistory: Codable, Equatable, Sendable {
         var rest = text[...]
         while let mark = rest.firstIndex(where: { $0 == UInt8(ascii: "?") || $0 == UInt8(ascii: "&") || $0 == UInt8(ascii: "#") }) {
             rest = rest[(mark + 1)...]
-            let field = rest.prefix(16)
+            // Room for the longest of these names with every character percent-encoded.
+            let field = rest.prefix(37)
             guard let end = field.firstIndex(of: UInt8(ascii: "=")) else { continue }
-            let name = String(decoding: field[..<end], as: UTF8.self)
+            let written = String(decoding: field[..<end], as: UTF8.self)
+            let name = written.removingPercentEncoding ?? written
             if PrivacySettings.isAuthorizationParameter(name, includingState: false) { return true }
             if hasKagi, name.lowercased() == "token" { return true }
         }

@@ -217,7 +217,7 @@ final class TabManager {
                 if let image = picture.image {
                     front.snapshots.showAtLaunch(image, scrolledTo: picture.metadata.top)
                 } else {
-                    front.snapshots.restoreScroll(picture.metadata.top)
+                    front.snapshots.restorePictureScroll(picture.metadata.top)
                 }
             }
             tabs = restored

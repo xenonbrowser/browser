@@ -26,6 +26,8 @@ struct TabHistoryTests {
     @Test(arguments: [
         "https://app.example/callback?code=SECRET", "https://app.example/callback#access_token=SECRET",
         "https://app.example/callback?x=1&ID_TOKEN=SECRET", "https://kagi.com/search?token=SECRET&q=x",
+        "https://app.example/callback?%63ode=SECRET", "https://kagi.com/search?%74oken=SECRET",
+        "https://app.example/callback?%61%63%63%65%73%73%5F%74%6F%6B%65%6E=SECRET",
     ])
     func noFileHoldsASignInReplyOrAKagiToken(address: String) throws {
         let utf16 = try #require(address.data(using: .utf16LittleEndian))
