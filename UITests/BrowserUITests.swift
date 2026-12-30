@@ -658,6 +658,19 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
+    /// Opens Reader from the toolbar's Reader button, which the test places, and returns Reader Appearance at rest. The
+    /// page menu runs the same action but costs 4 to 5 s of a hosted iPad's 30 s budget (XEN-424).
+    /// `testReaderExplainsWhenThePageHasNoArticle` owns that route.
+    func openReader() -> XCUIElement {
+        let reader = ready(app.buttons["Reader"].firstMatch)
+        reader.waitForRest()
+        reader.tap()
+        let appearance = app.buttons["Reader Appearance"].firstMatch
+        XCTAssertTrue(appearance.appears(), "Reader did not open")
+        appearance.waitForRest()
+        return appearance
+    }
+
     /// A keyboard user's iPad tells the system which shortcuts Xenon handles as Xenon opens. Once an earlier test has
     /// typed on the on-screen keyboard, the simulator opens Xenon without a hardware keyboard, and XCTest attaches one
     /// only with the next key it sends. Until UIKit then registers Xenon's commands, up to a second later, SpringBoard

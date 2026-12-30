@@ -455,6 +455,11 @@
       "patterns": ["(?:openTab|chooseMenuItem)\\([^\\n]*\"New Private Tab\""],
       "message": "test-audit heavy: open a private tab with openPrivateTab or openReadingFixture, which place the toolbar's New Private Tab and tap it. The page menu's Tab Actions cost 5 to 8 s of a hosted iPad's 30 s budget."
     },
+    "heavy-menu-reader": {
+      "paths": ["UITests"],
+      "patterns": ["chooseMenuItem\\([^\\n]*\"Show Reader\""],
+      "message": "test-audit heavy: open Reader with openReader and the toolbar's Reader button. The page menu cost 4 to 5 s of a hosted iPad's 30 s budget, and testReaderExplainsWhenThePageHasNoArticle owns that route."
+    },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],
