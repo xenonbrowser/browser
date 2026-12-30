@@ -1632,9 +1632,11 @@ final class BrowserStore {
     /// nobody `wanted` it any more once its page was found.
     private func hand(_ url: URL, to app: LinkApp?, while wanted: @MainActor () -> Bool) async -> Bool {
         guard let page = await page(for: url, in: app), !retired, wanted() else { return false }
-        if await profile.handLink(page, app) { return true }
-        if let app, app.isTried { missingApps.insert(app.name) }
-        return false
+        let opened = await profile.handLink(page, app)
+        if let app, app.isTried {
+            if opened { missingApps.remove(app.name) } else { missingApps.insert(app.name) }
+        }
+        return opened
     }
 
     private func linkVerdict(for url: URL) -> LinkVerdict {

@@ -568,6 +568,14 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertNil(later.prompt)
         XCTAssertEqual(handed.count, 2, "A missing app is not tried again")
 
+        // Open Once on the failure card can still find it.
+        for present in [true, false] {
+            installed = present
+            _ = await browser.open(prompt, in: prompt.apps.first, always: false)
+            let next = await tab.route(invite)
+            XCTAssertEqual(next.prompt, present ? prompt : nil)
+        }
+
         // It may have been installed while Xenon was away.
         browser.noteBackgrounding()
         browser.returnToForeground()
@@ -582,7 +590,7 @@ final class LinkConsentTests: XCTestCase {
             XCTAssertEqual(always.handed, present)
             XCTAssertNil(always.prompt)
         }
-        XCTAssertEqual(handed.count, 4)
+        XCTAssertEqual(handed.count, 6)
     }
 
     func testALinkFromAnotherAppStaysWithoutARuleThatOpensIt() async throws {
