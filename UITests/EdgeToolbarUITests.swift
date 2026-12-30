@@ -114,21 +114,14 @@ final class EdgeToolbarUITests: BrowserUITests {
         let hinge = simulatorHinge()
         fold(to: .pi)
         if hinge == nil { orientation = .landscapeLeft }
-        let first = OSAllocatedUnfairLock(initialState: true)
-        let local = try LocalPageFixture { path in
-            let color: String
-            if path == "/home" {
-                let original = first.withLock { initial in
-                    defer { initial = false }
-                    return initial
-                }
-                color = original ? "#00ff00" : "#00ffff"
-            } else { color = "#ff0000" }
+        // Both profiles restore /home from the launch arguments, so each step sets the color its own request gets.
+        let color = OSAllocatedUnfairLock(initialState: "#00ff00")
+        let local = try LocalPageFixture { _ in
             let html = """
                 <meta name="viewport" content="width=device-width">
                 <meta name="theme-color" content="#131e47">
-                <style>html,body{margin:0;background:#131e47}main{position:fixed;inset:15%;background:\(color)}</style>
-                <main>\(path == "/home" ? "Home document" : "Work document")</main>
+                <style>html,body{margin:0;background:#131e47}main{position:fixed;inset:15%;background:\(color.withLock { $0 })}</style>
+                <main>Document</main>
                 """
             return ("text/html", Data(html.utf8))
         }
@@ -138,15 +131,15 @@ final class EdgeToolbarUITests: BrowserUITests {
             // The upright Duo opens to a landscape interface on its inner display.
             app.windows.firstMatch.waitForFrame { $0.width > $0.height && $0.height > 600 }
         }
-        // A completed request and a live DOM can both belong to a detached web view.
-        func showsHome(reloaded: Bool = false) -> Bool {
+        // A completed request and a live DOM can both belong to a detached web view. Read the display.
+        func shows(red: Bool = false, green: Bool = false, blue: Bool = false) -> Bool {
             let pixel = displayedColor { image in
                 CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
             }
             guard let pixel else { return false }
-            return pixel.green > 180 && pixel.red < 100 && (reloaded ? pixel.blue > 180 : pixel.blue < 100)
+            return zip([pixel.red, pixel.green, pixel.blue], [red, green, blue]).allSatisfy { $1 ? $0 > 180 : $0 < 100 }
         }
-        guard settles({ showsHome() }) else { return XCTFail("Initial profile never displayed its green document") }
+        guard settles({ shows(green: true) }) else { return XCTFail("Initial profile never displayed its green document") }
         let control = app.buttons["Switch Profile"].firstMatch
         func choose(_ name: String) {
             control.tap()
@@ -155,18 +148,15 @@ final class EdgeToolbarUITests: BrowserUITests {
             target.tap()
             XCTAssertTrue(settles { control.value as? String == name })
         }
-        choose("Work")
-        let address = app.textFields["Address"].firstMatch
-        address.tap()
-        waitForAddressKeyboard()
-        address.typeText(try local.url("/work").absoluteString)
-        awaitFixtureResponse(for: "/work", submitsAddress: true) { address.typeText("\n") }
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Work document"].appears())
-        waitForKeyboardDismissal(resting: control)
+        color.withLock { $0 = "#ff0000" }
+        awaitFixtureResponse(for: "/home", createsPage: true) { choose("Work") }
+        XCTAssertTrue(settles { shows(red: true) }, "Work never displayed its own red document")
+        // Only a new request can turn Default cyan, so green proves the loaded document came back.
+        color.withLock { $0 = "#00ffff" }
         choose("Default")
-        let visibleBeforeReload = settles { showsHome() }
+        let visibleBeforeReload = settles { shows(green: true) }
         awaitFixtureResponse(for: "/home", commits: false) { app.buttons["Reload"].firstMatch.tap() }
-        XCTAssertTrue(settles { showsHome(reloaded: true) }, "The returning profile stayed blank after Reload")
+        XCTAssertTrue(settles { shows(green: true, blue: true) }, "The returning profile stayed blank after Reload")
         XCTAssertTrue(visibleBeforeReload, "The returning profile lost its already loaded document")
     }
 

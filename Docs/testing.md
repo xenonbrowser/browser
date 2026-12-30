@@ -119,7 +119,8 @@ before a cold launch. A test that reuses the running Xenon keeps it open, so its
 `test-rules.json` rejects a direct turn.
 
 In `SettingsUITests`, use `launchSettings("profiles")` with a `SettingsPage` raw value
-when reaching the page is setup. Call `seedWorkProfile()` first if a second profile is needed.
+when reaching the page is setup. Call `launchWithWorkProfile()` first if a second profile is needed.
+Its Work profile starts with every filter list off, so opening it compiles nothing while its page loads.
 For a followed report, `launchWithFollowedReport("myReports")` uses the local preview intake and the
 normal verified feed. The report is sent once Report Notifications is on and iOS allows it, so its alert
 never arrives before the test is ready. Launch routes apply once. Keep the menu, search and notification
