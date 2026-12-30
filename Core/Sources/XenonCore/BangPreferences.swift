@@ -18,6 +18,23 @@ extension BangShortcut {
                     destinationTemplate: template, homepage: home)
     }
 
+    /// Offer a replacement for a recognizable search field only. Preserve the rest of the pasted URL verbatim.
+    public static func suggestion(for sample: String) -> (term: String, template: String)? {
+        let text = sample.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.contains("{query}"), let parts = URLComponents(string: text),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.host?.isEmpty == false,
+              let range = parts.rangeOfQuery, parts.string == text else { return nil }
+        let fields = text[range].split(separator: "&").filter {
+            let name = $0.prefix { $0 != "=" }.lowercased()
+            return ["q", "query", "s", "search", "search_query", "term", "keywords"].contains(name)
+        }
+        guard fields.count == 1, let field = fields.first, let equal = field.firstIndex(of: "=") else { return nil }
+        let value = field[field.index(after: equal)...]
+        guard let term = value.replacingOccurrences(of: "+", with: " ").removingPercentEncoding,
+              !term.isEmpty, term != "{query}" else { return nil }
+        return (term, text.replacingCharacters(in: value.startIndex..<value.endIndex, with: "{query}"))
+    }
+
     public var host: String {
         URL(string: destinationTemplate.replacingOccurrences(of: "{query}", with: "search"))?.host ?? homepage.host ?? ""
     }

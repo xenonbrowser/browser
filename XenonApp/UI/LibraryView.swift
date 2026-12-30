@@ -832,6 +832,7 @@ struct LibraryRow: View {
     private var site: String?
     private var favorite: QuickLink?
     private var status: String?
+    private var aliases = ""
     private var accessory: String?
     private var accessoryTitle: String?
     private var suggestion = false
@@ -841,12 +842,13 @@ struct LibraryRow: View {
     let action: () -> Void
 
     init(title: Text, detail: String? = nil, symbol: String, url: URL? = nil, status: String? = nil,
-         action: @escaping () -> Void) {
+         aliases: String = "", action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.site = url.flatMap(AddressSuggestions.site)
         self.status = status
+        self.aliases = aliases
         self.action = action
     }
 
@@ -903,6 +905,9 @@ struct LibraryRow: View {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
                             title.lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            if !aliases.isEmpty {
+                                Text(verbatim: aliases).font(.subheadline.weight(.medium)).foregroundStyle(theme.tint)
+                            }
                             if let detail {
                                 Text([detail, status].compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? nil : 1)

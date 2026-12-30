@@ -69,6 +69,44 @@ extension HostedView {
 }
 
 final class SettingsHostedTests: HostedView {
+    func testAddingABangFromAnExampleSearch() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
+        try await press("Filter", in: window)
+        let input = try await field(in: window) { $0.isFirstResponder }
+        input.insertText("!mycatalog")
+        try await press("Close filter", in: window)
+        try await awaitElement("Tap + to create !mycatalog.", in: window)
+        try await press("Add Bang", in: window)
+        let name = try await field(in: window) { $0.placeholder == "Name" }
+        name.text = "Catalog"
+        name.sendActions(for: .editingChanged)
+        let address = try XCTUnwrap(elements(in: window) { $0 is UITextView }.first as? UITextView)
+        address.insertText("https://example.org/search?q=cats")
+        try await press("Replace “cats” with {query}", in: window)
+        try await press("Save bang", in: window)
+        try await awaitElement("!mycatalog, Catalog, example.org, Yours", in: window)
+        let resolver = BangResolver(bangs: host.browser.profile.preferences.bangs)
+        XCTAssertEqual(resolver.resolve("dogs !mycatalog")?.url.absoluteString, "https://example.org/search?q=dogs")
+    }
+
+    func testFavoriteBangShowsItsAliasesAbovePersonalShortcutsWithoutTheCatalog() async throws {
+        let host = try await HostedBrowser(in: self)
+        await BangTable.loading.value
+        let mine = try BangShortcut.custom(key: "tasks", name: "Tasks", template: "https://work.example/{query}")
+        host.browser.profile.preferences.bangs.save(mine)
+        host.browser.profile.preferences.bangs.setFavorite(true, key: "ghr")
+        let window = try host.mount(.settings(.bangs), variant: .fastPadPortrait)
+        let personal = try await settledElement("Favorite !tasks", in: window)
+        XCTAssertNil(accessible("Favorite !01net", in: window), "The full catalog should start collapsed")
+        let favorite = try XCTUnwrap(accessible("Favorite !ghrepo", in: window), "Favorite missing above personal shortcuts")
+        XCTAssertLessThan(favorite.accessibilityFrame.midY, personal.accessibilityFrame.midY)
+        let row = try await awaitElement("!ghrepo, GitHub Repo, github.com", in: window)
+        XCTAssertTrue(row.accessibilityValue?.contains("!ghr") == true)
+        try await press("Browse Built-in Bangs", in: window)
+        try await awaitElement("Favorite !01net", in: window)
+    }
+
     func testBangListAndFilterAcceptInputWhileIndexIsHeld() async throws {
         let host = try await HostedBrowser(in: self)
         let gate = AsyncStream<Void>.makeStream()
@@ -81,6 +119,7 @@ final class SettingsHostedTests: HostedView {
         let window = try host.mount(NavigationStack {
             BangSettings(search: search).settingsPage(SettingsPage.bangs.title)
         }, variant: .fastPadPortrait)
+        try await press("Browse Built-in Bangs", in: window)
         try await awaitElement("Favorite !g", in: window)
         try await press("Filter", in: window)
         let input = try await field(in: window) { $0.isFirstResponder }
@@ -98,6 +137,7 @@ final class SettingsHostedTests: HostedView {
         let window = try host.mount(.settings(), variant: .fastPadPortrait)
         try await searchSettings("bangs", in: window)
         try await press("Bangs, in Search & Address Bar › Bangs", in: window)
+        try await press("Browse Built-in Bangs", in: window)
         try await press("!01net, 01net, www.01net.com", in: window)
         try await press("Save bang", in: window)
         try await awaitElement("!01net, 01net, www.01net.com, Yours", in: window)

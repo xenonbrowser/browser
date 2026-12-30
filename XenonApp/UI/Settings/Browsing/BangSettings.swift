@@ -13,13 +13,24 @@ struct BangSettings: View {
 
     private var bangs: BangPreferences { browser.profile.preferences.bangs }
 
+    private var suggestedKey: String {
+        let text = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = text.hasPrefix("!") ? String(text.dropFirst()) : text
+        return key.contains(where: { $0.isWhitespace || $0 == "!" }) ? "" : key.lowercased()
+    }
+
+    private var home: Bool { filter == BangFilter() }
+    private var resolver: BangResolver { BangResolver(table: search.table, bangs: bangs) }
+
     var body: some View {
         let table = search.table
         Form {
-            if let keys {
+            if home {
+                personal
+            } else if let keys {
                 ForEach(keys, id: \.self) { key in
                     HStack {
-                        if let bang = showingRemoved ? table[key] : BangResolver(table: table, bangs: bangs)[key] {
+                        if let bang = showingRemoved ? table[key] : resolver[key] {
                             row(bang)
                         }
                     }
@@ -27,9 +38,14 @@ struct BangSettings: View {
             }
         }
         .overlay {
-            if keys?.isEmpty == true {
+            if !home && keys?.isEmpty == true {
                 if !filter.query.isEmpty {
-                    ContentUnavailableView.search(text: filter.query)
+                    ContentUnavailableView {
+                        EmptyScene(symbol: "magnifyingglass")
+                        Text("No matching bangs")
+                    } description: {
+                        Text(suggestedKey.isEmpty ? "Try another name, shortcut or site." : "Tap + to create !\(suggestedKey).")
+                    }
                 } else {
                     ContentUnavailableView {
                         EmptyScene(symbol: "exclamationmark.circle")
@@ -40,7 +56,7 @@ struct BangSettings: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                BrowserControl(title: "Add Bang", symbol: "plus") { editing = .init(bang: nil) }
+                BrowserControl(title: "Add Bang", symbol: "plus") { editing = .init(bang: nil, suggestedKey: keys?.isEmpty == true ? suggestedKey : "") }
             }
         }
         .listFilter("Search bangs", query: $filter.query, hasChoices: filter.source != .all || filter.category != nil) {
@@ -59,20 +75,65 @@ struct BangSettings: View {
             if filter.source != .all { filterChip(filter.source.rawValue) { filter.source = .all } }
             if let category = filter.category { filterChip(category) { filter.category = nil } }
         }
-        .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme) }
-        .task {
-            let initial = await search.initialKeys(bangs)
-            guard !Task.isCancelled else { return }
-            if keys == nil { keys = initial }
-            refresh()
+        .sheet(item: $editing) { subject in
+            SearchEngineEditor(subject: subject) {
+                if subject.bang == nil || filter.source == .builtIn { filter = BangFilter() }
+            }
+            .browserPalette(theme)
         }
+        .onAppear { refresh() }
         .onChange(of: filter) { refresh() }
         .onChange(of: bangs.custom) { refresh() }
         .onChange(of: bangs.removed) { refresh() }
         .onDisappear { search.cancel() }
     }
 
+    @ViewBuilder private var personal: some View {
+        let favorites = resolver.favorites
+        let yours = bangs.custom.filter { !bangs.favorites.contains($0.key) }
+        if !favorites.isEmpty {
+            Section("Favorites") { ForEach(favorites) { row($0) } }
+        }
+        if !yours.isEmpty {
+            Section("Yours") { ForEach(yours) { row($0) } }
+        }
+        Section {
+            browse("Browse Built-in Bangs", symbol: "magnifyingglass", source: .builtIn,
+                   count: resolver.count - bangs.custom.count)
+            if !bangs.removed.isEmpty {
+                browse("Removed Bangs", symbol: "arrow.uturn.backward.circle", source: .removed, count: bangs.removed.count)
+            }
+        }
+        if favorites.isEmpty && yours.isEmpty {
+            ContentUnavailableView {
+                EmptyScene(symbol: "star")
+                Text("Your Bangs")
+            } description: {
+                Text("Tap + to add a shortcut or star a built-in bang to keep it here.")
+            }
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func browse(_ title: String, symbol: String, source: BangFilter.Source, count: Int) -> some View {
+        Button(action: browser.haptics.action {
+            withAnimation(motion) { filter.source = source }
+        }) {
+            LabeledContent { Text(count.formatted()) } label: { Label(title, systemImage: symbol) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
     private func refresh() {
+        guard !home else {
+            search.cancel()
+            keys = nil
+            showingRemoved = false
+            return
+        }
         let requested = filter
         search.update(requested, bangs: bangs) { result in
             guard filter == requested else { return }
@@ -81,22 +142,39 @@ struct BangSettings: View {
         }
     }
 
+    private func restore(_ bang: BangShortcut) {
+        withAnimation(motion) {
+            browser[editing: \.preferences].bangs.restore(bang)
+            if bangs.removed.isEmpty { filter = BangFilter() }
+        }
+        browser.haptics.play(.tap)
+    }
+
     private func row(_ bang: BangShortcut) -> some View {
         let key = "!" + bang.key
         let yours = !showingRemoved && bangs.isCustom(bang.key)
         let favorite = bangs.favorites.contains(bang.key)
         let host = bang.host
+        let aliases = (showingRemoved ? bang.aliases ?? [] : resolver.aliases(for: bang))
+            .map { "!" + $0 }.joined(separator: "  ")
         return HStack {
             LibraryRow(title: Text("\(Text(verbatim: key).bold())  \(bang.name)"), detail: host, symbol: "magnifyingglass",
-                       status: yours ? "Yours" : nil) {
+                       status: yours ? "Yours" : nil, aliases: aliases) {
                 editing = .init(bang: bang)
             }
             .buttonStyle(.plain)
             .disabled(showingRemoved)
+            .accessibilityValue(aliases)
             .accessibilityLabel([key, bang.name, host, yours ? "Yours" : nil].compactMap { $0 }.joined(separator: ", "))
-            if !showingRemoved {
+            if showingRemoved {
+                BrowserControl(title: "Restore \(key)", symbol: "arrow.uturn.backward", feedback: .actionOwned) {
+                    restore(bang)
+                }
+            } else {
                 BrowserControl(title: "Favorite \(key)", symbol: favorite ? "star.fill" : "star") {
-                    browser[editing: \.preferences].bangs.setFavorite(!favorite, key: bang.key)
+                    withAnimation(motion) {
+                        browser[editing: \.preferences].bangs.setFavorite(!favorite, key: bang.key, table: search.table)
+                    }
                 }
                 .accessibilityAddTraits(favorite ? .isSelected : [])
             }
@@ -104,8 +182,7 @@ struct BangSettings: View {
         .swipeActions {
             if showingRemoved {
                 Button("Restore", systemImage: "arrow.uturn.backward") {
-                    withAnimation(motion) { browser[editing: \.preferences].bangs.restore(bang) }
-                    browser.haptics.play(.tap)
+                    restore(bang)
                 }.tint(theme.tint)
             } else {
                 Button("Delete", systemImage: "trash", role: .destructive) {

@@ -639,6 +639,12 @@ public struct BangResolver: Sendable {
         return bangs.removed.contains(listed.key) ? nil : listed
     }
 
+    /// List only aliases that really open this row, including those inherited by an override.
+    public func aliases(for bang: BangShortcut) -> [String] {
+        guard let listed = table[bang.key], listed.key == bang.key else { return [] }
+        return (listed.aliases ?? []).filter { self[$0]?.key == bang.key }
+    }
+
     public var favorites: [BangShortcut] {
         var seen = Set<String>()
         return bangs.favorites.sorted().compactMap { key in

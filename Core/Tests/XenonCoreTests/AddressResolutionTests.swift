@@ -680,7 +680,8 @@ extension AddressResolutionTests {
             #expect(resolver.resolve("!plus")?.url.absoluteString == "https://example.com/home")
             #expect(resolver.resolve("!plus a b")?.url.absoluteString == "https://example.com/?q=a+b")
             let changed = try BangShortcut.custom(key: listed.key, name: "Work", template: "https://new.example/{query}")
-            bangs.save(changed, replacing: try #require(bangs.custom.first), table: table)
+            let saved = try #require(bangs.custom.first)
+            bangs.save(changed, replacing: saved, table: table)
             #expect(BangResolver(table: table, bangs: bangs).resolve("!plus a b")?.url.absoluteString == "https://new.example/a%20b")
         }
 
@@ -711,6 +712,18 @@ extension AddressResolutionTests {
             #expect(favorites() == [listed], "The same key still resolves as a bundled alias")
             preferences.bangs.setFavorite(false, key: "p", table: table)
             #expect(favorites().isEmpty)
+        }
+
+        @Test func aSearchAddressCanBecomeABangWithoutChangingOtherParameters() throws {
+            let sample = "https://example.org/find?lang=en&q=red+fox&page=1#results"
+            let offer = try #require(BangShortcut.suggestion(for: sample))
+            #expect(offer.term == "red fox")
+            let bang = try BangShortcut.custom(key: "find", name: "Find", template: offer.template)
+            #expect(bang.destination(for: "a&b")?.absoluteString == "https://example.org/find?lang=en&q=a%26b&page=1#results")
+            for address in ["https://example.org/?token=secret", "https://example.org/?q=a&q=b",
+                            "https://example.org/?q={query}", "http://example.org/?q=cats"] {
+                #expect(BangShortcut.suggestion(for: address) == nil)
+            }
         }
 
         @Test func customBangsRequireAKeyNameAndFixedHTTPSOrigin() {
@@ -749,6 +762,31 @@ extension AddressResolutionTests {
             gate.continuation.finish()
             for request in requests { await request.value }
             #expect(displayed == [["raw"]])
+        }
+
+        @Test @MainActor func bangSearchRanksTheSiteAndItsToolsBeforeIncidentalHosts() async throws {
+            let data = #"""
+            [{"k":"elm","n":"Elm Search","u":"https://elm.github.io/?q={query}","h":"https://elm.github.io"},
+             {"k":"tool","n":"A GitHub tool","u":"https://tool.example/{query}","h":"https://tool.example"},
+             {"k":"ghrepo","a":["ghr"],"n":"GitHub Repo","u":"https://github.com/{query}","h":"https://github.com"},
+             {"k":"gh","a":["github"],"n":"GitHub","u":"https://github.com/search?q={query}","h":"https://github.com"}]
+            """#
+            let table = try JSONDecoder().decode(BangTable.self, from: Data(data.utf8))
+            let page = BangSearch(table: table)
+            var bangs = BangPreferences()
+            bangs.save(try .custom(key: "ghdocs", name: "GitHub Docs", template: "https://docs.example/{query}"))
+            bangs.setFavorite(true, key: "ghrepo", table: table)
+            func results(_ query: String) async -> [String] {
+                var filter = BangFilter()
+                filter.query = query
+                var keys = [String]()
+                await page.update(filter, bangs: bangs) { keys = $0 }.value
+                return keys
+            }
+            #expect(await results("GitHub") == ["gh", "ghrepo", "ghdocs", "tool", "elm"])
+            #expect(await results("  repo   GITHUB ") == ["ghrepo"])
+            #expect(await results("!ghr").first == "ghrepo")
+            #expect(await results("docs").first == "ghdocs")
         }
 
         @Test @MainActor func filtersUseTheCurrentOverlayAndTheListedCategory() async throws {

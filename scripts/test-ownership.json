@@ -219,6 +219,8 @@
     "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
     "bangs": [
+      "XenonTests/SettingsHostedTests/testAddingABangFromAnExampleSearch",
+      "XenonTests/SettingsHostedTests/testFavoriteBangShowsItsAliasesAbovePersonalShortcutsWithoutTheCatalog",
       "XenonTests/SettingsHostedTests/testBangListAndFilterAcceptInputWhileIndexIsHeld",
       "XenonTests/SettingsHostedTests/testBangsOpenFromSearchSettingsAndAnnounceFavoriteState",
       "XenonTests/SettingsHostedTests/testCustomBangFromSettingsSearchSavesAnOverrideAndStarsIt",
