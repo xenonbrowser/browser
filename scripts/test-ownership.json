@@ -1700,6 +1700,7 @@
     "BrowserLayout"
   ],
   "duoOwners": {
+    "XenonApp": "XenonUITests/SettingsUITests/testLaptopKeepsTheWelcomeLessonBelowTheFold",
     "UI/NewTabView": ["XenonUITests/StartPageUITests/testDuoPlacesFavoritesAcrossTheFoldFromBookmarks"],
     "BrowserLayout": "@coverLayout",
     "UI/TabOverview": "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide",

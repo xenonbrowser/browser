@@ -488,6 +488,24 @@ final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
         if let browser, !browser.isBackgrounded { browser.noteBackgrounding() }
     }
 
+    /// While a screen is presented or dismissed, UIKit skips the window's turn. If the scene also changes size then, as when
+    /// the Duo folds during launch, the window swaps the new width and height and its content lies sideways. A size set before
+    /// the screen arrives is swapped too. Returning the window to its scene gives it the scene's orientation and size.
+    @available(iOS 26, *)
+    func windowScene(_ windowScene: UIWindowScene, didUpdateEffectiveGeometry previous: UIWindowScene.Geometry) {
+        let window = windowScene.browserWindow
+        var front = window?.rootViewController
+        while let shown = front?.presentedViewController { front = shown }
+        front?.transitionCoordinator?.animate(alongsideTransition: nil) { [weak window, weak windowScene] _ in
+            guard let window, let windowScene,
+                  window.bounds.size != windowScene.effectiveGeometry.coordinateSpace.bounds.size else { return }
+            let wasKey = window.isKeyWindow
+            window.windowScene = nil
+            window.windowScene = windowScene
+            if wasKey { window.makeKey() }
+        }
+    }
+
     func sceneDidBecomeActive(_ scene: UIScene) {
         #if DEBUG && targetEnvironment(simulator)
         if Spring.fastMotion { browserWindow?.layer.speed = 3 }
