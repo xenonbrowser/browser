@@ -99,9 +99,20 @@ extension XCUIElement {
     /// drawn yet: the link opened nothing and the field took no focus. The tap goes to the center, since XCTest can
     /// return (-1, -1) for a visible web control in a new window.
     func tapInPage(file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(settles { self.exists && self.isDrawn }, "WebKit never drew \(self)", file: file, line: line)
+        waitUntilDrawn(file: file, line: line)
         waitForRest(file: file, line: line)
         coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Swipes up on this web page once WebKit has drawn `content`, for the reason at `tapInPage`: a swipe on a page
+    /// still blank scrolled nothing, so the toolbars never tucked away (run 51478877487).
+    func swipeUp(onceDrawn content: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        content.waitUntilDrawn(file: file, line: line)
+        swipeUp()
+    }
+
+    private func waitUntilDrawn(file: StaticString, line: UInt) {
+        XCTAssertTrue(settles { self.exists && self.isDrawn }, "WebKit never drew \(self)", file: file, line: line)
     }
 
     /// Whether the display shows more than one color where the control is. A page WebKit has not drawn is one flat color,
@@ -316,6 +327,10 @@ class BrowserUITests: XCTestCase {
             context.name = "Browser state at failure"
             add(context)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        // The next test must not go on with an app whose animations XCTest no longer waits for.
+        if running?.value(forKey: Self.animationWait) as? Bool == false { Self.channel = nil }
+        #endif
         // A failed assertion skips the rest of the test and its `defer`, and the next test needs the Duo closed.
         if hinge != nil {
             // The next setup would wait for an animation this fold leaves standing, as described at `fold(to:)`.
@@ -560,15 +575,25 @@ class BrowserUITests: XCTestCase {
     /// Folds the Duo flat at zero and opens it at pi. Call `simulatorHinge()` first.
     ///
     /// A fold takes away the display that timed the system's own animations, such as PencilKit's pens. They then stand
-    /// still, and XCTest waited a minute for them before each later touch (run 52015814393). It still waits for the app
-    /// to go idle, so a test waits for the element it needs, as it must after any fold.
+    /// still, and XCTest waited a minute for them before each later touch (run 52015814393). So a test waits for the
+    /// element it needs, as it must after any fold.
     ///
     /// Before the first launch the device turns first, so the new scene starts on the display this leaves on.
     func fold(to angle: CGFloat) {
         guard let hinge else { return }
         if running == nil { turnDevice() }
         hinge.setValue(angle, forKey: "angle")
-        running?.setValue(false, forKey: "idleAnimationWaitEnabled")
+        skipAnimationWait()
+    }
+
+    private static let animationWait = "idleAnimationWaitEnabled"
+
+    /// XCTest counts the animations an app starts and ends, and waits a minute after each later touch, key or turn for
+    /// one whose end UIKit never reports. Call this before an action that can leave one standing, such as a fold or a
+    /// keyboard dismissal (run 52485282428), and wait for each result that follows it. XCTest still waits for the app
+    /// to go idle.
+    func skipAnimationWait() {
+        running?.setValue(false, forKey: Self.animationWait)
     }
 
     enum DuoPosture { case closed, book, laptop, open }
