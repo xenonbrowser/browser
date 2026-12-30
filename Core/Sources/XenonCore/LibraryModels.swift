@@ -125,6 +125,15 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         self.visitCount = max(1, visitCount)
     }
 
+    /// What is left once the latest visit is taken back. Nil when it was the only one.
+    fileprivate func withoutLatestVisit() -> HistoryEntry? {
+        guard days[lastVisitedAt] != 1 else { return excluding(lastVisitedAt..<lastVisitedAt.addingTimeInterval(1)) }
+        // ponytail: earlier visits that day share one time, so the entry keeps the time of the one taken back.
+        var entry = self
+        entry.visitCount -= 1
+        return entry
+    }
+
     /// How much the page counts when suggestions are ranked: its visits, worth less the longer ago the last
     /// one was. A visit a week old counts half.
     public func weight(at now: Date = Date()) -> Double {
@@ -158,7 +167,7 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 /// Only readers and the debounced writer need an ordered array.
 public struct HistoryIndex: Sendable, Encodable {
     private struct Link: Sendable {
-        let entry: HistoryEntry
+        var entry: HistoryEntry
         var newer: UUID?
         var older: UUID?
     }
@@ -192,12 +201,30 @@ public struct HistoryIndex: Sendable, Encodable {
 
     public mutating func record(_ visit: HistoryEntry) {
         if let id = byPage[visit.historyKey], var entry = unlink(id) {
-            entry.recordVisit(at: visit.lastVisitedAt, title: visit.title)
+            // A page still without a title is named after its host, which is worse than the name it had.
+            entry.recordVisit(at: visit.lastVisitedAt, title: visit.title == visit.url.host ? nil : visit.title)
             prepend(entry, id: id)
         } else {
             prepend(visit)
             if links.count > Self.limit, let oldest { _ = unlink(oldest) }
         }
+    }
+
+    public func title(of page: URL) -> String? {
+        byPage[HistoryEntry.key(page)].flatMap { links[$0]?.entry.title }
+    }
+
+    /// Renames a page without another visit or a new place in the list.
+    public mutating func retitle(_ page: URL, _ title: String) {
+        guard let id = byPage[HistoryEntry.key(page)] else { return }
+        links[id]?.entry.title = title
+    }
+
+    /// Takes back the latest visit to a page. Earlier ones go back to their place in the list.
+    public mutating func withdrawVisit(to page: URL) {
+        guard let id = byPage[HistoryEntry.key(page)], let entry = unlink(id) else { return }
+        guard let earlier = entry.withoutLatestVisit() else { return }
+        self = HistoryIndex((entries + [earlier]).sorted { $0.lastVisitedAt > $1.lastVisitedAt })
     }
 
     private mutating func prepend(_ entry: HistoryEntry, id existing: UUID? = nil) {

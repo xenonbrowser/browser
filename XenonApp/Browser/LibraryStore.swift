@@ -505,20 +505,39 @@ final class LibraryStore {
         await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 
-    func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
-        guard !browser.retired, !tab.isPrivate, browser.tabManager.tabs.contains(where: { $0.id == tab.id }) else { return }
+    /// Whether history has the visit now.
+    @discardableResult
+    func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) -> Bool {
+        guard !browser.retired, !tab.isPrivate, browser.tabManager.tabs.contains(where: { $0.id == tab.id }) else { return false }
         browser.tabManager.persistSession()
         let url = Kagi.withoutToken(url)
-        guard tab.canKeepPage, countsAsVisit, url.isHTTPOrHTTPS else { return }
+        guard tab.canKeepPage, countsAsVisit, url.isHTTPOrHTTPS else { return false }
 
         if profile.support.unlockAppearance(for: url) {
             tab.offeredTheme = .t3
         }
 
-        guard !browser.privacy.isUnrecorded(url) else { return }
-        if let host = DomainName.normalize(url.host) { profile.count(.page(host: host)) }
-        if tab.isDarkPage { profile.count(.tally(.pagesDarkened)) }
+        guard !browser.privacy.isUnrecorded(url) else { return false }
+        count(1, to: url, in: tab)
         profile.recordVisit(HistoryEntry(title: title, url: url))
+        return true
+    }
+
+    private func count(_ visits: Int, to url: URL, in tab: BrowserTab) {
+        if let host = DomainName.normalize(url.host) { profile.count(.page(host: host, visits)) }
+        if tab.isDarkPage { profile.count(.tally(.pagesDarkened, visits)) }
+    }
+
+    func retitleVisit(url: URL, title: String) {
+        guard !browser.retired else { return }
+        profile.retitleVisit(to: url, title)
+    }
+
+    /// Takes back a visit `recordNavigation` added. False when history has been cleared of it since.
+    func withdrawVisit(tab: BrowserTab, url: URL) -> Bool {
+        guard !browser.retired, profile.withdrawVisit(to: url) else { return false }
+        count(-1, to: url, in: tab)
+        return true
     }
 }
 

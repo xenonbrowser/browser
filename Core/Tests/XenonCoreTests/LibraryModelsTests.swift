@@ -99,6 +99,26 @@ struct LibraryModelsTests {
         #expect(entry.excluding(next..<Date.distantFuture)?.visitCount == 4)
     }
 
+    @Test func aVisitTakenBackLeavesTheEarlierOnesWhereTheyWere() throws {
+        let page = try #require(URL(string: "https://a.test/")), other = try #require(URL(string: "https://b.test/"))
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let next = try #require(Calendar.current.date(byAdding: .day, value: 1, to: first))
+        let saved = [HistoryEntry(title: "B", url: other, lastVisitedAt: first + 60),
+                     HistoryEntry(title: "A", url: page, lastVisitedAt: first, visitCount: 2)]
+        var history = HistoryIndex(saved)
+        history.record(HistoryEntry(title: "a.test", url: page, lastVisitedAt: next))
+        #expect(history.title(of: page) == "A", "A page that has no title yet keeps the one it had")
+        #expect(history.entries.map(\.url) == [page, other])
+        history.retitle(page, "New")
+        history.withdrawVisit(to: page)
+        #expect(history.entries.map(\.title) == ["B", "New"])
+        #expect(history.entries.last?.days == [first: 2])
+        history.withdrawVisit(to: page)
+        #expect(history.entries.last?.days == [first: 1])
+        history.withdrawVisit(to: page)
+        #expect(history.entries == [saved[0]])
+    }
+
     @Test func historyEntryClampsInitialVisitCount() {
         let entry = HistoryEntry(
             title: "Example",

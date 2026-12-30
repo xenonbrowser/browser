@@ -13,7 +13,9 @@ final class StandInHost: BrowserTabHost {
     /// What the tab has asked to be counted, before its window decides.
     private(set) var tallies: [BrowsingTotals.Tally: Int] = [:]
     private(set) var failures: [PageErrorKind] = []
+    /// Hears of a page once it has finished, and whether it counted as a visit then or when it appeared.
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
+    private var countedOnAppearing = false
     var linkVerdict: ((URL) -> LinkVerdict)?
     var handLink: ((URL, LinkApp?) async -> Bool)?
     var isExcepted: ((URL) -> Bool)?
@@ -34,10 +36,15 @@ final class StandInHost: BrowserTabHost {
         if case .pageFailed(let kind) = event { failures.append(kind) }
         window?.count(event, in: tab, at: page)
     }
-    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) {
-        window?.recordNavigation(of: tab, to: url, title: title, countsAsVisit: countsAsVisit)
-        onNavigation?(tab, url, title, countsAsVisit)
+    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) -> Bool {
+        defer {
+            if tab.finished { onNavigation?(tab, url, title, countsAsVisit || countedOnAppearing) }
+            countedOnAppearing = !tab.finished && countsAsVisit
+        }
+        return window?.recordNavigation(of: tab, to: url, title: title, countsAsVisit: countsAsVisit) == true
     }
+    func retitleVisit(to url: URL, title: String) { window?.retitleVisit(to: url, title: title) }
+    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool { window?.withdrawVisit(of: tab, to: url) == true }
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         window?.openWindow(configuration, url: url, prompt: prompt, from: tab)
     }

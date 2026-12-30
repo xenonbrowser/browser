@@ -10,7 +10,13 @@ protocol BrowserTabHost: AnyObject {
     func openInBackground(_ url: URL, from tab: BrowserTab)
     /// Adds to the browsing totals. The window leaves out private tabs and Unrecorded Sites.
     func count(_ event: BrowsingTotals.Event, in tab: BrowserTab, at page: URL?)
-    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool)
+    /// Whether history has the visit now. The window leaves out private tabs, Unrecorded Sites and sign-in callbacks.
+    @discardableResult
+    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) -> Bool
+    /// Renames a visit that `recordNavigation` added, or takes it back, while its page is still loading.
+    func retitleVisit(to url: URL, title: String)
+    @discardableResult
+    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView?
     func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool)

@@ -398,6 +398,20 @@ final class BrowserStore {
             save(historyIndex, key: Keys.history)
         }
 
+        /// Nothing is written for a page that history no longer has, or has under this title.
+        func retitleVisit(to page: URL, _ title: String) {
+            guard let known = historyIndex.title(of: page), known != title else { return }
+            historyIndex.retitle(page, title)
+            save(historyIndex, key: Keys.history)
+        }
+
+        func withdrawVisit(to page: URL) -> Bool {
+            guard historyIndex.title(of: page) != nil else { return false }
+            historyIndex.withdrawVisit(to: page)
+            save(historyIndex, key: Keys.history)
+            return true
+        }
+
         var readingList: [Bookmark] { didSet { readingAddresses = nil } }
         @ObservationIgnored var readingAddresses: Set<String>?
         var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
@@ -2045,9 +2059,13 @@ extension BrowserStore: BrowserTabHost {
 
     func openInBackground(_ url: URL, from tab: BrowserTab) { tabManager.openInBackground(url, from: tab) }
 
-    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) {
+    func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) -> Bool {
         library.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
     }
+
+    func retitleVisit(to url: URL, title: String) { library.retitleVisit(url: url, title: title) }
+
+    func withdrawVisit(of tab: BrowserTab, to url: URL) -> Bool { library.withdrawVisit(tab: tab, url: url) }
 
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         tabManager.openWindow(configuration, url: url, prompt: prompt, from: tab)
