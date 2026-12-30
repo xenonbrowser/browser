@@ -553,6 +553,228 @@ extension BrowserSessionTests {
         try await check(browser, tab, view, root)
     }
 
+    func testAPagesOwnPrintButtonOpensOnePanel() async throws {
+        try await withPrintPanels(html: """
+            <!doctype html><title>Receipt</title><button onclick="print()">Print</button>
+            """) { _, _, view, clock in
+            let bridge = try await view.evaluateJavaScript("typeof window.webkit")
+            XCTAssertEqual(bridge as? String, "undefined", "The page can reach Xenon's message handlers")
+            let press = "document.querySelector('button').click(); 0"
+            _ = try await view.evaluateJavaScript(press)
+            try await self.printPanelDrew(view, times: 1)
+            _ = try await view.evaluateJavaScript("for (let i = 0; i < 100; i++) print(); 0")
+            try await self.closePrintPanel(on: clock)
+            _ = try await view.evaluateJavaScript(press)
+            XCTAssertNil(UIPrintInteractionController.shared.printFormatter, "The page asked again within a second")
+            let quiet = clock.expectSleep("A page that keeps asking waits another second")
+            clock.advance()
+            await self.fulfillment(of: [quiet], timeout: 15)
+            for _ in 0..<600 where UIPrintInteractionController.shared.printFormatter == nil {
+                clock.advance()
+                _ = try await view.evaluateJavaScript(press)
+                await ScreenRefreshes.wait(1)
+            }
+            try await self.printPanelDrew(view, times: 2)
+        }
+    }
+
+    func testAPageThatPrintsWhileLoadingGetsOnePanelOnceItHasLoaded() async throws {
+        try await withPrintPanels(html: "<script>print(); print()</script><p>Ticket</p>") { _, _, view, _ in
+            try await self.printPanelDrew(view, times: 1)
+        }
+    }
+
+    func testOnlyAFrameOfThePagesOwnSitePrintsAndOnlyItself() async throws {
+        let silent = try LocalPageFixture(silent: true) { _ in nil }
+        let picture = try silent.url()
+        let elsewhere = try LocalPageFixture { $0 == "/style" ? ("text/css", Data("u { display: none }".utf8)) : nil }
+        let style = try elsewhere.url("/style"), refused = try elsewhere.url("/refused")
+        try await withPrintPanels(html: """
+            <p>Order</p><iframe sandbox="allow-scripts allow-modals" srcdoc="<script>print()</script>"></iframe>
+            """) { _, _, view, clock in
+            // The other frame asked before the page finished loading, so its request came before this answer.
+            _ = try await view.evaluateJavaScript("0")
+            XCTAssertNil(UIPrintInteractionController.shared.printFormatter, "Another site's frame printed the page")
+            // Sites write what they print into a frame of their own, which replaces the document Xenon prepared.
+            _ = try await view.evaluateJavaScript("""
+                const frame = document.body.appendChild(document.createElement('iframe')), said = [];
+                const ticket = frame.contentDocument;
+                ticket.write('<meta http-equiv=Content-Security-Policy content="img-src \(picture)">' +
+                    '<link rel=stylesheet href="\(style)"><style>b { color: red } p { background: url(\(refused)) }' +
+                    's { display: none } input[value^="12"] ~ s { display: block }</style><b>Draft</b><u>Unstyled</u>' +
+                    '<p>Ticket</p><input><canvas width=9 height=9></canvas><s>A style rule read the answer</s>');
+                ticket.close();
+                // The policy stays with the frame, as one sent in a header does, and its copy does not show it.
+                ticket.querySelector('meta').remove();
+                ticket.querySelector('style').sheet.insertRule('b { display: none }');
+                ticket.querySelector('input').value = '12A';
+                ticket.querySelector('canvas').getContext('2d').fillRect(0, 0, 9, 9);
+                frame.contentWindow.onbeforeprint = () => { said.push('before'); ticket.body.append('Admit one'); };
+                frame.contentWindow.onafterprint = () => said.push('after');
+                frame.contentWindow.print(); 0
+                """)
+            let printed = try await self.printedDocument()
+            XCTAssertEqual(printed, ["Ticket", "Admit one", "12A", "1 drawing"])
+            XCTAssertEqual(elsewhere.count("/refused"), 0, "The copy loaded what the site's policy refused")
+            let said = try await view.evaluateJavaScript("said") as? [String]
+            XCTAssertEqual(said, ["before", "after"])
+
+            let rested = clock.expectFinish("The page may ask again")
+            try await self.closePrintPanel(on: clock)
+            clock.advance()
+            await self.fulfillment(of: [rested], timeout: 15)
+            // The frame asks for the picture first, and then its copy does.
+            _ = try await view.evaluateJavaScript("""
+                ticket.body.innerHTML = '<p>Seat</p><img src=\(picture)>'; frame.contentWindow.print(); 0
+                """)
+            try await self.rendered("The copy waits for its picture") { silent.trace().contains("#2 opened") }
+            XCTAssertNil(UIPrintInteractionController.shared.printFormatter, "The panel opened before the copy was ready")
+            clock.advance()
+            let late = try await self.printedDocument()
+            XCTAssertEqual(late.first, "Seat", "A picture that never arrives kept the panel closed")
+        }
+    }
+
+    func testAPDFInAFramePrintsAllItsPages() async throws {
+        let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).pdfData { $0.beginPage(); $0.beginPage() }
+        try await withPrintPanels(html: "<p>Order</p>", pdf: pdf) { _, _, view, _ in
+            _ = try await view.evaluateJavaScript("""
+                const frame = document.body.appendChild(document.createElement('iframe'));
+                frame.onload = () => frame.contentWindow.print();
+                frame.src = '/ticket.pdf'; 0
+                """)
+            try await self.rendered("The panel lays out both pages") {
+                UIPrintInteractionController.shared.printFormatter?.pageCount == 2
+            }
+        }
+    }
+
+    func testAPageThatIsNotOnScreenOpensNoPrintPanel() async throws {
+        try await withPrintPanels(html: "<p>Statement</p>", isPrivate: true) { browser, tab, view, _ in
+            @MainActor func assertNoPanel(_ reason: String) async throws {
+                _ = try await view.evaluateJavaScript("print(); 0")
+                XCTAssertNil(UIPrintInteractionController.shared.printFormatter, reason)
+            }
+            browser.tabManager.newTab(isPrivate: true)
+            XCTAssertFalse(tab.isDisplayedInWindow())
+            try await assertNoPanel("A tab in the background printed")
+            browser.tabManager.select(tab)
+
+            browser.noteBackgrounding()
+            browser.returnToForeground()
+            XCTAssertTrue(tab.isPrivateLocked() && tab.isDisplayedInWindow())
+            try await assertNoPanel("A locked private tab printed")
+            await browser.privacy.unlockPrivate()
+            XCTAssertFalse(tab.isPrivateLocked())
+
+            let page = try XCTUnwrap(view.url)
+            tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:1/")))
+            try await self.rendered("The failed page's error") { tab.pageError != nil }
+            try await assertNoPanel("The page under an error printed")
+
+            guard await self.completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+            _ = try await view.evaluateJavaScript("print(); 0")
+            try await self.printPanelDrew(view, times: 1)
+        }
+    }
+
+    func testAReceiptWindowThatClosesItselfWaitsForItsPrintPanel() async throws {
+        try await withPrintPanels(html: "<p>Receipt</p>") { browser, tab, view, clock in
+            view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+            _ = try await view.evaluateJavaScript("void window.open('/receipt')")
+            try await self.rendered("The receipt opened in its own tab") {
+                browser.tabManager.selectedTab !== tab && browser.tabManager.selectedTab?.finished == true
+            }
+            let receipt = try XCTUnwrap(browser.tabManager.selectedTab)
+            let page = receipt.displayWebView()
+            let window = try self.showing(page)
+            defer { window.isHidden = true; window.rootViewController = nil }
+            _ = try await page.evaluateJavaScript("print(); close(); 0")
+            try await self.printPanelDrew(page, times: 1)
+            XCTAssertTrue(browser.tabManager.tabs.contains { $0 === receipt }, "The window closed under its print panel")
+            try await self.closePrintPanel(on: clock)
+            XCTAssertFalse(browser.tabManager.tabs.contains { $0 === receipt }, "The window stayed open")
+        }
+    }
+
+    /// Waits for a print panel to draw the page, which is when WebKit sends the page both print events.
+    /// UIKit reports only the first panel of a process to its delegate.
+    private func printPanelDrew(_ view: WKWebView, times: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
+        var heard: [String]?
+        for _ in 0..<600 where (heard?.count ?? 0) < times * 2 {
+            heard = try await view.evaluateJavaScript("heard") as? [String]
+            await ScreenRefreshes.wait(1)
+        }
+        XCTAssertEqual(heard, Array(repeating: ["beforeprint complete", "afterprint complete"], count: times).flatMap(\.self),
+                       "The page was not drawn by \(times) print panels", file: file, line: line)
+    }
+
+    /// The lines, answers and drawings in the document that the open panel prints.
+    private func printedDocument() async throws -> [String] {
+        try await rendered("The print panel's document") { UIPrintInteractionController.shared.printFormatter != nil }
+        let formatter = try XCTUnwrap(UIPrintInteractionController.shared.printFormatter as? UIViewPrintFormatter)
+        let document = try XCTUnwrap(formatter.view as? WKWebView)
+        let lines = try await document.callAsyncJavaScript("""
+            return [...document.body.innerText.split('\\n'), ...[...document.querySelectorAll('input')].map(field => field.value),
+                    document.querySelectorAll('img[src^="data:image/png"]').length + ' drawing'].map(line => line.trim()).filter(Boolean)
+            """, contentWorld: .defaultClient)
+        return try XCTUnwrap(lines as? [String])
+    }
+
+    private func closePrintPanel(on clock: CoverClock) async throws {
+        let closed = clock.expectSleep("The print panel closed")
+        await dismissPrintPanel()
+        await fulfillment(of: [closed], timeout: 15)
+        XCTAssertEqual(clock.deadlines.last, .seconds(1))
+    }
+
+    /// UIKit ignores a dismissal while the panel is still opening, and opens no other panel until this one is gone.
+    /// `printPage` clears the formatter once it is.
+    private func dismissPrintPanel() async {
+        let printer = UIPrintInteractionController.shared
+        for refresh in 0..<600 where printer.printFormatter != nil {
+            // Asked again while it closes, UIKit leaves the next panel half drawn.
+            if refresh.isMultiple(of: 120) { printer.dismiss(animated: false) }
+            await ScreenRefreshes.wait(1)
+        }
+        XCTAssertNil(printer.printFormatter, "The print panel stayed open")
+        printer.printFormatter = nil
+    }
+
+    private func withPrintPanels(html: String, isPrivate: Bool = false, pdf: Data? = nil,
+                                 check: (BrowserStore, BrowserTab, WKWebView, CoverClock) async throws -> Void) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // Each event is heard with how far the page had loaded.
+        let page = """
+            <script>heard = []; for (const name of ['beforeprint', 'afterprint'])
+            addEventListener(name, () => heard.push(name + ' ' + document.readyState))</script>
+            """ + html
+        let local = try LocalPageFixture { route in
+            if route == "/ticket.pdf", let pdf { return ("application/pdf", pdf) }
+            return ("text/html", Data(page.utf8))
+        }
+        let clock = CoverClock(expected: nil)
+        let browser = fixture.launch(clock: clock, authenticateOwner: { _ in true })
+        await browser.tabManager.finishRestoration()
+        await browser.privacy.prepareContentRules()
+        if isPrivate { await browser.privacy.setPrivateLock(true) }
+        let tab = browser.tabManager.newTab(isPrivate: isPrivate)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let address = try local.url()
+        guard await completedNavigation(of: tab, action: { tab.load(address) }) else { return }
+        do { try await check(browser, tab, view, clock) } catch {
+            await dismissPrintPanel()
+            throw error
+        }
+        await dismissPrintPanel()
+    }
+
     func testPrivateLockDismissesMarkup() async throws {
         try await checkLockedOutput(markup: true)
     }
