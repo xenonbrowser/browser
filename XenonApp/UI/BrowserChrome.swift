@@ -563,7 +563,13 @@ struct BrowserChrome: View {
         .onChange(of: ownsTopRow) { updateReaderInsets(pageControls.insets) }
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
         .onChange(of: recallTop, initial: true) { tab.recallTop = recallTop }
-        .onChange(of: tab.id) {
+        .onChange(of: tab.id) { old, _ in
+            // The pane outlives its tab, but an address edit ends with it. A new tab that wants the address
+            // starts its own.
+            if isEditing {
+                browser.tabManager.tabs.first { $0.id == old }?.editingAddress = false
+                isEditing = false
+            }
             tab.pageBottom = bottom
             tab.recallTop = recallTop
             updateReaderInsets(pageControls.insets)

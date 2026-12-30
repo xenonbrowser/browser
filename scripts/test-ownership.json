@@ -252,6 +252,7 @@
     ],
     "keyboardCommands": [
       "@lockedCommands",
+      "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
       "XenonTests/TabOverviewHostedTests/testKeyboardCommandsWorkWithNoTabInFront",
       "XenonUITests/AddressUITests/testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus"
     ],
@@ -982,6 +983,7 @@
     ],
     "UI/AddressField": [
       "@address",
+      "XenonTests/AddressHostedTests/testAnAddressEditEndsWithItsTab",
       "XenonTests/AddressHostedTests/testBangReplacesSelectedTextAndKeepsThePrivateDraftFocused",
       "XenonTests/AddressHostedTests/testBangDiscardsTheCompletedSuffixAndSubmitsTheEditedSearch",
       "XenonTests/AddressHostedTests/testHiddenBangButtonLeavesManualBangsAvailable",
