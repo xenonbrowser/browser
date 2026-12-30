@@ -164,7 +164,7 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(card.appears())
         pullPastFirstCard(card)
         XCTAssertTrue(app.staticTexts["Close Private Tab?"].appears())
-        app.alerts.buttons["Cancel"].tap()
+        app.alerts.buttons["Cancel"].answerAlert()
         XCTAssertTrue(card.isHittable)
         XCTAssertEqual(card.frame.midX, windowFrame.midX, accuracy: 2)
     }
@@ -177,7 +177,7 @@ final class TabOverviewUITests: BrowserUITests {
         pullPastFirstCard(article)
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
         XCTAssertTrue(confirm.appears())
-        confirm.tap()
+        confirm.answerAlert()
         XCTAssertTrue(article.disappears())
         XCTAssertTrue(start.disappears())
         XCTAssertTrue(app.buttons["New private tab"].exists)

@@ -122,8 +122,7 @@ final class XenonUITests: BrowserUITests {
         let local = try LocalPageFixture(timeout: uiTimeout) { _ in
             ("text/html", Data("""
                 <!doctype html><meta name="viewport" content="width=device-width"><title>Map</title>
-                <body style="margin:120px auto;text-align:center"><p id="result">Asking</p>
-                <button onclick="location.reload()">Reload the map</button><script>
+                <body style="margin:120px auto;text-align:center"><p id="result">Asking</p><script>
                 const result = document.getElementById('result');
                 navigator.geolocation.getCurrentPosition(() => result.textContent = 'Located',
                     error => result.textContent = error.code == error.PERMISSION_DENIED ? 'Refused' : error.message);
@@ -134,12 +133,11 @@ final class XenonUITests: BrowserUITests {
         launchOntoRestoredPage(try local.url(), title: "Map")
         let site = app.alerts.buttons[answer].firstMatch
         XCTAssertTrue(site.appears(), "The site's first request needs an answer")
-        site.waitForRest()
-        site.tap()
+        site.answerAlert()
         if answer == "Allow" { allowXenonToUseLocation() }
         assertLocation(result)
-        let reload = app.webViews.buttons["Reload the map"].firstMatch
-        awaitFixtureResponse(for: "/") { reload.tapInPage() }
+        // iOS can keep sending touches to its answered prompt while the page under it stays still, so use a key.
+        awaitFixtureResponse(for: "/") { app.typeKey("r", modifierFlags: .command) }
         assertLocation(result)
     }
 
@@ -149,7 +147,7 @@ final class XenonUITests: BrowserUITests {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow While Using App"].firstMatch
         let located = app.webViews.staticTexts["Located"].firstMatch
         XCTAssertTrue(settles { system.exists || located.exists }, "Neither iOS nor the page answered")
-        if system.exists { system.tap() }
+        if system.exists { system.answerAlert() }
     }
 
     private func assertLocation(_ result: String, file: StaticString = #filePath, line: UInt = #line) {

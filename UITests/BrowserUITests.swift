@@ -116,6 +116,16 @@ extension XCUIElement {
         return shown.contains { $0 != first }
     }
 
+    /// Answers an alert with this button. An alert reaches the accessibility tree while it still opens, and XCTest
+    /// then takes it for an interruption and answers it with its other button. After one of iOS's own prompts, use a
+    /// key rather than a tap on a page: iOS sent touches to the prompt almost a second after it had gone, until the
+    /// display next changed.
+    func answerAlert(file: StaticString = #filePath, line: UInt = #line) {
+        waitForRest(file: file, line: line)
+        tap()
+        XCTAssertTrue(disappears(), "The alert stayed after \(self)", file: file, line: line)
+    }
+
     /// Turns a paging scroll view to its next page by dragging across this element's row.
     func dragPageLeft() { drag(by: -1, across: true) }
 
