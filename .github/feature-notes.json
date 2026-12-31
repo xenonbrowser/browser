@@ -1,5 +1,5 @@
 [
-  {"sourceId":"feedback.icloud","featureId":"report_sync","testing":"Turn on Sync Feedback with iCloud in Settings → Feedback to follow your reports on another iPhone or iPad.","approved":false},
+  {"sourceId":"feedback.icloud","featureId":"report_sync","testing":"Turn on Sync Feedback with iCloud in Settings → Feedback to follow your reports on another iPhone or iPad.","summary":"To sync My Reports, turn on Sync Feedback with iCloud in Settings → Feedback on each device.","approved":false},
   {"sourceId":"stats.icloud","featureId":"stats_sync","summary":"Browsing Stats now combine across your devices by default. Turn off Sync Stats with iCloud in History & Website Data to keep them local.","approved":true},
-  {"sourceId":"feedback.thanks","featureId":"contributor","summary":"See a personal thank-you when a fix you helped with ships.","approved":false}
+  {"sourceId":"feedback.thanks","featureId":"contributor","summary":"When a report you follow helps fix a bug, you can unlock the Kintsugi theme and matching app icon.","approved":false}
 ]

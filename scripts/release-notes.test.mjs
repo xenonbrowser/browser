@@ -97,6 +97,32 @@ test("a release candidate includes surviving changes since the actual store buil
   assert.deepEqual(ids(marked.delta), all.slice(1));
 });
 
+test("later copy keeps signed note identities and puts the downgrade warning ahead of the TestFlight cutoff", async t => {
+  const { buildNotes } = await import("./release-notes.mjs");
+  const { dir, commit } = makeTempRepo(t);
+  const cwd = process.cwd();
+  t.after(() => process.chdir(cwd));
+  process.chdir(dir);
+  const entries = ["Old wording for restoring tabs after the browser starts again.", "Dev only.", "Old downgrade warning."].map(summary => ({ category: "Fixed", summary }));
+  const sha = commit("fix(app): restore tabs (#12)", { "changelog.d/XEN-12.json": JSON.stringify({ entries }) });
+  const input = { tag: "v1.1.0", releases: [], edition: { tester: [], installed: [], store: [] }, textLimit: 82 };
+  const original = buildNotes({ ...input, sha });
+  const [fix, dev, warning] = original.delta.match(/note-[a-f0-9]{32}/gu);
+  const next = commit("Review copy", { "changelog.d/copy.tsv": [
+    [fix, "Fixed", "Tabs reopen in the same order after a restart."],
+    [dev, "skip", "Development builds only."],
+    [warning, "Notice", "Older versions cannot read your library."],
+  ].map(row => row.join("\t")).join("\n") });
+  const updated = buildNotes({ ...input, sha: next });
+  assert.ok(updated.text.startsWith("Older versions cannot read your library."), updated.text);
+  assert.ok(updated.text.length <= input.textLimit);
+  assert.equal(updated.notes, updated.delta);
+  assert.ok(updated.delta.includes("after a restart. <!-- " + fix + " -->"));
+  assert.ok(updated.delta.includes("your library. <!-- " + warning + " -->"));
+  assert.doesNotMatch(updated.delta, /Dev only|Old wording/u);
+  assert.deepEqual(buildNotes({ ...input, sha }), original);
+});
+
 test("Dev builds combine unreleased main with the session, including its pending fragments", t => {
   const repo = makeTempRepo(t), { dir, git } = repo;
   const add = (id, summary) => writeFileSync(join(dir, "changelog.d", `XEN-${id}.json`),

@@ -132,7 +132,7 @@ export async function prepareNotes(directory, input, context) {
     const installed = versionEntries({ tag, sha, releases, base, features }, sources);
     const edition = snapshot && await frozenNotes(identity, snapshot, installed, context);
     const { formatInternalWhatsNew, WHATS_NEW_LIMIT } = await import("./testflight-internal.mjs");
-    const textLimit = identity.variant ? WHATS_NEW_LIMIT - formatInternalWhatsNew({ sha }).length - 2 : undefined;
+    const textLimit = identity.variant ? WHATS_NEW_LIMIT - formatInternalWhatsNew({ sha }).length - 2 : WHATS_NEW_LIMIT;
     const { text, ...notes } = buildNotes({ sha, tag, store, delta, releases, features, whatsNew,
       variant: identity.variant, edition, base, textLimit }, sources, installed);
     if (edition) whatsNew = identity.variant ? formatInternalWhatsNew({ sha, notesText: text }) : text;
