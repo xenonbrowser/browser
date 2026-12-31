@@ -925,6 +925,12 @@
       "paths": ["Core/Tests"],
       "patterns": ["BrowserRootView\\([^\\n]*\\)\\.environment\\(browser\\)(?!\\.environmentObject\\(BrowserScene\\()"],
       "message": "test-audit host: attach .environmentObject(BrowserScene()) whenever mounting BrowserRootView directly in a test window so AddressField and scene-scoped controls do not crash on focus."
+    },
+    "host-scroll-fixture-viewport": {
+      "paths": ["Core/Tests", "HostedTests"],
+      "excludePaths": ["Core/Tests/XenonCoreTests/SessionLaunchTests.swift"],
+      "patterns": ["\"text/html\",\\s*Data\\(\"(?!.*viewport)[^\"]*height:\\s*\\d{3,}px"],
+      "message": "test-audit host: declare <meta name=\"viewport\" content=\"width=device-width\"> on tall LocalPageFixture HTML pages so iPhone does not scale pixel heights down by the 980px desktop viewport."
     }
   }
 }

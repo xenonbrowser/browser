@@ -88,10 +88,6 @@ struct OnboardingWalkthrough: View {
                 // Keep the essentials before the optional pages for swiping back.
                 WalkthroughPager(position: $position, pages: essentials + power, move: move) { item, size in
                     page(item, size: size, room: room)
-                        .onAppear {
-                            // Scroll only after Explore has mounted its first target.
-                            if item == .moveButtons && step == .finish { show(.moveButtons) }
-                        }
                 }
                 WalkthroughNavigation(page: step, pages: steps, hasEarlier: step != essentials.first,
                                       finish: "Finish walkthrough", move: move)
@@ -206,7 +202,8 @@ struct OnboardingWalkthrough: View {
                 }
                 Text("Want more? See what Xenon can do for power users.")
                 BrowserControl(title: "Explore power features", symbol: "sparkles", feedback: .actionOwned) {
-                    power = Step.power
+                    if power.isEmpty { power = Step.power }
+                    show(.moveButtons)
                 }
                 .floatingBrowserControl(in: Circle())
             case .bangs:
