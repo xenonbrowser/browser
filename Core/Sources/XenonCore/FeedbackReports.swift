@@ -253,7 +253,7 @@ public struct FollowedReport: Identifiable, Codable, Equatable, Sendable {
 
     /// Whether the newest milestone reads differently on this channel than `earlier` did. A fix that only
     /// reaches the other channel is not news. While the channel is unknown, every change counts.
-    fileprivate func hasNews(since earlier: [FeedbackMilestone], on channel: FeedbackMilestone.Release.Channel?) -> Bool {
+    private func hasNews(since earlier: [FeedbackMilestone], on channel: FeedbackMilestone.Release.Channel?) -> Bool {
         guard let latest = history.last, latest != earlier.last else { return false }
         guard let channel else { return true }
         return ReportStatus(latest, on: channel) != earlier.last.map { ReportStatus($0, on: channel) }
@@ -392,16 +392,24 @@ public final class InMemoryFeedbackReceiptStore: FeedbackReceiptStore {
 
 /// Scope each SDK operation to the same origin, app and frozen request as the
 /// client. This also lets us erase the reader independently of offline revocation.
-private struct ReceiptSlot: FeedbackReceiptStore {
+struct ReceiptSlot: FeedbackReceiptStore {
     let storage: any FeedbackReceiptStore
     let account: String
+    #if XENON_FEATURE_REPORT_SYNC
+    var retainUntilCommit = false
+    #endif
 
     func read(_ key: String) throws -> Data? { try storage.read(account) }
     func insertIfAbsent(_ data: Data, for key: String) throws { try storage.insertIfAbsent(data, for: account) }
-    func remove(_ key: String) throws { try storage.remove(account) }
+    func remove(_ key: String) throws {
+        #if XENON_FEATURE_REPORT_SYNC
+        if retainUntilCommit { return }
+        #endif
+        try storage.remove(account)
+    }
 }
 
-private actor ReportArchive {
+actor ReportArchive {
     // Only one regular draft can be outstanding. Its terminal result must
     // survive Forget until that composer has removed its frozen submission.
     struct Acknowledgement: Codable, Sendable {
@@ -426,6 +434,17 @@ private actor ReportArchive {
         var separateText: Bool?
         // The device is locked, so the rows are here without their text. Never saved.
         var textLocked: Bool?
+        #if XENON_FEATURE_REPORT_SYNC
+        var reportSync: ReportSync?
+        #endif
+
+        mutating func remove(_ id: UUID) {
+            items.removeAll { $0.id == id }
+            buckets?[id] = nil
+            // Retain only decisions still supported by another local history.
+            shownFixes?.formIntersection(items.flatMap { $0.history.flatMap { $0.channels.compactMap(\.note) } })
+            revoking.insert(id)
+        }
     }
 
     let client: FeedbackClient
@@ -434,7 +453,7 @@ private actor ReportArchive {
     let receipts: any FeedbackReceiptStore
     // A refresh needs this file while the device is locked, so it opens from the first unlock after a restart.
     private var file: URL { directory.appending(path: "history.json") }
-    private var textFile: URL { directory.appending(path: "text.json") }
+    var textFile: URL { directory.appending(path: "text.json") }
 
     init(client: FeedbackClient, publishers: [String: Data], directory: URL, receipts: any FeedbackReceiptStore) {
         self.client = client
@@ -443,7 +462,7 @@ private actor ReportArchive {
         self.receipts = receipts
     }
 
-    private func slot(_ purpose: String, _ id: UUID, origin: URL? = nil) -> ReceiptSlot {
+    func slot(_ purpose: String, _ id: UUID, origin: URL? = nil) -> ReceiptSlot {
         let endpoint = client.endpoint
         return ReceiptSlot(storage: receipts, account: "\(purpose).\((origin ?? endpoint.origin).absoluteString)/\(endpoint.appId)/\(id)")
     }
@@ -488,7 +507,7 @@ private actor ReportArchive {
         return text
     }
 
-    private func save(_ value: State) throws -> State {
+    func save(_ value: State) throws -> State {
         var state = value
         if state.items.isEmpty && state.revoking.isEmpty {
             if state.origin != nil, state.origin != client.endpoint.origin { state.always = false }
@@ -582,7 +601,7 @@ private actor ReportArchive {
 
     // The pinned client's v1 store encodes both capabilities together. Keep
     // only the field needed by each API, with no retained payload fingerprint.
-    private struct Capability: Codable {
+    struct Capability: Codable {
         let privateKey: Data?
         let secret: String?
         var fingerprint = Data()
@@ -591,6 +610,10 @@ private actor ReportArchive {
 
     func confirm(_ item: FollowedReport, rememberAt revision: Int?) throws -> State {
         var state = try load()
+        #if XENON_FEATURE_REPORT_SYNC
+        if state.reportSync?.reportSyncTombstones?[item.id] != nil { return state }
+        if state.reportSync?.enabled == true { state.reportSync?.shared.insert(item.id) }
+        #endif
         if state.acknowledgement?.id == item.id || state.items.contains(where: { $0.id == item.id }) { return state }
         guard state.origin == nil || state.origin == client.endpoint.origin else { throw FeedbackRefusal.unavailable }
         state.origin = client.endpoint.origin
@@ -643,11 +666,10 @@ private actor ReportArchive {
         guard state.items.contains(where: { $0.id == id }) else { return state }
         // A locked device can't remove the text, so nothing is forgotten yet.
         guard state.textLocked != true else { throw FeedbackRefusal.unavailable }
-        state.items.removeAll { $0.id == id }
-        state.buckets?[id] = nil
-        // Retain only decisions still supported by another local history.
-        state.shownFixes?.formIntersection(state.items.flatMap { $0.history.flatMap { $0.channels.compactMap(\.note) } })
-        state.revoking.insert(id)
+        #if XENON_FEATURE_REPORT_SYNC
+        if state.reportSync?.enabled == true { state.reportSync?.forget(id) }
+        #endif
+        state.remove(id)
         // Commit exclusion before any network operation. A crash here resumes cleanup.
         let saved = try save(state)
         removedDuringRefresh.insert(id)
@@ -655,7 +677,7 @@ private actor ReportArchive {
         return saved
     }
 
-    private func eraseReader(_ id: UUID, origin: URL?) throws {
+    func eraseReader(_ id: UUID, origin: URL?) throws {
         try slot("pending", id, origin: origin).remove("")
         try slot("reader", id, origin: origin).remove("")
     }
@@ -669,7 +691,33 @@ private actor ReportArchive {
         }
         try eraseReader(id, origin: origin)
         let source = FeedbackClient(endpoint: endpoint, transport: client.transport)
-        try await source.revokeFollow(requestId: id.uuidString, store: slot("revoke", id, origin: origin))
+        var receipt = slot("revoke", id, origin: origin)
+        #if XENON_FEATURE_REPORT_SYNC
+        if let sync = saved.reportSync, sync.shared.contains(id) {
+            guard sync.reportSyncTombstones?[id] == .pending else {
+                // Confirmed elsewhere, or only removing a detached local copy.
+                try receipt.remove("")
+                return try finishRevocation(id)
+            }
+            // Missing is not success. A restored report may still be waiting
+            // for its Keychain item. Keep it until the acknowledgement sticks.
+            guard try capability("revoke", id, origin: origin)?.secret != nil else { throw FeedbackRefusal.unavailable }
+            receipt.retainUntilCommit = true
+        }
+        #endif
+        try await source.revokeFollow(requestId: id.uuidString, store: receipt)
+        #if XENON_FEATURE_REPORT_SYNC
+        if receipt.retainUntilCommit {
+            var acknowledged = try load()
+            acknowledged.reportSync?.forget(id, deletion: .revoked)
+            _ = try save(acknowledged)
+            try slot("revoke", id, origin: origin).remove("")
+        }
+        #endif
+        try finishRevocation(id)
+    }
+
+    private func finishRevocation(_ id: UUID) throws {
         var state = try load()
         state.revoking.remove(id)
         _ = try save(state)
@@ -695,7 +743,7 @@ private actor ReportArchive {
         return try save(state)
     }
 
-    private var removedDuringRefresh: Set<UUID> = []
+    var removedDuringRefresh: Set<UUID> = []
     // Unchanged buckets revalidate with their ETag.
     private var cache: FeedbackBuckets?
 
@@ -729,17 +777,15 @@ private actor ReportArchive {
         await answered()
         // Yield between recipients so a large feed cannot hold up Forget.
         // Merge only into still-live rows after the final suspension.
-        var matched: [UUID: FollowedReport] = [:]
+        var matched: [UUID: (events: [FeedbackMilestone], revision: UInt32)] = [:]
         var buckets: [UUID: String] = [:]
-        for (var item, var reader) in readers {
+        for (item, var reader) in readers {
             await Task.yield()
             try Task.checkCancellation()
             guard !removedDuringRefresh.contains(item.id) else { continue }
             buckets[item.id] = reader.bucketPrefix(depth: feed.depth)
             if let events = reader.match(feed, publishers: publishers) {
-                item.observe(events, at: .now, on: channel)
-                item.revision = reader.revision
-                matched[item.id] = item
+                matched[item.id] = (events, reader.revision)
             }
         }
         try Task.checkCancellation()
@@ -750,14 +796,10 @@ private actor ReportArchive {
             for index in state.items.indices {
                 let current = state.items[index]
                 if let update = matched[current.id], update.revision > current.revision {
-                    // Keep the local notification choice made while the feed was in flight.
-                    state.items[index].history = update.history
-                    state.items[index].observedDates = update.observedDates
+                    // Derive notices from the latest row. An import, a mute or
+                    // a read may have committed while the feed was in flight.
+                    state.items[index].observe(update.events, at: .now, on: channel)
                     state.items[index].revision = update.revision
-                    state.items[index].seenNotices = update.seenNotices
-                    // Only news in this pass marks the row. A report opened meanwhile stays cleared.
-                    if update.hasUpdate, update.hasNews(since: current.history, on: channel) { state.items[index].unviewed = true }
-                    state.items[index].pendingNotices = current.isMuted ? nil : update.pendingNotices
                 }
             }
             state = try save(state)
@@ -1125,6 +1167,33 @@ public final class FeedbackReports {
         }
     }
 
+    #if XENON_FEATURE_REPORT_SYNC
+    func setReportSync(_ enabled: Bool) async throws {
+        apply(try await archive.setReportSync(enabled))
+    }
+
+    func reportTransfers() async throws -> [ReportTransfer] {
+        try await archive.transfers()
+    }
+
+    func receive(_ transfer: ReportTransfer) async throws {
+        let prior = items.first { $0.id == transfer.record.id }
+        do {
+            try await archive.receive(transfer)
+        } catch {
+            // A row may already be durable when a Keychain write fails.
+            await reloadAfterTransfer(prior)
+            throw error
+        }
+        await reloadAfterTransfer(prior)
+    }
+
+    private func reloadAfterTransfer(_ prior: FollowedReport?) async {
+        await load()
+        if let prior, !items.contains(where: { $0.id == prior.id }) { await clearAlerts(for: prior) }
+    }
+    #endif
+
     public func forget(_ item: FollowedReport) async -> Bool {
         do {
             apply(try await archive.forget(item.id))
@@ -1166,3 +1235,37 @@ public final class FeedbackReports {
         }
     }
 }
+
+#if XENON_FEATURE_REPORT_SYNC
+extension FollowedReport {
+    var transferRecord: ReportTransfer.Record {
+        .init(id: id, content: .followed(.init(reference: reference, date: date, title: title, message: message,
+                                               history: history, observedDates: observedDates, revision: revision)))
+    }
+
+    static func restoring(_ id: UUID, from snapshot: ReportTransfer.Snapshot) -> Self {
+        Self(id: id, reference: snapshot.reference, date: snapshot.date)
+    }
+
+    mutating func merge(_ snapshot: ReportTransfer.Snapshot) throws {
+        guard reference == snapshot.reference, date == snapshot.date,
+              snapshot.observedDates.map({ $0.count == snapshot.history.count }) ?? true,
+              snapshot.revision != 0 || snapshot.history.isEmpty else { throw FeedbackRefusal.invalid }
+        // Older devices may have no text. Filling a gap never clears a local
+        // value, even when the incoming publisher revision is newer.
+        title = title ?? snapshot.title
+        message = message ?? snapshot.message
+        guard snapshot.revision > revision else {
+            if snapshot.revision == revision, snapshot.history != history { throw FeedbackRefusal.conflict }
+            return
+        }
+        var seen = seenNotices ?? Set(history.flatMap(\.noticeKeys))
+        seen.formUnion(snapshot.history.flatMap(\.noticeKeys))
+        seenNotices = seen
+        pendingNotices = nil
+        history = snapshot.history
+        revision = snapshot.revision
+        observedDates = snapshot.observedDates
+    }
+}
+#endif

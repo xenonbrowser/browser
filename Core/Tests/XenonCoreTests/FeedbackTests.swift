@@ -15,7 +15,7 @@ private final class StubDeviceAttestation: DeviceAttestation, @unchecked Sendabl
     func generateAssertion(_ keyId: String, clientDataHash: Data) async throws -> Data { Data("asr".utf8) }
 }
 
-private final class StubTransport: @unchecked Sendable {
+final class StubTransport: @unchecked Sendable {
     private let lock = NSLock()
     private var responses: [(Data, Int, [String: String])]
     var requests: [URLRequest] = []
@@ -1054,7 +1054,7 @@ final class FeedbackTests: XCTestCase {
 }
 
 /// The release a test's device has installed, read again by each launch.
-private final class TestInstall: @unchecked Sendable {
+final class TestInstall: @unchecked Sendable {
     var release: ReleaseNotes.Installed? { didSet { build = release?.build } }
     /// Set alone for a build whose bundled notes can't be read.
     var build: ReleaseNotes.Build?
@@ -1073,7 +1073,7 @@ private func installedRelease(_ channel: FeedbackMilestone.Release.Channel, _ ve
 
 extension FeedbackTests {
     @MainActor
-    private func following(_ responses: [(Data, Int, [String: String])],
+    func following(_ responses: [(Data, Int, [String: String])],
                            defaults: UserDefaults? = nil, directory: URL? = nil,
                            publisher: TestPublisher? = nil, alerts: TestAlerts? = nil,
                            deadline: TestDeadline = TestDeadline(), install: TestInstall? = nil,
@@ -1179,11 +1179,11 @@ extension FeedbackTests {
         }
     }
 
-    private var negotiate: (Data, Int, [String: String]) { (Data(), 204, ["X-Feedback-Follow": "1"]) }
-    private var registration: [(Data, Int, [String: String])] {
+    var negotiate: (Data, Int, [String: String]) { (Data(), 204, ["X-Feedback-Follow": "1"]) }
+    var registration: [(Data, Int, [String: String])] {
         [(Data(#"{"challenge":"one"}"#.utf8), 200, [:]), (Data(), 200, [:])]
     }
-    private var accepted: (Data, Int, [String: String]) {
+    var accepted: (Data, Int, [String: String]) {
         (Data(#"{"reportId":"12345678a","follow":"accepted"}"#.utf8), 202, [:])
     }
 
@@ -2083,7 +2083,7 @@ extension FeedbackTests {
 }
 
 /// Seals feed envelopes with a pinned publisher, as the intake service does.
-private struct TestPublisher {
+struct TestPublisher {
     let key = P256.KeyAgreement.PrivateKey()
     static let fix = ["channel": "testflight", "version": "1.10.0", "build": "9",
                       "note": "note-0123456789abcdef0123456789abcdef"]
@@ -2125,7 +2125,7 @@ private struct TestPublisher {
 
 /// A notification center whose next add or lookup can be held, like a slow system call.
 @MainActor
-private final class TestAlerts: ReportAlertCenter {
+final class TestAlerts: ReportAlertCenter {
     enum Step { case add, lookup }
     var shown: [String] = []
     private(set) var added: [String] = []
@@ -2182,7 +2182,7 @@ private final class TestAlerts: ReportAlertCenter {
 
 /// A report archive's files. No test host locks its storage, so `lock` withholds what a locked device
 /// would, judged by the protection class each file was really written with.
-private struct ReportFiles {
+struct ReportFiles {
     let directory: URL
 
     var history: URL { directory.appending(path: "history.json") }
@@ -2246,7 +2246,7 @@ private struct ReportFiles {
 }
 
 /// The refresh deadline expires only when the test fires it.
-private final class TestDeadline: @unchecked Sendable {
+final class TestDeadline: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: CheckedContinuation<Void, Error>?
     // A deadline fired before its pass started waiting still expires it.
@@ -2307,7 +2307,7 @@ extension FeedbackTests {
         }
     }
 
-    private var follows: (StubTransport) -> [URLRequest] {
+    var follows: (StubTransport) -> [URLRequest] {
         { $0.requests.filter { $0.httpMethod == "POST" && $0.url?.lastPathComponent == "feedback" } }
     }
 
@@ -2866,7 +2866,7 @@ extension FeedbackTests {
     }
 
     @MainActor
-    private func followSiteReport(_ store: XenonFeedbackStore) async throws {
+    func followSiteReport(_ store: XenonFeedbackStore) async throws {
         let address = try XCTUnwrap(URL(string: "https://sensitive.example/checkout"))
         store.open(mode: .pageProblem, pageContext: XenonPageContext(url: address, isPrivate: false))
         store.edit { $0.notes = "The button is hidden." }

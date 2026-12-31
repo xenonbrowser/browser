@@ -23,5 +23,27 @@
       {"path": "Info.plist", "contains": "and scan codes yourself in Xenon"},
       {"path": "Info.plist", "contains": "and to confirm sensitive changes"}
     ]
+  },
+  {
+    "id": "REPORT_SYNC",
+    "name": "My Reports sync",
+    "kind": "inseparable-multi-pr",
+    "reason": "Transferring reports before encrypted storage, opt-in and Forget are connected could expose text or restore deleted reports.",
+    "owner": "XEN-880",
+    "activation": "XEN-989",
+    "prerequisites": [
+      "XEN-881",
+      "XEN-882"
+    ],
+    "root": "Core/Sources/Features/REPORT_SYNC",
+    "extensions": [],
+    "config": "REPORT_SYNC.xcconfig",
+    "files": [],
+    "proof": [
+      {
+        "path": "Xenon",
+        "contains": "reportSyncTombstones"
+      }
+    ]
   }
 ]
