@@ -355,8 +355,8 @@ struct DeviceReceipts: FeedbackReceiptStore {
     func remove(_ key: String) throws { try onItem(key) { try $0.remove() } }
 }
 
-#if DEBUG
-/// Receipts that go with the process, for tests and the simulator's report preview. Never part of a release.
+#if DEBUG || (XENON_DEV && XENON_PREVIEW_FEEDBACK)
+/// Process-only storage for tests and the explicit Xenon Dev feedback rehearsal.
 public final class InMemoryFeedbackReceiptStore: FeedbackReceiptStore {
     private struct State {
         var values: [String: Data] = [:]
