@@ -116,6 +116,9 @@ targets:
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS_FILE)
+        # Only the dedicated CloudKit Dev override selects these signing inputs.
+        REPORT_CLOUD_DEV_CONTAINER: iCloud.dev.kil.xenon.dev
+        REPORT_CLOUD_DEV_ENTITLEMENTS: node_modules/.cache/ReportCloud.entitlements
         # ios-publish.yml sets APP_PROFILE_SPECIFIER for a manually signed archive; a global
         # PROVISIONING_PROFILE_SPECIFIER would also reach the package's targets, which take no profile.
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)

@@ -63,3 +63,56 @@ Apple refuses to a default browser.
 The App ID needs the Associated Domains capability, and its profile has to be made again after the capability is turned
 on. Without both, a signed archive fails. The site at each domain has to serve `/.well-known/apple-app-site-association`
 with the app's identifier under `webcredentials`.
+
+## My Reports private CloudKit validation
+
+The unfinished transport belongs to `REPORT_SYNC`. A normal Dev build compiles it without a CloudKit
+entitlement. Distribution selects neither by default. Nothing opts in at startup. After the consent
+interface lands, use `synchronizeReports(enable: true)` only for an explicit choice on this installation.
+Use `synchronizeReports()` on retry, foreground, unlock and changes to the archive or account.
+Call `disableReportSync()` to detach locally. Keep these calls independent of submission, feed refresh
+and notification delivery. An account change pauses transfer. Return to the original account to resume.
+A retained copy cannot be enrolled under another account.
+
+### Signing and schema
+
+1. Run `pnpm xcodegen generate`. It derives separate entitlements from `Config/Development.entitlements`.
+   Compare the Xenon target's Release `xcodebuild -showBuildSettings` with no override, with
+   `-xcconfig Config/Dev.xcconfig`, and with `-xcconfig Config/ReportCloud.xcconfig`.
+   Only the last selects `node_modules/.cache/ReportCloud.entitlements` and sets
+   `XENON_REPORT_SYNC_CONTAINER` to `iCloud.dev.kil.xenon.dev`. Extensions keep their own entitlements.
+2. Only after separate owner authorization, associate that dedicated development container with
+   `dev.kil.xenon.dev`, enable CloudKit and refresh the Dev app's development profile. Use the last
+   override for the two-device build. Check the embedded profile, the expanded container in Info.plist
+   and `codesign -d --entitlements -` on the signed app. Require the Development environment and
+   the matching private container. Check the ordinary Dev, distribution and extension products for
+   absence of CloudKit entitlements. Never reuse the Dev container for distribution.
+3. In the private database use a custom zone per account, endpoint and collection. The only record
+   type is `SealedValue`, with a single Bytes field `payload`. No query index, share, subscription or
+   push payload is needed. Check the Development schema with disposable data. Record names are scoped
+   digests. The envelope holds an opaque writer key ID and CryptoKit AES-GCM ciphertext with nonce and
+   tag. Authentication binds the format, zone, name and key ID. Report text, references, revisions
+   and deletion state are inside the ciphertext. Never log payloads, account IDs, credentials or errors
+   containing records.
+
+### Recovery and signed two-device checks
+
+- Use two clean installations with a dedicated test account and iCloud Keychain. Follow a synthetic
+  report on each. Verify no transfer before each opts in, then enable both before Keychain converges.
+  Check both histories, a new publisher update and local alert preferences. Inspect the private zone
+  for opaque records only. The synchronizable Keychain service holds separate unlocked-only reader,
+  revocation and per-writer encryption items. Keep local reader accessibility unchanged.
+- Interrupt a save, lock and unlock, delay individual secrets, exhaust quota, go offline and relaunch.
+  Confirm local follow and alerts still work. Retry after recovery. The archive is the durable outbox.
+  An atomic, fully protected file in the backup-excluded archive stores encrypted entries, change tags,
+  the writer ID and zone token. A token reset fetches all pages. A version conflict requires a fresh
+  pull before retry. Never clear missing keys or replace unreadable data. Explicit rotation re-encrypts
+  under a fresh writer key and retains previous keys for delayed devices.
+- Sign out and switch accounts during transfer. Verify no import or upload under the new account.
+  Detach one device and verify local removal leaves the other subscription intact. With both enabled,
+  forget offline and reconnect in reverse order. The encrypted deletion survives stale writes.
+  Remove the reader on deletion and the revocation secret after service acknowledgement. Retain
+  markers indefinitely. Treat physical zone or record removal as recovery work, never as a normal Forget.
+- Record signed results separately before activation. Stop on any mismatch. Roll back by using the
+  ordinary Dev override and keeping the feature in Dev. Preserve the archive, zone and keys.
+  Production provisioning, schema deployment, Pipeline availability and release each need authorization.

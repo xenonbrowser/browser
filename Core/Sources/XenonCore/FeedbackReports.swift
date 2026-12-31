@@ -1168,7 +1168,31 @@ public final class FeedbackReports {
     }
 
     #if XENON_FEATURE_REPORT_SYNC
+    @ObservationIgnored private var transferring = false
+    @ObservationIgnored private var consentRevision = 0
+
+    func synchronizeReports(using zone: any PrivateZone, keys: any FeedbackReceiptStore,
+                            enable: Bool = false, rotate: Bool = false) async throws {
+        guard enable || state.reportSync?.consent != nil else { return }
+        guard !transferring else { throw CloudFailure.conflict }
+        transferring = true
+        defer { transferring = false }
+        let endpoint = archive.client.endpoint
+        let cloud = EncryptedCloudStore(zone: zone, keys: keys,
+                                        collection: "reports.v1.\(endpoint.origin.absoluteString)/\(endpoint.appId)",
+                                        directory: archive.directory)
+        let prior = consentRevision
+        let scope = try await cloud.currentScope()
+        guard prior == consentRevision else { throw CloudFailure.changed }
+        if enable { apply(try await archive.setReportSync(true, scope: scope)) }
+        guard let consent = state.reportSync?.consent, state.reportSync?.scope == scope else {
+            throw CloudFailure.changed
+        }
+        try await cloud.reconcile(self, archive: archive, scope: scope, consent: consent, rotate: rotate)
+    }
+
     func setReportSync(_ enabled: Bool) async throws {
+        consentRevision += 1
         apply(try await archive.setReportSync(enabled))
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// One generic password in this device's keychain, never synced to another.
+/// Generic passwords stay on this device unless created through the dedicated cloud initializer.
 public struct KeychainItem {
     private let service: String
     private let account: String
@@ -15,9 +15,19 @@ public struct KeychainItem {
         self.accessibility = accessibility
     }
 
+    private var synchronizable = false
+
+    #if XENON_FEATURE_REPORT_SYNC
+    init(cloudAccount: String) {
+        self.init(service: "dev.kil.xenon.dev.private-cloud.v1", account: cloudAccount,
+                  accessibility: kSecAttrAccessibleWhenUnlocked)
+        synchronizable = true
+    }
+    #endif
+
     private var query: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
-         kSecAttrSynchronizable: false]
+         kSecAttrSynchronizable: synchronizable]
     }
 
     /// Nil when nothing is stored. Any other refusal, such as a locked device, throws.
