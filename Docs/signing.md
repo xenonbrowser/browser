@@ -91,7 +91,7 @@ A retained copy cannot be enrolled under another account.
    temporary override for the two-device build. Check the embedded profile, the expanded container in Info.plist
    and `codesign -d --entitlements -` on the signed app. Require the Development environment and
    the matching private container. Check the ordinary Dev, distribution and extension products for
-   absence of CloudKit entitlements. Never reuse the Dev container for distribution.
+   absence of CloudKit entitlements when neither feature is selected. Never reuse the Dev container for distribution.
 4. In the private database use a custom zone per account, endpoint and collection. The only record
    type is `SealedValue`, with a single Bytes field `payload`. No query index, share, subscription or
    push payload is needed. Check the Development schema with disposable data. Record names are scoped
@@ -99,6 +99,35 @@ A retained copy cannot be enrolled under another account.
    tag. Authentication binds the format, zone, name and key ID. Report text, references, revisions
    and deletion state are inside the ciphertext. Never log payloads, account IDs, credentials or errors
    containing records.
+
+### Internal TestFlight
+
+Use the [frozen build](releasing.md#frozen-builds) for the selected commit. For the combined My Reports
+and Contributor check, confirm that the internal preview, reservation and signed product include
+exactly `report_sync` and `contributor`. Keep Accounts, Xenon Sync and Browsing Stats sync out.
+Keep the internal-only export and the distribution publisher pin. Never copy the Dev publisher,
+override or test receipts into TestFlight.
+
+Start with report sync off on the second device. Check that an earned Contributor award
+restores silently without importing reports. Then opt in and restore the reports. Check that the
+thank-you does not repeat and that Forget Everywhere removes the report while the award remains.
+Use a separately authorized signed grant for this check.
+
+The distribution app uses `iCloud.dev.kil.xenon`. Each collection has its own private zone, keys and
+change token. Only the app profile needs CloudKit. Check the profile for the exact container and the
+approved browser entitlement. The archive step restores the guarded package sources even when
+XcodeGen is skipped. When the reservation includes My Reports it adds Production CloudKit to the
+app's Release entitlements in the disposable checkout. Before upload it checks the app signature,
+profile, expanded container and extension signatures alongside the feature probes.
+
+Compare the container's Development and Production schemas before any deployment. Validate the
+`SealedValue` addition above in Development first. Obtain separate approval for Production and
+verify the deployed schema before the upload. Check the exact processed build and internal group
+in App Store Connect. Use dedicated devices and synthetic reports only. Confirm the report stays
+in place during sync and that Report status still explains a real feed failure during recovery.
+To stop including My Reports in future builds, return its flag to Dev with owner approval and
+verify the next archive omits the container and CloudKit entitlements. Keep the zone, keys,
+receipts and deletion markers intact.
 
 ### Recovery and signed two-device checks
 

@@ -1,11 +1,62 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { restoreNotes } from "./archive-notes.mjs";
+import { buildFeatures, checkReportSigning, mirrors } from "./lib/features.mjs";
+
+test("the profile may allow both environments but only the selected app may sign for Production CloudKit", () => {
+  const container = "iCloud.dev.kil.xenon";
+  const environment = "com.apple.developer.icloud-container-environment";
+  const identifiers = "com.apple.developer.icloud-container-identifiers";
+  const services = "com.apple.developer.icloud-services";
+  const base = { "com.apple.developer.web-browser": true };
+  const signed = { ...base, [identifiers]: [container], [environment]: "Production", [services]: ["CloudKit"] };
+  const profile = { ...signed, [environment]: ["Production", "Development"], [services]: "*" };
+  const verify = (changes, included = ["report_sync"]) =>
+    checkReportSigning({ included }, { signed, container, profile, extensions: [{}], ...changes });
+  verify({});
+  verify({ signed: base, container: "" }, []);
+  assert.throws(() => verify({}, []), /Unexpected CloudKit app/u);
+  assert.throws(() => verify({ extensions: [signed] }), /extension/u);
+  assert.throws(() => verify({ container: container + ".dev" }), /app signing/u);
+  assert.throws(() => verify({ signed: { ...signed, [environment]: "Development" } }), /app signing/u);
+  assert.throws(() => verify({ profile: { ...profile, [identifiers]: [container + ".dev"] } }), /profile/u);
+});
+
+test("frozen My Reports builds restore package sources and select only the distribution container", t => {
+  const cwd = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), "xenon-frozen-"));
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.chdir(root);
+  const feature = { id: "REPORT_SYNC", name: "Reports", kind: "inseparable-multi-pr", reason: "Requires consent",
+    owner: "XEN-1", activation: "XEN-2", prerequisites: ["XEN-3"], root: "Core/Sources/Features/REPORT_SYNC",
+    files: [], proof: [{ path: "Xenon", contains: "restoreReports" }] };
+  mkdirSync("Config");
+  mkdirSync(".github");
+  writeFileSync("Config/Features.json", JSON.stringify([feature]));
+  writeFileSync(".github/feature-flags.json", "{}");
+  for (const dir of ["App", "Core", "Resources"]) mkdirSync(join(feature.root, dir), { recursive: true });
+  writeFileSync(feature.root + "/Core/Transfer.swift", "func restoreReports() {}");
+  buildFeatures({ generate: true });
+  // Internal archives start from a clean checkout and skip XcodeGen.
+  rmSync(mirrors, { recursive: true });
+  const snapshot = { variant: "internalOnly", included: ["report_sync"] };
+  const frozen = buildFeatures({ snapshot });
+  assert.deepEqual({
+    source: existsSync(join(mirrors, "REPORT_SYNC_Transfer.swift")),
+    container: frozen.config.match(/^XENON_REPORT_SYNC_CONTAINER = (.+)$/mu)?.[1],
+  }, { source: true, container: "iCloud.dev.kil.xenon" });
+  for (const options of [{ ids: ["REPORT_SYNC"] }, { snapshot: { ...snapshot, included: [] } }]) {
+    assert.doesNotMatch(buildFeatures(options).config, /XENON_REPORT_SYNC_CONTAINER/u);
+  }
+});
 
 test("restoring notes with an older design bounds its download and removes it afterwards", t => {
   const root = mkdtempSync(join(tmpdir(), "xenon-archive-notes-"));
