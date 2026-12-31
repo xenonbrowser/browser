@@ -160,6 +160,7 @@
       "XenonTests/SessionSystemCopiesTests/testActivationRedrawsAWidgetThatCouldNotReadItsUnchangedList",
       "XenonTests/SessionSystemCopiesTests/testActivationSavesTheCopiesLockedStorageRefused"
     ],
+    "firstFrameTheme": "XenonTests/HostedViewSmokeTests/testAPaidThemeIsThereFromTheFirstFrameUntilStoreKitWithdrawsIt",
     "widgetTheme": [
       "XenonTests/SessionSystemCopiesTests/testAThemeChangeRepaintsTheWidgetAndKeepsItsPages",
       "XenonTests/SessionSystemCopiesTests/testTheWidgetFallsBackToDefaultWithoutLosingItsPages",
@@ -1466,6 +1467,7 @@
       "XenonTests/SupportStoreTests/testScrollingUpCollectsCrossedFlakesWithoutThrowingOrCarryingAirborneSnow"
     ],
     "UI/XenonTheme": [
+      "@firstFrameTheme",
       "@themeContrast",
       "@artwork",
       "XenonTests/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
@@ -1508,7 +1510,8 @@
     ],
     "SupportStore": [
       "XenonTests/SupportStoreTests",
-      "XenonTests/SettingsHostedTests/testLockedBrowserThemeOpensSupportWithoutSelectingIt"
+      "XenonTests/SettingsHostedTests/testLockedBrowserThemeOpensSupportWithoutSelectingIt",
+      "@firstFrameTheme"
     ],
     "UI/Settings/ProfilesData/Sync/SyncGuide": [
       "@accounts"
@@ -1543,7 +1546,7 @@
   },
   "core": {
     "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
-    "SupportPolicy": ["XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon"],
+    "SupportPolicy": ["XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon", "@firstFrameTheme"],
     "ThemePolicy": ["@widgetTheme", "@themeContrast"],
     "WalkthroughModel": [],
     "Acknowledgements": [],

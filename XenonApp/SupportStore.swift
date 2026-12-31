@@ -24,12 +24,14 @@ final class SupportStore {
     // UIKit only when an icon operation runs, after the app has launched.
     private let application: () -> any IconApplication
     private(set) var unlockedT3: Bool
+    private let remembered: RememberedSupport
 
     init(defaults: UserDefaults = .standard,
          application: @escaping () -> any IconApplication = { UIApplication.shared }) {
         self.defaults = defaults
         self.application = application
         unlockedT3 = defaults.bool(forKey: Self.t3Key)
+        remembered = RememberedSupport(in: defaults)
         #if XENON_DEV
         previewSupporter = Self.canPreview && defaults.bool(forKey: Self.supporterPreviewKey)
         previewTips = Self.canPreview && defaults.bool(forKey: Self.tipPreviewKey)
@@ -269,6 +271,10 @@ final class SupportStore {
         if max(highest, highestTipTier) > 0 { await loadTipIcons() }
         guard request == revision else { return }
         needsHistory = false
+        // Every activation checks again. Saving an unchanged answer would only wake the defaults observers.
+        if !resolved || verifiedTipTier != highest || accessUntil != validUntil {
+            RememberedSupport.save(until: validUntil, tipTier: highest, tipIcons: tipIcons, in: defaults)
+        }
         if verifiedTipTier != highest { verifiedTipTier = highest }
         if !resolved { resolved = true }
         if accessUntil != validUntil {
@@ -292,6 +298,10 @@ final class SupportStore {
     var access: SupportAccess {
         SupportAccess(supporter: active, highestTipTier: highestTipTier, unlockedT3: unlockedT3, tipIcons: tipIcons)
     }
+
+    /// Which theme and background to draw. The last launch's check stands in until this one's answers, so a paid
+    /// theme is there from the first frame. Everything else reads `access`.
+    var drawnAccess: SupportAccess { resolved ? access : remembered.added(to: access) }
 
     func availableIcons(in catalog: AppIconCatalog) -> AppIconCatalog {
         access.availableIcons(in: catalog)

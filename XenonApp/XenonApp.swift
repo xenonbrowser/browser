@@ -701,8 +701,8 @@ struct BrowserSceneRoot: View {
     var colorScheme: ColorScheme? { style == "Dark" ? .dark : style == "Light" ? .light : nil }
 
     func regular(christmasWeek: Bool) -> XenonTheme.Collection {
-        support.access.regularTheme(theme, christmasWeek: christmasWeek,
-                                    automatic: automaticHolidays, christmas: christmas)
+        support.drawnAccess.regularTheme(theme, christmasWeek: christmasWeek,
+                                         automatic: automaticHolidays, christmas: christmas)
     }
 }
 

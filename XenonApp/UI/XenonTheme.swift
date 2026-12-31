@@ -15,7 +15,7 @@ extension XenonTheme.Collection {
 
     @MainActor var available: Self { available(in: .shared) }
 
-    @MainActor func available(in store: SupportStore) -> Self { store.offers(self) ? self : .standard }
+    @MainActor func available(in store: SupportStore) -> Self { store.drawnAccess.offers(self) ? self : .standard }
 
     func apply(in defaults: UserDefaults = .standard, at date: Date? = nil) {
         save(in: defaults, at: date ?? Self.appearanceDate(in: defaults))
