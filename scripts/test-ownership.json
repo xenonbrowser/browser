@@ -114,6 +114,7 @@
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
     "reportSync": [
       "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+      "XenonTests/FeedbackHostedTests/testRestoreStatusAlsoShowsFailedFeed",
       "XenonTests/FeedbackHostedTests/testReportSyncKeepsDetailsInPlace"
     ],
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
@@ -1676,7 +1677,7 @@
     "DefaultBrowser": [],
     "EncryptedCloudStore": [],
     "PrivateCloudKit": [
-      "@reportSync",
+      "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
       "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep"
     ],
     "FeedbackRelay": [

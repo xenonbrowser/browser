@@ -17,7 +17,7 @@ struct ReportSyncControl: View {
     @State private var showing = false
     let reports: FeedbackReports
 
-    private var status: (symbol: String, title: String, detail: String) {
+    private var status: (symbol: String, title: String, detail: String?) {
         if reports.disableSyncFailed {
             return ("exclamationmark.icloud", "Sync is still on", "Unlock this device and turn off sync again in Feedback settings.")
         }
@@ -39,7 +39,7 @@ struct ReportSyncControl: View {
             return ("exclamationmark.icloud", reports.syncsFeedback ? "Sync paused" : "Sync is off", message)
         }
         if reports.unavailable {
-            return ("exclamationmark.triangle", "Updates unavailable", "Showing the last saved status. Try refreshing again when you’re online.")
+            return ("exclamationmark.triangle", "Updates unavailable", nil)
         }
         return ("icloud", "iCloud sync is on", "Your followed reports sync across devices where you’ve turned this on.")
     }
@@ -64,7 +64,13 @@ struct ReportSyncControl: View {
                                 }
                                 BrowserControl(dismissing: "Close report status") { showing = false }
                             }
-                            Text(state.detail).font(.subheadline).foregroundStyle(.secondary)
+                            if let detail = state.detail {
+                                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            if reports.unavailable {
+                                Text("Showing the last saved status. Try refreshing again when you’re online.")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
                         .padding()
                     }

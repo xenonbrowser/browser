@@ -1280,7 +1280,11 @@ public final class FeedbackReports {
     public var syncsFeedback: Bool { state.reportSync?.enabled == true }
     public var restoringFeedback: Bool { syncsFeedback && !disableSyncFailed && syncFailure == .missingKey }
     public var needsReportRetry: Bool {
-        syncsFeedback && !disableSyncFailed && (restoringFeedback || syncFailure == .conflict || syncFailure == .expired)
+        guard syncsFeedback, hasReportCloud, !disableSyncFailed else { return false }
+        switch syncFailure {
+        case .missingKey, .conflict, .expired, .unavailable: return true
+        case .changed, .invalid, nil: return false
+        }
     }
     public var hasReportCloud: Bool { reportCloud != nil }
     public private(set) var syncFailure: CloudFailure?

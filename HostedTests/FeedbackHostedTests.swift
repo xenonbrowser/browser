@@ -315,6 +315,26 @@ final class FeedbackHostedTests: HostedView {
     }
 
     #if XENON_FEATURE_REPORT_SYNC
+    func testRestoreStatusAlsoShowsFailedFeed() async throws {
+        let host = try await browser()
+        let disk = ReportFiles(directory: host.fixture.directory.appending(path: "Offline"))
+        _ = try disk.writeEarlier(ReportFiles.muted)
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://example.invalid", appId: "xenon"))
+        let inbox = FeedbackReports(client: FeedbackClient(endpoint: endpoint) { _ in throw URLError(.notConnectedToInternet) },
+                                    publishers: [:], directory: disk.directory, receipts: InMemoryFeedbackReceiptStore())
+        await inbox.load()
+        await inbox.refresh()
+        let zone = TestZone()
+        await zone.failNext(.missingKey)
+        inbox.reportCloud = (zone, InMemoryFeedbackReceiptStore())
+        _ = await inbox.requestReportSync(enable: true)?.value
+        XCTAssertTrue(inbox.unavailable && inbox.restoringFeedback)
+        let window = try host.mount(ReportSyncControl(reports: inbox))
+        try await press("Report status", in: window)
+        _ = try await settledElement("Restoring reports", in: window)
+        XCTAssertNotNil(accessible("Showing the last saved status. Try refreshing again when you’re online.", in: window))
+    }
+
     func testReportSyncKeepsDetailsInPlace() async throws {
         let host = try await reports()
         let inbox = try XCTUnwrap(host.feedback.reports)
@@ -339,6 +359,7 @@ final class FeedbackHostedTests: HostedView {
         gate.fire()
         _ = await pass.value
     }
+    #endif
 
     func testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable() async throws {
         let host = try await browser()
@@ -347,6 +368,7 @@ final class FeedbackHostedTests: HostedView {
         try await toggle("Always Follow Reports", isOn: false, in: window, acting: true)
         try await commitDisplay(of: window)
         let title = "Sync Feedback with iCloud"
+        #if XENON_FEATURE_REPORT_SYNC
         _ = try XCTUnwrap(accessible(title, in: window), "Missing opt-in in Feedback settings")
         try await flip(title, from: false, in: window, asksFirst: true)
         try await answer("Cancel", in: window) { alert in
@@ -361,10 +383,16 @@ final class FeedbackHostedTests: HostedView {
         try await press("Close report status", in: window)
         try await awaitNoElement("iCloud is unavailable in this build. Reports stay on this device.", in: window)
         try await toggle(title, isOn: false, in: window)
+        #else
+        XCTAssertNil(accessible(title, in: window))
+        #endif
         try await flip("Always Follow Reports", from: false, in: window)
+        #if XENON_FEATURE_REPORT_SYNC
         try await toggle(title, isOn: false, in: window)
+        #else
+        try await toggle("Always Follow Reports", isOn: true, in: window)
+        #endif
     }
-    #endif
 
     func testAlwaysFollowHelpFitsBesideOtherInfoButtons() async throws {
         let host = try await browser()

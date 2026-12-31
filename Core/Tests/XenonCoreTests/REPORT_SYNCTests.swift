@@ -549,6 +549,11 @@ extension FeedbackTests {
                 await settle { !b.syncingFeedback }
                 XCTAssertFalse(b.unavailable, "A restored report waiting for its reader is not a failed feed")
                 XCTAssertTrue(feed.requests.isEmpty, "There is no receipt to refresh yet")
+                await zone.failNext(.unavailable)
+                _ = await b.requestReportSync()?.value
+                XCTAssertTrue(b.needsReportRetry, "An offline retry must not strand a pending receipt")
+                b.reportCloud = nil
+                XCTAssertFalse(b.needsReportRetry)
                 let relaunched = await restore()
                 let retry = try XCTUnwrap(relaunched.reports)
                 keys.unreadable = { _ in true }

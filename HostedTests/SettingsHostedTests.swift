@@ -592,10 +592,12 @@ final class SettingsHostedTests: HostedView {
         host.browser.profile.setSyncsStats(false)
         try await awaitElement("No matching settings", in: window)
     }
+    #endif
 
     func testStatsSyncAsksWhichCopyToKeep() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.historyData))
+        #if XENON_FEATURE_STATS_SYNC
         let title = SettingsPage.Control.syncStats
         let profile = host.browser.profile
         profile.count(.page(host: "example.org"))
@@ -607,8 +609,11 @@ final class SettingsHostedTests: HostedView {
         XCTAssertEqual(summary?.pages, 1)
         try await flip(title, from: false, in: window)
         XCTAssertTrue(profile.syncsStats)
+        #else
+        _ = try await requireElementScrolling("Local Browsing Stats", in: window, atRest: true)
+        XCTAssertNil(accessible("Sync Stats with iCloud", in: window))
+        #endif
     }
-    #endif
 
     func testTurningOffBrowsingTotalsAsksFirst() async throws {
         let host = try await HostedBrowser(in: self)
