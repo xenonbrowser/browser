@@ -45,5 +45,26 @@
         "contains": "reportSyncTombstones"
       }
     ]
+  },
+  {
+    "id": "CONTRIBUTOR",
+    "name": "Contributor",
+    "kind": "inseparable-multi-pr",
+    "reason": "Collecting earned proof before the collection and reveal are ready would leave recipients without a usable reward.",
+    "owner": "XEN-878",
+    "activation": "XEN-992",
+    "prerequisites": [
+      "XEN-879"
+    ],
+    "root": "Core/Sources/Features/CONTRIBUTOR",
+    "extensions": [],
+    "config": "CONTRIBUTOR.xcconfig",
+    "files": [],
+    "proof": [
+      {
+        "path": "Xenon",
+        "contains": "dev.kil.xenon.contributor.v1"
+      }
+    ]
   }
 ]

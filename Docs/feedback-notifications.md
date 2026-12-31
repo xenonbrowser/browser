@@ -46,7 +46,7 @@ In Settings → Notifications → Report Notifications, choose milestones indepe
 without showing the report text, address or reference. Forgetting a report clears its pending and delivered alerts.
 
 Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only
-the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/c6663ab87fec911d77d0e75885fff6dfcbc7286c/docs/feedback-feed.md#bucket-prefix),
+the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/407bdfc80f2210537c2381c9e02e07746dff4bba/docs/feedback-feed.md#bucket-prefix),
 revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
 fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
 force quit. Reopen Xenon to catch up. Delivery is best effort.
@@ -102,7 +102,7 @@ settings; leave them empty for unsigned builds and profiles without push.
 - `XenonFeedbackPushEntitlement` — the verified exported entitlement, `development` or `production`.
 - `XenonFeedbackPushEnvironment` — `sandbox` for development, `production` for distribution.
 
-Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/c6663ab87fec911d77d0e75885fff6dfcbc7286c/docs/background-updates.md)
+Background Push turns on with Report Notifications and keeps its own switch. The [relay protocol](https://github.com/MaudeCode/feedback-intake/blob/407bdfc80f2210537c2381c9e02e07746dff4bba/docs/background-updates.md)
 uses only the bundle ID, environment, APNs token, the followed buckets and a separate device-only capability.
 While Xenon is open, every bucket change goes out at once: a follow with the empty prefix until a feed read
 learns its bucket, then the real one. A change read during a background wake goes out on the next activation;
@@ -125,6 +125,28 @@ For contributor credit, the publisher needs a verified submission strictly befor
 and a verified public build containing the fix. Missing or conflicting times, a publication before
 landing, a reverted fix or inconsistent distribution evidence cannot establish credit. Never
 substitute the author, ticket, observation or publication time for `landedAt`.
+
+## Contributor access in Xenon Dev
+
+The separate CONTRIBUTOR feature accepts a [signed grant](https://github.com/MaudeCode/feedback-intake/blob/407bdfc80f2210537c2381c9e02e07746dff4bba/docs/feedback-feed.md#xenon-contributor-grants)
+only while opening a live receipt on an eligible distribution channel. An upgrade can authenticate
+the current revision again without replaying its timeline. Preview reports never participate.
+The collection and reveal follow in XEN-879. Until then there is no new interface.
+
+The device keeps verified proof separately from My Reports, even after Forget or expiry.
+Only the signed proof goes into the synchronizable Keychain item. A delayed copy is verified
+again when the app returns to the foreground, even with no reports. The device never republishes
+a restored copy. An interrupted upload can retry only with a matching device-local identity
+binding. If no identity token is available, the live grant gets one Keychain submission and
+the local proof remains usable. No report sync setting or Xenon account controls this path.
+
+Before activation in XEN-992, provision dedicated public verification keys as raw 32-byte Data
+values by key ID in the signed app’s XenonContributorPins dictionary. Missing keys disable import.
+Retain prior pins through rotation. Never include signing material in the app. Obtain approval
+before enabling signing or changing Pipeline. With signed devices, check both channels, delayed
+delivery, lock and unlock, account change and return, and offline recovery after Forget. Confirm
+that a second device restores with My Reports sync off and that preview and late reports earn
+nothing. Verify one reveal across multiple awards. Disable issuance first for rollback.
 
 ## Rehearse a followed fix
 
