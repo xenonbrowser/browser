@@ -67,8 +67,11 @@ sending the build to public testers. A new version ignores the input.
 
 Before signing, a job running only the main workflow revision reserves the receipt, note inputs and tester text as a
 create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
-Never publish, edit or delete them. The app build has read-only repository access. It receives the receipt as
-a workflow secret and verifies the signed archive against it before upload. Internal and release builds
+Never publish, edit or delete them. The app build has read-only repository access. The reservation job
+verifies the full receipt and passes the signing inputs as a compressed workflow secret. Only the
+release tags, version and Store base are needed from the rendering history. The frozen pages, tester
+text, feature selection and original proof travel intact. The app job checks the transfer digest and
+build identity, then verifies the signed archive against the proof before upload. Internal and release builds
 use separate assets. A retry restores the original HTML and reads static resources from the original
 workflow commit even if the site or App Store history has changed. On an unenrolled build, if the job stopped before Apple
 received the upload and the store base changed, the workflow keeps the old receipt and advances to a

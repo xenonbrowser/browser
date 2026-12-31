@@ -602,15 +602,25 @@ esac
   return { app, run };
 }
 
-test("the evidence job reads a large receipt by exact build identity and never replaces a missing one", async t => {
+test("the signing job fits the output budget while evidence retains the full release history", async t => {
   const { graduate, build, context, assets } = gatedUpload(t);
   // An archive retains earlier release bodies, even those outside the four bundled pages.
-  const body = Array.from({ length: 5000 }, (_, i) => hash("sha256", String(i))).join("");
-  context.releases.push({ tag_name: "v0.1.0", body });
+  const body = Array.from({ length: 16000 }, (_, i) => hash("sha256", String(i))).join("");
+  context.releases.push(...["1.4.0", "1.3.0", "1.2.0", "1.1.0"].map(version =>
+    ({ tag_name: "v" + version, body: "Earlier release." })), { tag_name: "v0.1.0", body });
   const { identity } = await build(graduate());
-  assert.ok(encodeReceipt(JSON.parse(assets[0].body)).length > 131072);
+  assert.ok(assets[0].body.length > 131072);
   const saved = await archiveTools.readSavedReceipt(identity, context);
-  assert.deepEqual(saved.identity, identity);
+  assert.equal(saved.releases.at(-1).body, body);
+  const encoded = encodeReceipt(saved);
+  assert.ok(Buffer.byteLength(encoded, "utf16le") < 1024 * 1024, "Signing receipt exceeds the GitHub job output limit");
+  const signing = decodeReceipt(encoded, identity);
+  assert.deepEqual(signing.identity, identity);
+  assert.deepEqual(signing.proof, saved.proof);
+  assert.deepEqual(signing.pages, saved.pages);
+  assert.equal(signing.whatsNew, saved.whatsNew);
+  assert.equal(previousRelease(signing), "1.4.0");
+  assert.throws(() => decodeReceipt(encoded, { ...identity, number: "2" }), /receipt/u);
   await assert.rejects(archiveTools.readSavedReceipt({ ...identity, number: "2" }, context), /Missing archive receipt/u);
   assert.equal(assets.length, 1);
 });
