@@ -1362,7 +1362,30 @@ extension BrowserSessionTests {
         let browser = await fixture.browser()
         await browser.privacy.prepareContentRules()
         let tabs = browser.tabManager
-        let site = try LocalPageFixture { _ in ("text/html", Data("<input>".utf8)) }
+        let site = try LocalPageFixture { path in
+            switch path {
+            case "/shadow":
+                return ("text/html", Data("""
+                    <div id="host"></div>
+                    <script>
+                    const shadow = document.getElementById('host').attachShadow({mode: 'closed'});
+                    const field = document.createElement('textarea');
+                    shadow.appendChild(field);
+                    window.editShadow = text => {
+                        field.value = text;
+                        field.dispatchEvent(new InputEvent('input', {
+                            bubbles: true, composed: true, inputType: 'insertText', data: text
+                        }));
+                    };
+                    window.readShadow = () => field.value;
+                    </script>
+                    """.utf8))
+            case "/next":
+                return ("text/html", Data("<title>next</title>".utf8))
+            default:
+                return ("text/html", Data("<input>".utf8))
+            }
+        }
         let player = tabs.newTab(url: try site.url("/audio"))
         await completedNavigation(of: player) { _ = player.displayWebView() }
         let view = try XCTUnwrap(player.loadedWebView)
@@ -1377,6 +1400,14 @@ extension BrowserSessionTests {
             field.dispatchEvent(new Event('input', {bubbles: true}));
             """)
         try await rendered("the edit reached the tab") { !draft.canEvictPage }
+        let shadowDraft = tabs.newTab(url: try site.url("/shadow"))
+        await completedNavigation(of: shadowDraft) { _ = shadowDraft.displayWebView() }
+        let shadowEditor = try XCTUnwrap(shadowDraft.loadedWebView)
+        _ = try await shadowEditor.evaluateJavaScript("""
+            window.editShadow('closed shadow draft');
+            window.editShadow('closed shadow draft updated');
+            """)
+        try await rendered("the closed-shadow edit reached the tab") { !shadowDraft.canEvictPage }
         // Nine newer, idle views. Only the oldest of these should be reclaimed.
         let idle = (0..<9).map { _ in tabs.newTab(select: false) }
         for tab in idle { _ = tab.displayWebView() }
@@ -1384,7 +1415,23 @@ extension BrowserSessionTests {
         XCTAssertNil(idle[0].loadedWebView)
         XCTAssertTrue(player.loadedWebView === view, "Detached audio must survive a tab switch")
         XCTAssertTrue(draft.loadedWebView === editor)
+        XCTAssertTrue(shadowDraft.loadedWebView === shadowEditor)
+        let savedShadowDraft = try await shadowEditor.evaluateJavaScript("window.readShadow()") as? String
+        XCTAssertEqual(savedShadowDraft, "closed shadow draft updated")
         XCTAssertEqual(idle.compactMap { $0.loadedWebView }.count, 8)
+
+        // Navigating away replaces the document, so the old closed-shadow draft no longer protects it.
+        let replacement = try site.url("/next")
+        tabs.select(shadowDraft)
+        await completedNavigation(of: shadowDraft) { shadowDraft.load(replacement) }
+        XCTAssertTrue(shadowDraft.canEvictPage)
+        let newerIdle = (0..<8).map { _ in tabs.newTab(select: false) }
+        for tab in newerIdle { _ = tab.displayWebView() }
+        tabs.newTab()
+        XCTAssertNil(shadowDraft.loadedWebView, "Navigating away must make the replacement document eligible for eviction")
+        XCTAssertTrue(player.loadedWebView === view)
+        XCTAssertTrue(draft.loadedWebView === editor)
+        XCTAssertEqual(newerIdle.compactMap { $0.loadedWebView }.count, 8)
     }
 
     func testMemoryWarningReclaimsHiddenWindowsAndPreviewsButKeepsBothPanes() async throws {
