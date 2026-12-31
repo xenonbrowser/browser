@@ -1611,8 +1611,10 @@ extension BrowserSessionTests {
             + Data("data".utf8) + bytes(rate, 4) + Data(repeating: 128, count: Int(rate))
     }
 
+    /// Never waits for `play()`: without a sound output, as on the merge queue's Macs, it doesn't finish.
     private func play(_ view: WKWebView) async throws {
-        _ = try await view.callAsyncJavaScript("await document.querySelector('audio').play()", contentWorld: .page)
+        _ = try await view.callAsyncJavaScript(
+            "document.querySelector('audio').play().catch(() => {})", contentWorld: .page)
         try await assertPlaying(view, "once started")
     }
 
