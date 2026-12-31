@@ -280,6 +280,84 @@ extension BrowsingTotalsTests {
         #expect(await cloud.records.count == 3)
     }
 
+    @Test func repeatedClearsFitOneEncryptedMonth() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        let start = try moment("2020-01-01T15:00:00Z")
+        for day in 0..<31 {
+            a.add(.page(host: "old.example"), at: start.addingTimeInterval(Double(day) * 86_400), in: zone)
+        }
+        try await a.synchronize(using: cloud, keys: keys)
+        let stale = try #require(await cloud.records.values.first)
+
+        // Resume the offline outbox in one pass, without rewriting the plan 500 times.
+        var plan = BrowsingTotals.Transfer.Plan()
+        plan.pending = try (0..<500).map { _ in try #require(BrowsingTotals.Transfer.Removal(.all, range: nil)) }
+        try JSONEncoder().encode(plan).write(to: directory.appending(path: "b.transfer"))
+        try await b.synchronize(using: cloud, keys: keys)
+        try await a.synchronize(using: cloud, keys: keys)
+        let records = await cloud.records
+        #expect(records.count == 501)
+        let size = try #require(records[stale.name]).bytes.count
+        print("Encrypted month after 500 clears: \(size) bytes")
+        #expect(size < 1_000_000)
+
+        try await cloud.replay(stale)
+        try await b.synchronize(using: cloud, keys: keys)
+        let replayed = await b.combinedDays()
+        #expect(replayed.count == 31)
+        #expect(replayed.values.allSatisfy { $0.sites.isEmpty })
+        a.add(.page(host: "fresh.example"), at: start.addingTimeInterval(1), in: zone)
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        let updated = await b.combinedDays()
+        #expect(updated["2020-01-01"]?.sites == ["fresh.example": 1])
+        #expect(updated.values.flatMap(\.sites.keys) == ["fresh.example"])
+        #expect(await b.summary().pages == 32)
+    }
+
+    @Test func legacyDayClearsSurviveTheNextMonthUpload() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        let start = try moment("2020-01-01T15:00:00Z")
+        let end = start.addingTimeInterval(30 * 86_400)
+        a.add(.page(host: "kept.example"), at: start, in: zone)
+        a.add(.page(host: "old.example"), at: end, in: zone)
+        a.eraseSites(in: end..<end.addingTimeInterval(1))
+        a.add(.page(host: "fresh.example"), at: end.addingTimeInterval(1), in: zone)
+        try await a.synchronize(using: cloud, keys: keys)
+
+        // Earlier writers sent the local day dictionary, including its per-day UUID arrays.
+        let file = try #require(a.months().first)
+        let path = BrowsingTotals.identity(file)
+        let plan = try JSONDecoder().decode(BrowsingTotals.Transfer.Plan.self,
+                                            from: Data(contentsOf: directory.appending(path: "a.transfer")))
+        let legacy = try JSONSerialization.data(withJSONObject: [
+            "path": path, "generation": plan.generation.uuidString,
+            "days": JSONSerialization.jsonObject(with: Data(contentsOf: file))
+        ])
+        let writer = EncryptedCloudStore(zone: cloud, keys: keys, collection: "totals.original",
+                                         directory: directory.appending(path: "legacy"))
+        let remote = try await writer.pull(scope: writer.currentScope()) {}
+        let name = await writer.name(plan.generation.uuidString + "/" + path)
+        try await writer.push([name: .live(legacy)], against: remote, rotate: false)
+        try await b.synchronize(using: cloud, keys: keys)
+        let restored = await b.combinedDays()
+        #expect(restored["2020-01-31"]?.sites == ["fresh.example": 1])
+        #expect(restored["2020-01-01"]?.cleared == nil)
+
+        a.add(.page(host: "new.example"), at: start.addingTimeInterval(86_400), in: zone)
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        let updated = await b.combinedDays()
+        #expect(updated["2020-01-02"]?.sites == ["new.example": 1])
+        #expect(updated["2020-01-31"] == restored["2020-01-31"])
+        #expect(updated["2020-01-01"] == restored["2020-01-01"])
+        #expect(await cloud.records.count == 2)
+    }
+
     @Test func offlineErasuresReachUnseenMonthsAndSurviveReplay() async throws {
         let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
         let list = AdultSiteList(upstream: "adult.example")
