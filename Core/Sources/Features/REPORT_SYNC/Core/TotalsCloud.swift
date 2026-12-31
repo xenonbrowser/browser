@@ -35,8 +35,45 @@ extension BrowsingTotals {
         struct Record: Codable {
             let path: String
             let generation: UUID
-            var days: Month
+            private let days: Month
+            // One bit per date in sorted order. Keep the exact membership of partial
+            // clears without sending the same UUID up to 31 times.
+            private let cleared: [String: UInt32]?
             var key: String { generation.uuidString + "/" + path }
+
+            init(path: String, generation: UUID, days: Month) throws {
+                self.path = path
+                self.generation = generation
+                guard days.count <= 31 else { throw CloudFailure.invalid }
+                var payload = days
+                var masks = [String: UInt32]()
+                for (index, date) in days.keys.sorted().enumerated() {
+                    // Troubleshooting attributes failures to hosts only on the recording device.
+                    payload[date]?.failuresBySite = nil
+                    for id in days[date]?.cleared ?? [] {
+                        masks[id.uuidString, default: 0] |= 1 << index
+                    }
+                    payload[date]?.cleared = nil
+                }
+                self.days = payload
+                cleared = masks.isEmpty ? nil : masks
+            }
+
+            func restoredDays() throws -> Month {
+                // Older records carry their acknowledgements directly on each day.
+                guard let cleared else { return days }
+                let dates = days.keys.sorted()
+                guard dates.count <= 31 else { throw CloudFailure.invalid }
+                var result = days
+                for (key, mask) in cleared {
+                    guard let id = UUID(uuidString: key), mask >> dates.count == 0 else { throw CloudFailure.invalid }
+                    for (index, date) in dates.enumerated() where mask & (1 << index) != 0 {
+                        if result[date]?.cleared == nil { result[date]?.cleared = [] }
+                        result[date]?.cleared?.append(id)
+                    }
+                }
+                return result
+            }
         }
 
         /// No site name survives in an erasure. Salt each comparison separately so
@@ -293,10 +330,11 @@ extension BrowsingTotals {
             try persist(saved)
         }
         var others = [String: Month]()
-        for var record in records.values where !saved.retired.contains(record.generation) {
+        for record in records.values where !saved.retired.contains(record.generation) {
             if let writer, record.path.hasPrefix(writer + "/") { continue }
-            _ = scrub(&record.days)
-            others[record.path] = record.days
+            var days = try record.restoredDays()
+            _ = scrub(&days)
+            others[record.path] = days
         }
         transfer.others = others
         var outgoing = [Transfer.Record]()
@@ -304,9 +342,7 @@ extension BrowsingTotals {
             for file in months() where file.deletingLastPathComponent().lastPathComponent == writer {
                 var days = try read(file)
                 _ = scrub(&days)
-                // Troubleshooting attributes failures to hosts only on the recording device.
-                for key in days.keys { days[key]?.failuresBySite = nil }
-                outgoing.append(.init(path: Self.identity(file), generation: saved.generation, days: days))
+                outgoing.append(try .init(path: Self.identity(file), generation: saved.generation, days: days))
             }
         }
         return (outgoing, saved)
