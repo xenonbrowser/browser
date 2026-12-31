@@ -1841,6 +1841,7 @@
       "@sampleNotes"
     ],
     "Config/Info.plist": [
+      "XenonTests/FeedbackTests/testContributorLoadsTrustedGrantKeysFromTheApp",
       "XenonTests/BrowserPrivacyTests/testWebsiteVoiceInputExplainsTheMicrophoneAndSpeechRecognition",
       "XenonTests/BrowserPrivacyTests/testSavingWebImagesRequestsOnlyAddAccessToPhotos",
       "XenonTests/BrowserPrivacyTests/testHTTPAllowedOnlyForWebContent"

@@ -3216,6 +3216,21 @@ extension FeedbackTests {
         }
     }
 
+    #if XENON_FEATURE_CONTRIBUTOR
+    @MainActor
+    func testContributorLoadsTrustedGrantKeysFromTheApp() async throws {
+        try await following([]) { _, _, launch in
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            reports.enableContributor()
+            let vault = try XCTUnwrap(reports.contributorVault, "The app must supply Contributor verification keys")
+            // Keep the original trust anchor through rotations so saved awards still verify.
+            let pin = try XCTUnwrap(vault.pins["xenon-contributor-1"])
+            XCTAssertEqual(Data(SHA256.hash(data: pin)).base64EncodedString(), "KhB8WD5KU1fbPEjHIYaOlcn/gRU1oAc9HQ2I+xxPdeY=")
+        }
+    }
+    #endif
+
     func testReleaseConfigurationFollowsReportsOnlyWithAPublisherPin() throws {
         let shipped = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackPublishers") as? [String: Data])
         XCTAssertFalse(shipped.isEmpty)

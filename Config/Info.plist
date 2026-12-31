@@ -151,6 +151,11 @@
 	<string>$(XENON_REPORT_SYNC_CONTAINER)</string>
 	<key>XenonFeedbackFollowing</key>
 	<string>$(XENON_FEEDBACK_FOLLOWING)</string>
+	<key>XenonContributorPins</key>
+	<dict>
+		<key>xenon-contributor-1</key>
+		<data>IREpJKSHeuV//dfKWcg2wdu736cwjJ0KQyAtlGuK5oE=</data>
+	</dict>
 	<key>XenonFeedbackPublishers</key>
 	<dict>
 		<key>xenon-2026-12</key>
