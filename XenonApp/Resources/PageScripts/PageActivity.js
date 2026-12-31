@@ -8,9 +8,8 @@
     reported = active;
     webkit.messageHandlers.xenonField.postMessage({frame, active});
   }
-  function edit(event) {
-    const field = event.composedPath()[0];
-    if (!field?.isContentEditable && !field?.matches?.('input,textarea,select')) return;
+  // A closed shadow root retargets composed input events to its host, so treat any edit event conservatively.
+  function edit() {
     edited = true;
     report();
   }
