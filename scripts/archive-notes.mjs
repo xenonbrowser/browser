@@ -11,7 +11,7 @@ import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, git as sourceGit } from "./lib/cli.mjs";
-import { buildFeatures, checkReportSigning, highlightSetting, inspect, releaseFeatures, withHighlights,
+import { buildFeatures, checkReportSigning, highlightSetting, inspect, releaseFeatures, usesPrivateCloud, withHighlights,
   writeCloudEntitlements } from "./lib/features.mjs";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
 import { frozenNotes } from "./lib/pipeline-notes.mjs";
@@ -367,7 +367,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (client) await verifyReservation(client, archive.snapshot);
       if (sourceGit(["ls-tree", "--name-only", sha, "--", "Config/Features.json"])) {
         const { config } = buildFeatures({ snapshot: archive.snapshot, edition: archive.edition });
-        if (archive.snapshot?.included.includes("report_sync")) {
+        if (usesPrivateCloud(archive.snapshot?.included)) {
           // This disposable archive checkout must retain the path used to identify a default-browser build.
           const path = "Config/Xenon.entitlements";
           writeCloudEntitlements(path, path, "Production");
@@ -390,7 +390,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           read("XenonHighlights") !== pages) throw new Error("Wrong highlight introductions in signed app");
       verifyPackage(join(app, "Changelog"), archive.proof, input);
       if (archive.features) {
-        if (archive.snapshot?.declared.includes("report_sync")) {
+        if (usesPrivateCloud(archive.snapshot?.declared)) {
           const entitlements = path => ios.parsePlist(ios.system.exec("codesign", ["-d", "--entitlements", "-", "--xml", path]));
           const plugins = join(app, "PlugIns");
           checkReportSigning(archive.snapshot, {

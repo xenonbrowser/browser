@@ -116,18 +116,19 @@ Use a separately authorized signed grant for this check.
 The distribution app uses `iCloud.dev.kil.xenon`. Each collection has its own private zone, keys and
 change token. Only the app profile needs CloudKit. Check the profile for the exact container and the
 approved browser entitlement. The archive step restores the guarded package sources even when
-XcodeGen is skipped. When the reservation includes My Reports it adds Production CloudKit to the
-app's Release entitlements in the disposable checkout. Before upload it checks the app signature,
-profile, expanded container and extension signatures alongside the feature probes.
+XcodeGen is skipped. When the reservation includes My Reports or Browsing Stats sync it adds
+Production CloudKit to the app's Release entitlements in the disposable checkout. Before upload it
+checks the app signature, profile, expanded container and extension signatures alongside the feature
+probes.
 
 Compare the container's Development and Production schemas before any deployment. Validate the
 `SealedValue` addition above in Development first. Obtain separate approval for Production and
 verify the deployed schema before the upload. Check the exact processed build and internal group
 in App Store Connect. Use dedicated devices and synthetic reports only. Confirm the report stays
 in place during sync and that Report status still explains a real feed failure during recovery.
-To stop including My Reports in future builds, return its flag to Dev with owner approval and
-verify the next archive omits the container and CloudKit entitlements. Keep the zone, keys,
-receipts and deletion markers intact.
+To stop including My Reports or Browsing Stats sync in future builds, return that flag to Dev with
+owner approval and verify the next archive omits the container and CloudKit entitlements once neither
+feature is selected. Keep the zone, keys, receipts and deletion markers intact.
 
 ### Recovery and signed two-device checks
 
