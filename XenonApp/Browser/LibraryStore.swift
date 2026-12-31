@@ -332,23 +332,67 @@ final class LibraryStore {
         guard parent.isEmpty || profile.folders.contains(parent), !profile.folders.contains(path), path.count <= 64 else { return }
         if let old {
             guard profile.folders.contains(old), old.dropLast().elementsEqual(parent) else { return }
-            func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
-                current.starts(with: old) ? path + current.dropFirst(old.count) : current
-            }
-            profile.folders = profile.folders.map(renamed)
-            profile.bookmarks = profile.bookmarks.map { page in
-                var copy = page
-                copy.path = renamed(page.path)
-                return copy
-            }
-            for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
-            profile.folderMoved.send(renamed)
+            changePath(of: old, to: path)
             browser.persist(profile.bookmarks, key: Keys.bookmarks)
         } else {
             profile.folders.append(path)
         }
         browser.persist(profile.folders, key: Keys.folders)
         browser.haptics.play(.libraryChange)
+    }
+
+    /// Everything the folder holds, and every window showing it, follows it to its new path.
+    private func changePath(of old: Bookmark.Path, to new: Bookmark.Path) {
+        func moved(_ path: Bookmark.Path) -> Bookmark.Path {
+            path.starts(with: old) ? new + path.dropFirst(old.count) : path
+        }
+        profile.folders = profile.folders.map(moved)
+        profile.bookmarks = profile.bookmarks.map { page in
+            var copy = page
+            copy.path = moved(page.path)
+            return copy
+        }
+        for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+        profile.folderMoved.send(moved)
+    }
+
+    /// Moves a bookmark, or a folder with all it holds, to its place in `parent`: ahead of `next`, or last.
+    func move(_ row: LibraryRows.BookmarkRow, into parent: Bookmark.Path, before next: LibraryRows.BookmarkRow? = nil) {
+        guard !browser.retired, profile.hydrateLibrary == nil,
+              parent.isEmpty || profile.folders.contains(parent) else { return }
+        switch row {
+        case .page(let page, _):
+            var pages = profile.bookmarks
+            guard var page = pages.take(where: { $0.id == page.id }).first?.element else { return }
+            page.path = parent
+            let index = pages.firstIndex { if case .page(let next, _) = next { $0.id == next.id } else { false } }
+            pages.insert(page, at: index ?? pages.endIndex)
+            profile.bookmarks = pages
+        case .folder(let old):
+            guard let folder = old.last, profile.folders.contains(old), !parent.starts(with: old) else { return }
+            var path = old
+            if parent != Array(old.dropLast()) {
+                let deepest = profile.folders.lazy.filter { $0.starts(with: old) }.map(\.count).max() ?? old.count
+                guard parent.count + 1 + deepest - old.count <= 64 else { return }
+                // Another folder there can have the same name.
+                let taken = Set(profile.folders)
+                guard let free = (1...).lazy.map({ parent + [Bookmark.Folder(folder.name, occurrence: $0)] })
+                    .first(where: { !taken.contains($0) }) else { return }
+                path = free
+                changePath(of: old, to: path)
+            }
+            var folders = profile.folders
+            let moving = folders.take { $0.starts(with: path) }.map(\.element)
+            let index = folders.firstIndex { if case .folder(let next) = next { $0 == next } else { false } }
+            folders.insert(contentsOf: moving, at: index ?? folders.endIndex)
+            profile.folders = folders
+        case .nothing: return
+        }
+        // The row moves as the finger lets go, not once its list has been prepared again.
+        profile.rootRows[.bookmarks] = LibraryRows(bookmarks: profile.bookmarks, folders: profile.folders, history: [],
+                                                   query: "", calendar: .current, match: LibraryList.matches,
+                                                   cancellation: Progress())
+        persistFolders()
     }
 
     /// How much goes with a folder, nil once it is gone. A launch that is still reading the saved library
@@ -622,6 +666,60 @@ struct LibraryRows: Sendable {
             case .nothing(let path): [path]
             }
         }
+
+        /// The folder this row is in.
+        var parent: Bookmark.Path {
+            switch self {
+            case .folder(let path): Array(path.dropLast())
+            case .page(let page, _): page.path
+            case .nothing(let path): path
+            }
+        }
+
+        /// Whether this is the dragged row, or a row that goes with the dragged folder.
+        func belongs(to dragged: Self) -> Bool {
+            if case .folder(let path) = dragged { return id == dragged.id || parent.starts(with: path) }
+            return id == dragged.id
+        }
+    }
+
+    /// Where a dragged row lands: ahead of `next` in `parent`, or last. The list marks it above the row at `line`.
+    struct Place {
+        var parent: Bookmark.Path
+        var next: BookmarkRow?
+        var line: Int
+    }
+
+    /// The place for a row dropped in the gap above the one at `index`. Folders stay ahead of the bookmarks beside them.
+    /// The gap under an open folder's last row ends that folder too, so a row that comes from further out stays there.
+    /// Nil when the row would stay where it is.
+    static func place(_ row: BookmarkRow, above index: Int, in rows: [BookmarkRow], open: Set<Bookmark.Path>) -> Place? {
+        guard 0...rows.count ~= index, let old = rows.firstIndex(where: { $0.id == row.id }) else { return nil }
+        var isFolder = false
+        if case .folder = row { isFolder = true }
+
+        func place(above index: Int) -> Place {
+            let above = rows[..<index].last { !$0.belongs(to: row) }
+            let below = rows[index...].first { !$0.belongs(to: row) }
+            var parent = above?.parent ?? []
+            if case .folder(let folder) = above, open.contains(folder) { parent = folder }
+            var next: Int?
+            if case .folder = below {
+                if isFolder { (parent, next) = (below?.parent ?? [], rows.firstIndex { $0.id == below?.id }) }
+            } else if parent.starts(with: row.parent), row.parent.starts(with: below?.parent ?? []) {
+                parent = row.parent
+            }
+            // The bookmark that follows this one, or the first beside a folder.
+            let page = rows[(isFolder ? 0 : index)...].firstIndex {
+                if case .page(let page, _) = $0 { page.path == parent && $0.id != row.id } else { false }
+            }
+            if !isFolder { next = page }
+            let end = rows.lastIndex { $0.belongs(to: .folder(parent)) }.map { $0 + 1 } ?? rows.count
+            return Place(parent: parent, next: next.map { rows[$0] }, line: next ?? page ?? end)
+        }
+
+        let new = place(above: index), current = place(above: old)
+        return new.parent == current.parent && new.next?.id == current.next?.id ? nil : new
     }
 
     /// What each folder holds, by its path. The top level is the empty path, which also holds every match of a search.

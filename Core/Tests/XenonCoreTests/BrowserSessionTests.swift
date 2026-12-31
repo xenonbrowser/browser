@@ -1666,6 +1666,69 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertFalse(reopened.profile.folders.contains { $0.starts(with: news) })
     }
 
+    func testMovedFolderTakesItsContentsAlongAndStaysMovedAfterRelaunch() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, folders, pages) = try newsFolders(fixture)
+        let browser = await fixture.browser()
+        let library = browser.library, profile = browser.profile
+        let work = folders[0], twin = folders[2], local = Bookmark.Folder("Local")
+
+        library.move(.folder(news), into: news + [local])
+        XCTAssertEqual(profile.folders, folders, "A folder cannot go inside itself")
+
+        // Work already has a folder called News.
+        let moved = work + [Bookmark.Folder("News", occurrence: 2)]
+        library.move(.folder(news), into: work, before: .folder(twin))
+        XCTAssertEqual(profile.folders, [work, moved, moved + [local], twin])
+        XCTAssertEqual(profile.bookmarks.map(\.path), [[], moved, twin, moved + [local], work])
+
+        library.move(.page(pages[0], depth: 0), into: moved, before: .page(pages[1], depth: 2))
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["root", "news", "twin", "local", "work"])
+        XCTAssertEqual(profile.bookmarks[0].path, moved)
+        library.move(.page(pages[1], depth: 2), into: [])
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["root", "twin", "local", "work", "news"])
+
+        await browser.tabManager.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.profile.folders, profile.folders)
+        XCTAssertEqual(reopened.profile.bookmarks, profile.bookmarks)
+    }
+
+    func testDroppedRowGoesToTheFolderItsGapBelongsTo() throws {
+        typealias Row = LibraryRows.BookmarkRow
+        func path(_ names: String) -> Bookmark.Path { names.split(separator: "/").map { Bookmark.Folder(String($0)) } }
+        func page(_ title: String, in names: String = "") throws -> Row {
+            var page = Bookmark(title: title, url: try XCTUnwrap(URL(string: "https://\(title).example/")))
+            page.path = path(names)
+            return .page(page, depth: page.path.count)
+        }
+        func name(_ row: Row?) -> String? {
+            switch row {
+            case .folder(let path): path.map(\.name).joined(separator: "/")
+            case .page(let page, _): page.title
+            default: nil
+            }
+        }
+        // A is open and holds a1 and a2, B is closed, and C is open and empty.
+        let rows: [Row] = [.folder(path("A")), try page("a1", in: "A"), try page("a2", in: "A"), .folder(path("B")),
+                           .folder(path("C")), .nothing(in: path("C")), try page("x"), try page("y")]
+        // The parent, the row that follows, and the row the line is drawn above. Nil stays where it is.
+        let cases: [(row: Int, gap: Int, place: (String, String?, Int)?)] = [
+            (7, 0, ("", "x", 6)), (7, 1, ("A", "a1", 1)), (7, 2, ("A", "a2", 2)), (7, 3, ("A", nil, 3)), (7, 4, ("", "x", 6)),
+            (7, 5, ("C", nil, 6)), (7, 7, nil), (7, 8, nil), (6, 8, ("", nil, 8)), (1, 3, ("A", nil, 3)), (1, 7, ("", "y", 7)),
+            (3, 0, ("", "A", 0)), (3, 1, ("A", nil, 1)), (3, 3, nil), (3, 5, ("C", nil, 6)), (3, 6, ("", nil, 6)),
+            (3, 8, ("", nil, 6)), (0, 2, nil), (0, 4, ("", "C", 4)), (0, 8, ("", nil, 6)), (0, 9, nil)
+        ]
+        for (row, gap, expected) in cases {
+            let place = LibraryRows.place(rows[row], above: gap, in: rows, open: [path("A"), path("C")])
+            let label = "\(name(rows[row]) ?? "") above row \(gap)"
+            XCTAssertEqual(place?.parent, expected.map { path($0.0) }, label)
+            XCTAssertEqual(name(place?.next), expected?.1, label)
+            XCTAssertEqual(place?.line, expected?.2, label)
+        }
+    }
+
     func testFallbackReplacementTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

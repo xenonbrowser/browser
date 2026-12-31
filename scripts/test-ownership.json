@@ -559,7 +559,11 @@
       "XenonTests/LibraryHostedTests/testDeletingAFolderNamesItsBookmarksAndWaitsForAnAnswer",
       "XenonTests/LibraryHostedTests/testSwipingAnEmptyFolderAwayOffersItBack",
       "XenonTests/LibraryHostedTests/testFoldersOpenInPlaceAndStayOpenThroughEdits",
-      "XenonTests/LibraryHostedTests/testAFolderMadeInsideAnotherShowsThere"
+      "XenonTests/LibraryHostedTests/testAFolderMadeInsideAnotherShowsThere",
+      "XenonTests/BrowserSessionTests/testMovedFolderTakesItsContentsAlongAndStaysMovedAfterRelaunch",
+      "XenonTests/BrowserSessionTests/testDroppedRowGoesToTheFolderItsGapBelongsTo",
+      "XenonTests/LibraryHostedTests/testMoveActionsStepABookmarkIntoAndOutOfAnOpenFolder",
+      "XenonUITests/LibraryUITests/testDraggedBookmarksChangePlacesAndGoIntoAFolder"
     ],
     "readingUndo": [
       "XenonTests/LibraryHostedTests/testRemovalUndoRestoresReadableOfflineArticle",
