@@ -251,7 +251,7 @@ export function buildNotes(input, sources = buildSources(input.sha), installed =
   if (edition) {
     const shared = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
     const changes = testerBase ? fragmentEntries(sha, testerBase, sources) : installed;
-    const notices = changes.filter(row => row.notice).map(row => row.summary);
+    const notices = installed.filter(row => row.notice).map(row => row.summary);
     const lead = notices.length ? notices.join("\n") + "\n\n" : "";
     const remaining = [...edition.tester, ...changes.filter(row => !row.notice)];
     const budget = input.textLimit === undefined ? undefined : input.textLimit - lead.length;
@@ -266,7 +266,7 @@ export function buildNotes(input, sources = buildSources(input.sha), installed =
   const notes = formatEntries(cumulative);
   const versionNotes = formatEntries(installed);
   const marked = annotateNotes(delta, versionNotes);
-  // Version pages include earlier rebuilds. What to Test covers just the new build.
+  // Legacy builds keep their original What to Test text.
   const release = features.length && !variant && releases.find(r => r.tag_name === tag);
   const base = release && (lastBuild(release) ?? tag);
   for (const { feature: { activation }, decision } of features) {

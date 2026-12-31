@@ -120,6 +120,9 @@ test("later copy keeps signed note identities and puts the downgrade warning ahe
   assert.ok(updated.delta.includes("after a restart. <!-- " + fix + " -->"));
   assert.ok(updated.delta.includes("your library. <!-- " + warning + " -->"));
   assert.doesNotMatch(updated.delta, /Dev only|Old wording/u);
+  const rebuild = buildNotes({ ...input, sha: next, base: sha });
+  assert.equal(rebuild.text, "Older versions cannot read your library.");
+  assert.equal(rebuild.delta, updated.delta);
   assert.deepEqual(buildNotes({ ...input, sha }), original);
 });
 
