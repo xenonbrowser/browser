@@ -7,7 +7,7 @@ import XenonCore
 /// asks is printed from a copy, and `PrintedFrame.js` sends both to the frame.
 @MainActor
 final class TabPrintController: TabController {
-    private enum Phase { case ready, open, resting }
+    private enum Phase { case ready, preparing, open, resting }
     enum Source { case page, frame(WKFrameInfo) }
     /// The page object keeps the copy from going elsewhere.
     private typealias Copy = (view: WKWebView, page: InertPage)
@@ -24,7 +24,7 @@ final class TabPrintController: TabController {
     func pageReplaced() {
         waiting = nil
         closing = nil
-        guard copying != nil else { return }
+        guard phase == .preparing else { return }
         copying?.cancel()
         copying = nil
         phase = .ready
@@ -36,7 +36,7 @@ final class TabPrintController: TabController {
 
     /// Whether the window stays until its print panel closes.
     func holds(closing view: WKWebView) -> Bool {
-        guard waiting != nil && view.isLoading || phase == .open else { return false }
+        guard waiting != nil && view.isLoading || phase == .preparing || phase == .open else { return false }
         closing = view
         return true
     }
@@ -49,7 +49,11 @@ final class TabPrintController: TabController {
             return
         }
         waiting = nil
-        phase = .open
+        phase = .preparing
+        // A page can write into a window it opens and print it at once, before the window's tab is on screen.
+        if case .page = source, view.window == nil, tab.isDisplayedInWindow(), !tab.isPrivateLocked(), canPrint(view, in: tab) {
+            return open(view, in: tab, onceShown: tab.documents)
+        }
         guard case .frame(let frame) = source, canPrint(view, in: tab) else { return open(view, in: tab) }
         copying = Task {
             let copy = await copy(of: frame, in: view, of: tab)
@@ -59,7 +63,17 @@ final class TabPrintController: TabController {
         }
     }
 
+    /// The answer never comes for a tab that closes first, so nothing here keeps its view.
+    private func open(_ view: WKWebView, in tab: BrowserTab, onceShown document: Int) {
+        view.callAsyncJavaScript("await " + PageScripts.app.call("ShownPage"), in: nil, in: .defaultClient) {
+            [weak self, weak view, weak tab] _ in
+            guard let self, let view, let tab, tab.documents == document, phase == .preparing else { return }
+            open(view, in: tab)
+        }
+    }
+
     private func open(_ view: WKWebView, in tab: BrowserTab, printing copy: Copy? = nil) {
+        phase = .open
         // The panel draws the copy again for each change of paper, so the copy lives until it closes.
         if !canPrint(view, in: tab) || !tab.printPage(copy?.view, closed: { [weak self] in
             withExtendedLifetime(copy) { self?.closed() }
