@@ -87,8 +87,8 @@ struct FavoriteEditor: View {
             let result = await browser.library.favoriteOffers(in: tab)
             if !Task.isCancelled { loaded = (revision, result) }
         }
-        .onReceive(browser.profile.folderRenamed) { renamed in
-            if let path = bookmark?.path { bookmark?.path = renamed(path) }
+        .onReceive(browser.profile.folderMoved) { moved in
+            if let path = bookmark?.path { bookmark?.path = moved(path) }
         }
         .onDisappear { photos.reset() }
     }

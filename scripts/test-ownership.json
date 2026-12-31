@@ -551,6 +551,15 @@
       "XenonTests/LibraryHostedTests/testHistoryFromEmptyOverviewSettingsShowsTheChosenPage",
       "XenonTests/LibraryHostedTests/testLibraryRemainsInteractiveWhileFiltering"
     ],
+    "bookmarkFolders": [
+      "XenonTests/BrowserSessionTests/testDeletedFolderLeavesEveryWindowSpotlightTheExportAndTheSavedLibrary",
+      "XenonTests/BrowserSessionTests/testUndoneFolderReturnsInItsOldOrderWithoutRepeatingAPageSavedSince",
+      "XenonTests/BrowserSessionTests/testFolderDeletedDuringStartupCountsItsSavedBookmarksAndStaysGone",
+      "XenonTests/BrowserSessionTests/testFolderRenameRevokesBookmarkUndoWithTheOldPath",
+      "XenonTests/LibraryHostedTests/testDeletingAFolderNamesItsBookmarksAndWaitsForAnAnswer",
+      "XenonTests/LibraryHostedTests/testSwipingAnEmptyFolderAwayOffersItBack",
+      "XenonTests/LibraryHostedTests/testDeletingTheOpenFolderShowsItsParent"
+    ],
     "readingUndo": [
       "XenonTests/LibraryHostedTests/testRemovalUndoRestoresReadableOfflineArticle",
       "XenonTests/LibraryHostedTests/testDismissedRemovalDiscardsCopyAndInvalidatesCapturedUndo",
@@ -896,6 +905,7 @@
     ],
     "Browser/LibraryStore": [
       "@backForwardPrivacy",
+      "@bookmarkFolders",
       "@libraryPersistence",
       "@readingUndo",
       "XenonTests/PageToolsHostedTests/testSecondPaneBookmarkKeepsTheFirstFormAndScroll",
@@ -1427,6 +1437,7 @@
     ],
     "UI/LibraryView": [
       "XenonTests/SupportStoreTests/testFeedbackSuccessContrast",
+      "@bookmarkFolders",
       "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
       "@historyActions",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",

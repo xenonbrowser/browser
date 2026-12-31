@@ -310,6 +310,8 @@ struct LibraryList: View {
     @State private var renaming: Bookmark.Path?
     @State private var folderName = ""
     @State private var naming = false
+    @State private var deleting: (folder: Bookmark.Path, question: String) = ([], "")
+    @State private var confirmsDelete = false
 
     private var trimmed: String { folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -377,8 +379,24 @@ struct LibraryList: View {
                             folderName = child.last?.name ?? ""
                             naming = true
                         }
+                        Button("Delete Folder", systemImage: "trash", role: .destructive) { deleteFolder(child) }
+                    }
+                    .swipeActions {
+                        // A destructive role would take the row away while its question is still open.
+                        Button("Delete", systemImage: "trash") { deleteFolder(child) }.tint(.red)
                     }
             }
+        }
+    }
+
+    /// An empty folder goes at once. Anything else is counted and asked about.
+    private func deleteFolder(_ path: Bookmark.Path) {
+        Task {
+            guard let (pages, folders) = await browser.library.contents(ofFolder: path) else { return }
+            guard pages + folders > 0 else { return browser.library.removeFolder(path) }
+            let (count, noun) = pages > 0 ? (pages, "bookmark") : (folders, "folder")
+            deleting = (path, "Delete “\(path.last?.label ?? "")” and its \(count.formatted()) \(noun)\(count == 1 ? "" : "s")?")
+            confirmsDelete = true
         }
     }
 
@@ -501,6 +519,10 @@ struct LibraryList: View {
             Button("Save") { browser.library.saveFolder(trimmed, under: folder, replacing: renaming) }
                 .disabled(trimmed.isEmpty || browser.profile.folders.contains(folder + [Bookmark.Folder(trimmed)]))
         }
+        .alert(deleting.question, isPresented: $confirmsDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { browser.library.removeFolder(deleting.folder) }
+        }
         .confirmationDialog("Clear all recently closed tabs?",
                             isPresented: $confirmsClear, titleVisibility: .visible) {
             Button("Clear All", role: .destructive, action: browser.tabManager.clearClosed)
@@ -535,9 +557,9 @@ struct LibraryList: View {
         .environment(\.libraryTint, kind.libraryTint)
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
-        .onReceive(browser.profile.folderRenamed) { renamed in
-            folder = renamed(folder)
-            renaming = renaming.map(renamed)
+        .onReceive(browser.profile.folderMoved) { moved in
+            folder = moved(folder)
+            renaming = renaming.map(moved)
         }
         .safeAreaInset(edge: .top) {
             if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {

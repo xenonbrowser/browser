@@ -342,11 +342,46 @@ final class LibraryStore {
                 return copy
             }
             for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
-            profile.folderRenamed.send(renamed)
+            profile.folderMoved.send(renamed)
             browser.persist(profile.bookmarks, key: Keys.bookmarks)
         } else {
             profile.folders.append(path)
         }
+        browser.persist(profile.folders, key: Keys.folders)
+        browser.haptics.play(.libraryChange)
+    }
+
+    /// How much goes with a folder, nil once it is gone. A launch that is still reading the saved library
+    /// can show a folder before its bookmarks, so this waits for them.
+    func contents(ofFolder path: Bookmark.Path) async -> (bookmarks: Int, folders: Int)? {
+        await profile.hydrateLibrary?.value
+        guard profile.folders.contains(path) else { return nil }
+        return (profile.bookmarks.count { $0.path.starts(with: path) },
+                profile.folders.count { $0.starts(with: path) } - 1)
+    }
+
+    /// Deletes a folder and all it holds. Ask for its `contents` first, which also waits for the saved library.
+    func removeFolder(_ path: Bookmark.Path) {
+        guard !browser.retired, profile.hydrateLibrary == nil, profile.folders.contains(path) else { return }
+        let folders = profile.folders.take { $0.starts(with: path) }
+        let pages = profile.bookmarks.take { $0.path.starts(with: path) }
+        let kept = Set(profile.bookmarks.map(\.url))
+        for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+        profile.folderMoved.send { $0.starts(with: path) ? Array(path.dropLast()) : $0 }
+        persistFolders()
+        offerUndo(for: Keys.bookmarks, kind: .folderRemoved, action: "Undo removal") { store in
+            // Another window can have made the folder again or saved one of its pages since.
+            let current = Set(store.profile.folders)
+            let ids = Set(store.profile.bookmarks.map(\.id))
+            let saved = Set(store.profile.bookmarks.map(\.url)).subtracting(kept)
+            store.profile.folders.putBack(folders.filter { !current.contains($0.element) })
+            store.profile.bookmarks.putBack(pages.filter { !ids.contains($0.element.id) && !saved.contains($0.element.url) })
+            store.persistFolders()
+        }
+    }
+
+    private func persistFolders() {
+        browser.persist(profile.bookmarks, key: Keys.bookmarks)
         browser.persist(profile.folders, key: Keys.folders)
         browser.haptics.play(.libraryChange)
     }
@@ -547,6 +582,28 @@ final class LibraryStore {
         guard !browser.retired, profile.withdrawVisit(to: url, since: date) else { return false }
         count(-1, to: url, in: tab)
         return true
+    }
+}
+
+private extension Array {
+    /// Removes the matches and returns each with the place it held.
+    mutating func take(where matches: (Element) -> Bool) -> [(offset: Int, element: Element)] {
+        let taken = enumerated().filter { matches($0.element) }
+        removeAll(where: matches)
+        return taken
+    }
+
+    /// Returns items to the places they held, in one pass over a large library.
+    mutating func putBack(_ items: [(offset: Int, element: Element)]) {
+        var rest = self[...]
+        var merged: [Element] = []
+        for (offset, item) in items {
+            let between = rest.prefix(Swift.max(0, offset - merged.count))
+            merged += between
+            rest = rest.dropFirst(between.count)
+            merged.append(item)
+        }
+        self = merged + rest
     }
 }
 

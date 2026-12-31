@@ -1562,6 +1562,110 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertTrue(reopened.profile.bookmarks.isEmpty)
     }
 
+    /// News holds a page, a subfolder and its page, beside a folder of the same name inside Work.
+    private func newsFolders(_ fixture: BrowserFixture) throws -> (news: Bookmark.Path, folders: [Bookmark.Path], pages: [Bookmark]) {
+        let news = [Bookmark.Folder("News")], work = [Bookmark.Folder("Work")]
+        let local = news + [Bookmark.Folder("Local")], twin = work + news
+        let folders = [work, news, twin, local]
+        let pages = try [("root", []), ("news", news), ("twin", twin), ("local", local), ("work", work)].map { title, path in
+            var page = Bookmark(title: title, url: try XCTUnwrap(URL(string: "https://\(title).example/")))
+            page.path = path
+            return page
+        }
+        try fixture.write(pages, key: BrowserStore.Keys.bookmarks)
+        try fixture.write(folders, key: BrowserStore.Keys.folders)
+        return (news, folders, pages)
+    }
+
+    func testDeletedFolderLeavesEveryWindowSpotlightTheExportAndTheSavedLibrary() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, folders, pages) = try newsFolders(fixture)
+        let copies = try SystemCopies(fixture)
+        let first = fixture.launch(sceneID: "first", systemLibrary: copies.library())
+        await first.tabManager.finishRestoration()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.tabManager.finishRestoration()
+        second.library.removeBookmark(pages[1])
+        let undo = try XCTUnwrap(second.library.notice)
+        let contents = await first.library.contents(ofFolder: news)
+        XCTAssertEqual(contents?.bookmarks, 1)
+        XCTAssertEqual(contents?.folders, 1)
+
+        first.library.removeFolder(news)
+
+        undo.perform(second.library)
+        let kept = ["root", "twin", "work"]
+        XCTAssertEqual(second.profile.bookmarks.map(\.title), kept, "Another window's Undo put a page into the deleted folder")
+        XCTAssertFalse(second.library.isBookmarked(pages[3].url))
+        await first.profile.indexing?.value
+        XCTAssertEqual(copies.indexedTitles, kept)
+        let export = BookmarkFile.read(String(decoding: await second.library.exportBookmarks().data, as: UTF8.self))
+        XCTAssertEqual(Set(export.pages.map(\.title)), Set(kept))
+        XCTAssertEqual(export.folders, [folders[0], folders[2]])
+        await first.tabManager.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.profile.bookmarks.map(\.title), kept)
+        XCTAssertEqual(reopened.profile.folders, [folders[0], folders[2]])
+    }
+
+    func testUndoneFolderReturnsInItsOldOrderWithoutRepeatingAPageSavedSince() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, folders, pages) = try newsFolders(fixture)
+        let browser = await fixture.browser()
+        browser.library.removeFolder(news)
+        try XCTUnwrap(browser.library.notice).perform(browser.library)
+        XCTAssertEqual(browser.profile.bookmarks, pages)
+        XCTAssertEqual(browser.profile.folders, folders)
+
+        browser.library.removeFolder(news)
+        let undo = try XCTUnwrap(browser.library.notice)
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.tabManager.finishRestoration()
+        other.library.saveFolder("News", under: [], replacing: nil)
+        other.library.toggleBookmark("Again", pages[1].url)
+        undo.perform(browser.library)
+        XCTAssertEqual(browser.profile.bookmarks.filter { $0.url == pages[1].url }.map(\.title), ["Again"])
+        XCTAssertTrue(browser.profile.bookmarks.contains(pages[3]))
+        XCTAssertEqual(browser.profile.folders.count, folders.count)
+        await browser.tabManager.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.profile.bookmarks, browser.profile.bookmarks)
+        XCTAssertEqual(Set(reopened.profile.folders), Set(folders))
+    }
+
+    func testFolderDeletedDuringStartupCountsItsSavedBookmarksAndStaysGone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, _, _) = try newsFolders(fixture)
+        let started = expectation(description: "Library read is waiting")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        fixture.defaults.beforeLibraryRead = {
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("The saved library was never released") }
+        }
+        let browser = fixture.launch()
+        await fulfillment(of: [started], timeout: 15)
+        browser.library.saveFolder("News", under: [], replacing: nil)
+        let asked = expectation(description: "Delete was chosen before the library loaded")
+        let contents = Task {
+            asked.fulfill()
+            return await browser.library.contents(ofFolder: news)
+        }
+        await fulfillment(of: [asked], timeout: 15)
+        release.signal()
+        let counted = await contents.value
+        XCTAssertEqual(counted?.bookmarks, 2)
+        browser.library.removeFolder(news)
+        await browser.tabManager.noteLeaving().value
+        fixture.defaults.beforeLibraryRead = nil
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.profile.bookmarks.map(\.title), ["root", "twin", "work"])
+        XCTAssertFalse(reopened.profile.folders.contains { $0.starts(with: news) })
+    }
+
     func testFallbackReplacementTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
