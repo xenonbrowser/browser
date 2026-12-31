@@ -611,26 +611,40 @@ private extension Array {
 /// and expand visits into their individual days before giving anything to the list.
 struct LibraryRows: Sendable {
     typealias Match = @Sendable (String, String, String) -> Bool
-    var folders: [Bookmark.Path] = []
-    var pages: [Bookmark] = []
+
+    enum BookmarkRow: Identifiable {
+        case folder(Bookmark.Path), page(Bookmark, depth: Int), nothing(in: Bookmark.Path)
+
+        var id: AnyHashable {
+            switch self {
+            case .folder(let path): path
+            case .page(let page, _): page.id
+            case .nothing(let path): [path]
+            }
+        }
+    }
+
+    /// What each folder holds, by its path. The top level is the empty path, which also holds every match of a search.
+    private var folders: [Bookmark.Path: [Bookmark.Path]] = [:]
+    private var pages: [Bookmark.Path: [Bookmark]] = [:]
     var days: [(date: Date, visits: [HistoryEntry])] = []
     let calendar: Calendar
 
     fileprivate init?(bookmarks: [Bookmark], folders: [Bookmark.Path], history: [HistoryEntry],
-                      folder: Bookmark.Path, query: String, calendar: Calendar, match: Match, cancellation: Progress) {
+                      query: String, calendar: Calendar, match: Match, cancellation: Progress) {
         self.calendar = calendar
         if query.isEmpty {
             for path in folders {
                 guard !cancellation.isCancelled else { return nil }
-                if path.dropLast().elementsEqual(folder) { self.folders.append(path) }
+                self.folders[Array(path.dropLast()), default: []].append(path)
             }
         }
         for page in bookmarks {
             guard !cancellation.isCancelled else { return nil }
             if query.isEmpty {
-                if page.path == folder { pages.append(page) }
-            } else if page.path.starts(with: folder), match(query, page.title, page.url.absoluteString) {
-                pages.append(page)
+                pages[page.path, default: []].append(page)
+            } else if match(query, page.title, page.url.absoluteString) {
+                pages[[], default: []].append(page)
             }
         }
         guard !history.isEmpty else { return }
@@ -645,24 +659,43 @@ struct LibraryRows: Sendable {
             days.append((date, groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }))
         }
     }
+
+    /// One list of the top level and everything inside the open folders, each folder ahead of what it holds.
+    func bookmarks(open: Set<Bookmark.Path>) -> [BookmarkRow] {
+        var rows: [BookmarkRow] = []
+        func add(_ path: Bookmark.Path) {
+            for child in folders[path] ?? [] {
+                rows.append(.folder(child))
+                guard open.contains(child) else { continue }
+                let count = rows.count
+                add(child)
+                if rows.count == count { rows.append(.nothing(in: child)) }
+            }
+            for page in pages[path] ?? [] { rows.append(.page(page, depth: path.count)) }
+        }
+        add([])
+        return rows
+    }
 }
 
 extension BrowserStore.Profile {
     /// Prepare the first frame once per collection change, shared by all windows.
     /// Take the snapshot after a burst of edits (such as removing and reinserting a visit).
     func prepareRoot(_ kind: BrowserSheet) {
-        rootRows[kind] = nil
+        // A cleared visit leaves at once. Bookmarks stay until the new rows are ready, so an edit
+        // inside an open folder does not empty the list for a moment.
+        if kind == .history { rootRows[kind] = nil }
         preparingRows[kind]?.cancel()
         preparingRows[kind] = Task { [weak self] in
             guard !Task.isCancelled, let self, !disposed else { return }
-            let rows = await libraryRows(kind, folder: [], query: "", match: LibraryList.matches)
+            let rows = await libraryRows(kind, query: "", match: LibraryList.matches)
             guard !Task.isCancelled, !disposed else { return }
             rootRows[kind] = rows
             preparingRows[kind] = nil
         }
     }
 
-    func libraryRows(_ kind: BrowserSheet, folder: Bookmark.Path, query: String, calendar: Calendar = .current,
+    func libraryRows(_ kind: BrowserSheet, query: String, calendar: Calendar = .current,
                      match: @escaping LibraryRows.Match) async -> LibraryRows? {
         let pages = kind == .bookmarks ? bookmarks : []
         let paths = kind == .bookmarks ? folders : []
@@ -674,7 +707,7 @@ extension BrowserStore.Profile {
             await withCheckedContinuation { reply in
                 DispatchQueue.global(qos: .userInitiated).async {
                     reply.resume(returning: LibraryRows(bookmarks: pages, folders: paths, history: visits?.entries ?? [],
-                                                        folder: folder, query: query, calendar: calendar,
+                                                        query: query, calendar: calendar,
                                                         match: match, cancellation: cancellation))
                 }
             }

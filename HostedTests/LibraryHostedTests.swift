@@ -288,6 +288,13 @@ final class LibraryHostedTests: HostedView {
         try await press("Undo removal", in: window)
         try await awaitElement("News", in: window)
         XCTAssertEqual(profile.bookmarks.map(\.title), ["Page 0", "Page 1", "Page 2"])
+
+        try choose("Delete Folder", from: await contextActions(for: settledElement("News", in: window), in: window))
+        let question = try await presentedController(UIAlertController.self, in: window)
+        host.browser.library.saveFolder("Papers", under: [], replacing: [Bookmark.Folder("News")])
+        try await awaitCondition("The question ends when another window renames its folder") {
+            question.viewIfLoaded?.window == nil
+        }
     }
 
     func testSwipingAnEmptyFolderAwayOffersItBack() async throws {
@@ -302,14 +309,41 @@ final class LibraryHostedTests: HostedView {
         try await awaitElement("Empty", in: window)
     }
 
-    func testDeletingTheOpenFolderShowsItsParent() async throws {
+    func testFoldersOpenInPlaceAndStayOpenThroughEdits() async throws {
         let (host, window) = try await folders()
+        let library = host.browser.library
         try await press("News", in: window)
+        try await awaitElement("Page 0, page0.test", in: window)
+        XCTAssertNotNil(accessible("Empty", in: window), "Opening a folder must keep the rest of the list")
+        XCTAssertNotNil(accessible("Page 2, page2.test", in: window))
         try await press("Local", in: window)
         try await awaitElement("Page 1, page1.test", in: window)
-        host.browser.library.removeFolder([Bookmark.Folder("News"), Bookmark.Folder("Local")])
-        try await awaitElement("Page 0, page0.test", in: window)
+
+        let news = [Bookmark.Folder("News")], renamed = [Bookmark.Folder("Papers")]
+        library.saveFolder("Papers", under: [], replacing: news)
+        try await awaitElement("Papers", in: window)
+        XCTAssertNotNil(accessible("Page 1, page1.test", in: window), "A renamed folder stays open")
+        library.removeFolder(renamed + [Bookmark.Folder("Local")])
+        try await awaitNoElement("Page 1, page1.test", in: window)
+        XCTAssertNotNil(accessible("Page 0, page0.test", in: window), "Its parent stays open")
+        try await press("Undo removal", in: window)
+        try await awaitElement("Page 1, page1.test", in: window)
+
+        try await press("Papers", in: window)
+        try await awaitNoElement("Page 1, page1.test", in: window)
         XCTAssertNil(accessible("Local", in: window))
+    }
+
+    func testAFolderMadeInsideAnotherShowsThere() async throws {
+        let (host, window) = try await folders()
+        let row = try await settledElement("Empty", in: window)
+        try choose("New Folder Inside", from: await contextActions(for: row, in: window))
+        let naming = try await presentedController(UIAlertController.self, in: window)
+        naming.textFields?.first?.insertText("Later")
+        try await awaitCondition("Save accepts the name") { naming.actions.contains { $0.title == "Save" && $0.isEnabled } }
+        try await answer("Save", in: window)
+        try await awaitElement("Later", in: window)
+        XCTAssertEqual(host.browser.profile.folders.last, [Bookmark.Folder("Empty"), Bookmark.Folder("Later")])
     }
 
     func testLibraryRemainsInteractiveWhileFiltering() async throws {

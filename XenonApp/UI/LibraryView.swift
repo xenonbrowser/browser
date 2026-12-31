@@ -306,7 +306,9 @@ struct LibraryList: View {
     @State private var filtering = false
     @State private var query = ""
     @Environment(\.browserAnimation) private var motion
-    @State private var folder: Bookmark.Path = []
+    @State private var openFolders: Set<Bookmark.Path> = []
+    /// The folder that will hold the one being named.
+    @State private var parent: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
     @State private var folderName = ""
     @State private var naming = false
@@ -323,14 +325,13 @@ struct LibraryList: View {
         let kind: BrowserSheet
         let revision: Int
         let libraryRevision: Int
-        let folder: Bookmark.Path
         let query: String
         let calendar: Calendar
         let useRoot: Bool
 
         func sameCollection(as other: Self) -> Bool {
-            owner == other.owner && kind == other.kind && folder == other.folder &&
-                revision == other.revision && libraryRevision == other.libraryRevision && calendar == other.calendar
+            owner == other.owner && kind == other.kind && revision == other.revision &&
+                libraryRevision == other.libraryRevision && calendar == other.calendar
         }
     }
 
@@ -340,11 +341,10 @@ struct LibraryList: View {
         guard kind == .bookmarks || kind == .history, !locked else { return nil }
         var local = calendar
         local.timeZone = timeZone
-        let path = kind == .bookmarks ? folder : []
-        let useRoot = query.isEmpty && path.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
+        let useRoot = query.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
         return Search(owner: ObjectIdentifier(browser.library), kind: kind,
                       revision: browser.library.suggestionRevision, libraryRevision: browser.profile.libraryRevision,
-                      folder: path, query: query, calendar: local, useRoot: useRoot)
+                      query: query, calendar: local, useRoot: useRoot)
     }
 
     // The profile can outlive a change of calendar or time zone. Never reuse day
@@ -355,38 +355,40 @@ struct LibraryList: View {
     }
 
     /// Only typing may carry the previous rows forward. A cleared visit or a different
-    /// window, folder or collection must never inherit the previous matches.
+    /// window or collection must never inherit the previous matches.
     private func results(for search: Search) -> LibraryRows? {
         if !search.useRoot, let filtered, filtered.search.sameCollection(as: search) {
             return filtered.rows
         }
-        guard search.folder.isEmpty, kind != .history || currentHistoryRoot(in: search.calendar) else { return nil }
+        guard kind != .history || currentHistoryRoot(in: search.calendar) else { return nil }
         return browser.profile.rootRows[kind]
     }
 
-    @ViewBuilder private func folderRows(_ children: [Bookmark.Path]) -> some View {
-        if !folder.isEmpty {
-            LibraryRow(title: Text(folder.map(\.label).joined(separator: " › ")), symbol: "arrow.up.left") {
-                folder.removeLast()
-            }.accessibilityHint("Go up one folder")
+    private func folderRow(_ path: Bookmark.Path) -> some View {
+        let isOpen = openFolders.contains(path)
+        return LibraryRow(title: Text(path.last?.label ?? ""), symbol: "folder") {
+            if isOpen { openFolders.remove(path) } else { openFolders.insert(path) }
         }
-        if !children.isEmpty {
-            ForEach(children, id: \.self) { child in
-                LibraryRow(title: Text(child.last?.label ?? ""), symbol: "folder") { folder = child }
-                    .contextMenu {
-                        Button("Rename Folder", systemImage: "pencil") {
-                            renaming = child
-                            folderName = child.last?.name ?? ""
-                            naming = true
-                        }
-                        Button("Delete Folder", systemImage: "trash", role: .destructive) { deleteFolder(child) }
-                    }
-                    .swipeActions {
-                        // A destructive role would take the row away while its question is still open.
-                        Button("Delete", systemImage: "trash") { deleteFolder(child) }.tint(.red)
-                    }
+        .nested(path.count - 1, accessory: isOpen ? "chevron.down" : "chevron.forward")
+        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+        .contextMenu {
+            if path.count < 64 {
+                Button("New Folder Inside", systemImage: "folder.badge.plus") { nameFolder(in: path) }
             }
+            Button("Rename Folder", systemImage: "pencil") { nameFolder(in: Array(path.dropLast()), replacing: path) }
+            Button("Delete Folder", systemImage: "trash", role: .destructive) { deleteFolder(path) }
         }
+        .swipeActions {
+            // A destructive role would take the row away while its question is still open.
+            Button("Delete", systemImage: "trash") { deleteFolder(path) }.tint(.red)
+        }
+    }
+
+    private func nameFolder(in parent: Bookmark.Path, replacing old: Bookmark.Path? = nil) {
+        self.parent = parent
+        renaming = old
+        folderName = old?.last?.name ?? ""
+        naming = true
     }
 
     /// An empty folder goes at once. Anything else is counted and asked about.
@@ -482,7 +484,7 @@ struct LibraryList: View {
             }
             .animation(motion, value: filtering)
             .animation(motion, value: sorting)
-            .animation(motion, value: folder)
+            .animation(motion, value: openFolders)
         }
         .task(id: request) {
             guard !Task.isCancelled else { return }
@@ -491,8 +493,7 @@ struct LibraryList: View {
                 return
             }
             guard request == search,
-                  let rows = await browser.profile.libraryRows(kind, folder: request.folder,
-                                                              query: request.query, calendar: request.calendar, match: match),
+                  let rows = await browser.profile.libraryRows(kind, query: request.query, calendar: request.calendar, match: match),
                   !Task.isCancelled, request == search else { return }
             filtered = (request, rows)
         }
@@ -516,8 +517,11 @@ struct LibraryList: View {
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
-            Button("Save") { browser.library.saveFolder(trimmed, under: folder, replacing: renaming) }
-                .disabled(trimmed.isEmpty || browser.profile.folders.contains(folder + [Bookmark.Folder(trimmed)]))
+            Button("Save") {
+                browser.library.saveFolder(trimmed, under: parent, replacing: renaming)
+                if renaming == nil && !parent.isEmpty { openFolders.insert(parent) }
+            }
+            .disabled(trimmed.isEmpty || browser.profile.folders.contains(parent + [Bookmark.Folder(trimmed)]))
         }
         .alert(deleting.question, isPresented: $confirmsDelete) {
             Button("Cancel", role: .cancel) {}
@@ -558,8 +562,16 @@ struct LibraryList: View {
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
         .onReceive(browser.profile.folderMoved) { moved in
-            folder = moved(folder)
-            renaming = renaming.map(moved)
+            // Follow a renamed folder. A deleted one keeps its place, so Undo brings it back open.
+            func follow(_ path: Bookmark.Path) -> Bookmark.Path {
+                let new = moved(path)
+                return new.count == path.count ? new : path
+            }
+            openFolders = Set(openFolders.map(follow))
+            parent = follow(parent)
+            renaming = renaming.map(follow)
+            // The question named this folder. Another one can take its old place before the answer.
+            if moved(deleting.folder) != deleting.folder { confirmsDelete = false }
         }
         .safeAreaInset(edge: .top) {
             if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
@@ -614,19 +626,27 @@ struct LibraryList: View {
                     historyRows(rows)
                     if finished && rows.days.isEmpty { empty("No history", "clock.fill") }
                 } else {
-                    folderRows(rows.folders)
-                    bookmarkRows(rows.pages)
-                    if finished && rows.pages.isEmpty && rows.folders.isEmpty { empty("No bookmarks", "bookmark.fill") }
+                    let visible = rows.bookmarks(open: openFolders)
+                    bookmarkRows(visible)
+                    if finished && visible.isEmpty { empty("No bookmarks", "bookmark.fill") }
                 }
             }
         }
     }
 
-    @ViewBuilder private func bookmarkRows(_ pages: [Bookmark]) -> some View {
-        ForEach(pages) { page in
-            LibraryRow(title: page.title, url: page.url, open: open)
-                .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
-                .swipeActions { delete { browser.library.removeBookmark(page) } }
+    private func bookmarkRows(_ rows: [LibraryRows.BookmarkRow]) -> some View {
+        ForEach(rows) { row in
+            switch row {
+            case .folder(let path): folderRow(path)
+            case .page(let page, let depth):
+                LibraryRow(title: page.title, url: page.url, open: open)
+                    .nested(depth)
+                    .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
+                    .swipeActions { delete { browser.library.removeBookmark(page) } }
+            case .nothing(let path):
+                Text("No bookmarks").font(.subheadline).foregroundStyle(theme.detailInk)
+                    .listRowInsets(LibraryRow.insets(depth: path.count))
+            }
         }
     }
 
@@ -643,13 +663,9 @@ struct LibraryList: View {
                 BrowserControl(confirming: "Clear history") { clearing = true }
             }
         }
-        if kind == .bookmarks && folder.count < 64 {
+        if kind == .bookmarks {
             ToolbarItem(placement: placement) {
-                BrowserControl(confirming: "New Folder", symbol: "folder.badge.plus") {
-                    folderName = ""
-                    renaming = nil
-                    naming = true
-                }
+                BrowserControl(confirming: "New Folder", symbol: "folder.badge.plus") { nameFolder(in: []) }
             }
         }
         if kind == .recentlyClosed {
@@ -859,6 +875,7 @@ struct LibraryRow: View {
     private var accessoryTitle: String?
     private var suggestion = false
     private var minimumHeight: CGFloat?
+    private var depth = 0
     let title: Text
     var detail: String?
     var symbol = "globe"
@@ -885,6 +902,19 @@ struct LibraryRow: View {
         self.accessory = accessory
         self.accessoryTitle = accessoryTitle
         self.suggestion = suggestion
+    }
+
+    /// Sets a row in under the folder that holds it.
+    func nested(_ depth: Int, accessory: String? = nil) -> Self {
+        var row = self
+        row.depth = depth
+        row.accessory = accessory
+        return row
+    }
+
+    /// Deeper levels share one inset, which leaves a title room on a narrow screen.
+    static func insets(depth: Int) -> EdgeInsets {
+        EdgeInsets(top: 8, leading: 10 + 20 * CGFloat(min(depth, 5)), bottom: 8, trailing: 16)
     }
 
     var body: some View {
@@ -937,7 +967,7 @@ struct LibraryRow: View {
             .contentShape(Rectangle())
         }
         .foregroundStyle(tint == nil && !suggestion ? Color.primary : theme.ink)
-        .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
+        .listRowInsets(tint == nil ? nil : Self.insets(depth: depth))
         .listRowSeparator(tint == nil ? .hidden : .automatic)
     }
 

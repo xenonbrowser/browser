@@ -558,7 +558,8 @@
       "XenonTests/BrowserSessionTests/testFolderRenameRevokesBookmarkUndoWithTheOldPath",
       "XenonTests/LibraryHostedTests/testDeletingAFolderNamesItsBookmarksAndWaitsForAnAnswer",
       "XenonTests/LibraryHostedTests/testSwipingAnEmptyFolderAwayOffersItBack",
-      "XenonTests/LibraryHostedTests/testDeletingTheOpenFolderShowsItsParent"
+      "XenonTests/LibraryHostedTests/testFoldersOpenInPlaceAndStayOpenThroughEdits",
+      "XenonTests/LibraryHostedTests/testAFolderMadeInsideAnotherShowsThere"
     ],
     "readingUndo": [
       "XenonTests/LibraryHostedTests/testRemovalUndoRestoresReadableOfflineArticle",
