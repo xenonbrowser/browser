@@ -785,11 +785,23 @@ actor ReportArchive {
         let readers = initial.items.compactMap { item -> (FollowedReport, FeedbackUpdateReader)? in
             guard let reader = try? client.updateReader(requestId: item.id.uuidString, after: item.revision,
                                                         store: slot("reader", item.id)) else {
+                #if XENON_FEATURE_REPORT_SYNC
+                // CloudKit can deliver history before Keychain delivers its reader.
+                // A locked or malformed local item still needs the saved-status warning.
+                if let sync = initial.reportSync, sync.enabled, sync.shared.contains(item.id),
+                   (try? slot("reader", item.id).read("") == nil) == true { return nil }
+                #endif
                 unavailable = true
                 return nil
             }
             return (item, reader)
         }
+        #if XENON_FEATURE_REPORT_SYNC
+        if readers.isEmpty && !unavailable {
+            await answered()
+            return (try load(), false)
+        }
+        #endif
         // Download only the followed receipts' own buckets.
         let feed = try await client.feedbackBuckets(for: readers.map(\.1), previous: cache)
         cache = feed
@@ -1138,7 +1150,9 @@ public final class FeedbackReports {
         guard !archiveUnavailable, !Task.isCancelled else { return false }
         #if XENON_FEATURE_REPORT_SYNC
         let priorDeletions = state.reportSync?.reportSyncTombstones
-        requestReportSync()
+        // An import also requests a feed refresh. Only actual changes below
+        // need to schedule a second pass while that import is running.
+        if !syncingFeedback { requestReportSync() }
         #endif
         let before = items.map(\.history)
         for operation in revocations.values { await operation.value }
@@ -1264,6 +1278,10 @@ public final class FeedbackReports {
     private var syncTask: Task<Bool, Never>?
     public var syncingFeedback: Bool { syncTask != nil }
     public var syncsFeedback: Bool { state.reportSync?.enabled == true }
+    public var restoringFeedback: Bool { syncsFeedback && !disableSyncFailed && syncFailure == .missingKey }
+    public var needsReportRetry: Bool {
+        syncsFeedback && !disableSyncFailed && (restoringFeedback || syncFailure == .conflict || syncFailure == .expired)
+    }
     public var hasReportCloud: Bool { reportCloud != nil }
     public private(set) var syncFailure: CloudFailure?
     public private(set) var disableSyncFailed = false

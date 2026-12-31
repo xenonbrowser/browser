@@ -8,43 +8,68 @@ extension FeedbackReports {
     var followLocation: String {
         syncsFeedback ? "Following this report. iCloud sync is on." : "Following on this device."
     }
+}
 
-    private var recovery: String {
-        switch syncFailure {
-        case .changed:
-            "Sync paused. Return to the original iCloud account to resume."
-        case .missingKey:
-            "Waiting for keys or receipts. Unlock this device and check iCloud Keychain on both devices."
-        case .invalid:
-            "Xenon couldn’t verify the iCloud copy. Keep your local reports and check for an app update."
-        case .expired, .conflict:
-            "Reports changed in iCloud. Retry to get the latest copy."
-        default:
-            syncsFeedback
-                ? "Sync paused. Check your connection, iCloud storage and iCloud Keychain."
-                : "Couldn’t turn on sync. Check your iCloud account and iCloud Keychain, then turn it on again."
+// Keep background work out of the form. The same toolbar item owns status,
+// recovery and retry on the settings, inbox, archive and detail screens.
+struct ReportSyncControl: View {
+    @Environment(\.browserTheme) private var theme
+    @State private var showing = false
+    let reports: FeedbackReports
+
+    private var status: (symbol: String, title: String, detail: String) {
+        if reports.disableSyncFailed {
+            return ("exclamationmark.icloud", "Sync is still on", "Unlock this device and turn off sync again in Feedback settings.")
         }
+        if reports.restoringFeedback {
+            return ("icloud.and.arrow.down", "Restoring reports", "Reports and their updates can arrive separately. Xenon will keep checking while you browse.")
+        }
+        if reports.syncingFeedback {
+            return ("arrow.triangle.2.circlepath.icloud", "Syncing reports", "You can keep using My Reports.")
+        }
+        if let failure = reports.syncFailure {
+            let message: String = switch failure {
+            case .changed: "Return to the iCloud account you used for these reports."
+            case .invalid: "Xenon couldn’t verify the iCloud copy. Your saved reports are still here."
+            case .expired, .conflict: "The iCloud copy changed. Try syncing again."
+            default: !reports.hasReportCloud ? "iCloud is unavailable in this build. Reports stay on this device."
+                : reports.syncsFeedback ? "Xenon couldn’t reach iCloud. Your reports are saved on this device."
+                : "Xenon couldn’t turn on sync. Check that you’re signed in to iCloud and try again."
+            }
+            return ("exclamationmark.icloud", reports.syncsFeedback ? "Sync paused" : "Sync is off", message)
+        }
+        if reports.unavailable {
+            return ("exclamationmark.triangle", "Updates unavailable", "Showing the last saved status. Try refreshing again when you’re online.")
+        }
+        return ("icloud", "iCloud sync is on", "Your followed reports sync across devices where you’ve turned this on.")
     }
 
-    @ViewBuilder var syncNotice: some View {
-        if disableSyncFailed {
-            Text("Couldn’t turn off sync. Sync is still on. Unlock this device and try turning it off again in Feedback settings.")
-        } else if syncingFeedback {
-            ProgressView("Syncing reports")
-        } else if syncFailure != nil {
-            if !hasReportCloud {
-                Text("iCloud is unavailable in this build. Reports stay on this device.")
-            } else {
-                HStack {
-                    Text(recovery)
-                    if syncsFeedback {
-                        Spacer()
-                        BrowserControl(title: "Retry Feedback Sync", symbol: "arrow.clockwise", feedback: .silent) {
-                            self.requestReportSync()
+    var body: some View {
+        if reports.syncsFeedback || reports.syncingFeedback || reports.syncFailure != nil || reports.unavailable {
+            let state = status
+            BrowserControl(title: "Report status", symbol: state.symbol) { showing = true }
+                .accessibilityValue(state.title)
+                .popover(isPresented: $showing) {
+                    BrowserPopover {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(state.title).font(.headline)
+                                Spacer()
+                                if !reports.syncingFeedback && !reports.disableSyncFailed &&
+                                    (reports.unavailable || reports.syncsFeedback && reports.syncFailure != nil) {
+                                    BrowserControl(title: "Retry", symbol: "arrow.clockwise", feedback: .silent) {
+                                        showing = false
+                                        Task { await reports.refresh() }
+                                    }
+                                }
+                                BrowserControl(dismissing: "Close report status") { showing = false }
+                            }
+                            Text(state.detail).font(.subheadline).foregroundStyle(.secondary)
                         }
+                        .padding()
                     }
+                    .browserPalette(theme)
                 }
-            }
         }
     }
 }
@@ -91,11 +116,12 @@ struct MyReportsView: View {
         Form {
             if phase == .active, browser.canShowReports {
                 #if XENON_FEATURE_REPORT_SYNC
-                if reports.syncsFeedback { reports.syncNotice }
-                #endif
+                // The toolbar presents both feed and sync status without shifting the form.
+                #else
                 if reports.unavailable {
                     Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
                 }
+                #endif
                 if let item = current {
                     details(item)
                 } else if reportID == nil {
@@ -113,6 +139,11 @@ struct MyReportsView: View {
         .task(id: current) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
+            #if XENON_FEATURE_REPORT_SYNC
+            if phase == .active, browser.canShowReports {
+                ToolbarItem(placement: .topBarTrailing) { ReportSyncControl(reports: reports) }
+            }
+            #endif
             if let current, browser.canShowReports {
                 ToolbarItem(placement: .topBarTrailing) {
                     BrowserControl(confirming: forgetTitle) { forgetting = (current, everywhere) }

@@ -8,17 +8,26 @@ actor TestZone: PrivateZone {
     var records = [String: CloudEntry]()
     var writes = 0
     var reads = 0
+    var accountChecks = 0
     var failure: CloudFailure?
     var failSave = false
     var owner: String?
+    private var nextRead: TestDeadline?
+
+    func holdNextRead(_ gate: TestDeadline) { nextRead = gate }
 
     func account() throws -> String {
+        accountChecks += 1
         guard !user.isEmpty else { throw CloudFailure.unavailable }
         return user
     }
 
-    func changes(in zone: String, since token: Data?) throws -> CloudPage {
+    func changes(in zone: String, since token: Data?) async throws -> CloudPage {
         reads += 1
+        if let gate = nextRead {
+            nextRead = nil
+            try await gate.wait()
+        }
         if let failure {
             self.failure = nil
             throw failure

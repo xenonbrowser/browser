@@ -545,6 +545,10 @@ extension FeedbackTests {
                 XCTAssertEqual(b.syncFailure, .missingKey)
                 XCTAssertEqual(b.items.map(\.transferRecord), a.items.map(\.transferRecord))
                 XCTAssertTrue(local.accounts.isEmpty)
+                await b.refresh()
+                await settle { !b.syncingFeedback }
+                XCTAssertFalse(b.unavailable, "A restored report waiting for its reader is not a failed feed")
+                XCTAssertTrue(feed.requests.isEmpty, "There is no receipt to refresh yet")
                 let relaunched = await restore()
                 let retry = try XCTUnwrap(relaunched.reports)
                 keys.unreadable = { _ in true }
@@ -555,7 +559,10 @@ extension FeedbackTests {
                 keys.unreadable = nil
                 feed.append([try TestPublisher().page(1, [], for: [])])
                 retry.reportCloud = (zone, keys)
+                let beforeRestore = await zone.reads
                 _ = await retry.requestReportSync()?.value
+                let afterRestore = await zone.reads
+                XCTAssertEqual(afterRestore - beforeRestore, 1, "Checking the restored reader must not restart an unchanged cloud pass")
                 XCTAssertNil(retry.syncFailure)
                 XCTAssertTrue(feed.requests.contains { $0.url?.deletingLastPathComponent().lastPathComponent == "buckets" },
                               "A delayed reader should resume publisher checks on arrival")
@@ -640,6 +647,24 @@ extension FeedbackTests {
 }
 
 extension FeedbackTests {
+    @MainActor
+    func testUnchangedReportsShareAccountChecks() async throws {
+        let zone = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let disk = ReportFiles(directory: makeTemporaryDirectory())
+        _ = try disk.writeEarlier([ReportFiles.alerting, ReportFiles.muted, ReportFiles.untitled].joined(separator: ","))
+        try await following([], directory: disk.directory) { _, _, launch in
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            try await reports.synchronizeReports(using: zone, keys: keys, enable: true)
+            let stored = await zone.records
+            XCTAssertEqual(stored.count, 3)
+            let before = await zone.accountChecks
+            try await reports.synchronizeReports(using: zone, keys: keys)
+            let lookups = await zone.accountChecks - before
+            XCTAssertLessThanOrEqual(lookups, 5, "An unchanged pull must not contact iCloud again per report")
+        }
+    }
+
     @MainActor
     func testReportCloudEqualRevisionKeepsLocalObservationDatesWithoutReuploading() async throws {
         let zone = TestZone()

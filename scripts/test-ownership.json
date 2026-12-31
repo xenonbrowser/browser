@@ -112,7 +112,10 @@
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
     "reportSent": "XenonTests/FeedbackHostedTests/testDoneKeepsFeedbackSentUntilItsSheetCloses",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
-    "reportSync": "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+    "reportSync": [
+      "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+      "XenonTests/FeedbackHostedTests/testReportSyncKeepsDetailsInPlace"
+    ],
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
     "privateReport": [
       "XenonTests/BrowserSessionTests/testPrivatePageReportOffersTheAddressAndCanOmitIt",
