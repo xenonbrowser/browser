@@ -330,6 +330,7 @@ actor TestZone: PrivateZone {
     var writes = 0
     var reads = 0
     var failure: CloudFailure?
+    var failSave = false
     var owner: String?
 
     func account() throws -> String {
@@ -350,6 +351,10 @@ actor TestZone: PrivateZone {
     }
 
     func save(_ entry: CloudEntry, in zone: String) throws -> CloudEntry {
+        if failSave {
+            failSave = false
+            throw CloudFailure.unavailable
+        }
         guard zone == owner, entry.version == (records[entry.name]?.version ?? Data()) else {
             throw CloudFailure.conflict
         }
@@ -448,6 +453,7 @@ extension FeedbackTests {
 }
 
 extension TestZone {
+    func interruptUpload() { failSave = true }
     func switchTo(_ id: String) { user = id }
     func failNext(_ error: CloudFailure) { failure = error }
     func replay(_ entry: CloudEntry) throws {
@@ -458,6 +464,64 @@ extension TestZone {
 }
 
 extension FeedbackTests {
+    @MainActor
+    func testFailedDisableDoesNotOfferAnotherTransfer() async throws {
+        let disk = ReportFiles(directory: makeTemporaryDirectory())
+        try await following([], directory: disk.directory) { _, _, launch in
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            try await reports.synchronizeReports(using: TestZone(), keys: InMemoryFeedbackReceiptStore(), enable: true)
+            let backup = disk.directory.appending(path: "before")
+            try FileManager.default.moveItem(at: disk.history, to: backup)
+            try FileManager.default.createDirectory(at: disk.history, withIntermediateDirectories: false)
+            do {
+                try await reports.disableReportSync()
+                XCTFail("The preference could not be written")
+            } catch is CocoaError {}
+            XCTAssertTrue(reports.syncsFeedback)
+            XCTAssertNil(reports.syncFailure, "A failed opt-out must not offer Retry Feedback Sync")
+            XCTAssertTrue(reports.disableSyncFailed)
+            XCTAssertNil(reports.requestReportSync(), "Do not resume automatically after an unsuccessful opt-out")
+            try FileManager.default.removeItem(at: disk.history)
+            try FileManager.default.moveItem(at: backup, to: disk.history)
+            try await reports.disableReportSync()
+            XCTAssertFalse(reports.syncsFeedback)
+            XCTAssertFalse(reports.disableSyncFailed)
+        }
+    }
+
+    @MainActor
+    func testReportSyncRetryChecksReaderInstalledBeforeFailure() async throws {
+        let zone = TestZone()
+        let keys = InMemoryFeedbackReceiptStore()
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let original = await launch()
+            try await followSiteReport(original)
+            let source = try XCTUnwrap(original.reports)
+            try await source.synchronizeReports(using: zone, keys: keys, enable: true)
+            for upload in [false, true] {
+                try await following([try TestPublisher().page(1, [], for: [])]) { feed, local, restore in
+                    let second = await restore()
+                    let reports = try XCTUnwrap(second.reports)
+                    if upload { await zone.interruptUpload() }
+                    else { local.unreadable = { $0.hasPrefix("revoke.") } }
+                    do {
+                        try await reports.synchronizeReports(using: zone, keys: keys, enable: true, rotate: upload)
+                        XCTFail("Expected an interruption after restoring the reader")
+                    } catch CloudFailure.unavailable where upload {
+                    } catch FeedbackRefusal.unavailable where !upload {}
+                    XCTAssertTrue(local.accounts.contains { $0.hasPrefix("reader.") })
+                    local.unreadable = nil
+                    reports.reportCloud = (zone, keys)
+                    _ = await reports.requestReportSync()?.value
+                    XCTAssertNil(reports.syncFailure)
+                    XCTAssertTrue(feed.requests.contains { $0.url?.deletingLastPathComponent().lastPathComponent == "buckets" },
+                                  "Retry missed the restored reader after \(upload ? "upload" : "revocation") failed")
+                }
+            }
+        }
+    }
+
     @MainActor
     func testReportCloudRetriesAfterRestartWithoutCrossingAccounts() async throws {
         let zone = TestZone()

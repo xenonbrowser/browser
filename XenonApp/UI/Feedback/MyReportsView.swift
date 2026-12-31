@@ -27,7 +27,9 @@ extension FeedbackReports {
     }
 
     @ViewBuilder var syncNotice: some View {
-        if syncingFeedback {
+        if disableSyncFailed {
+            Text("Couldn’t turn off sync. Sync is still on. Unlock this device and try turning it off again in Feedback settings.")
+        } else if syncingFeedback {
             ProgressView("Syncing reports")
         } else if syncFailure != nil {
             if !hasReportCloud {

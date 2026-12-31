@@ -40,14 +40,13 @@ extension EncryptedCloudStore {
     }
 
     func reconcile(_ reports: FeedbackReports, archive: ReportArchive, scope: String,
-                   consent: UUID, rotate: Bool) async throws -> (restored: Bool, waiting: Bool) {
+                   consent: UUID, rotate: Bool) async throws -> Bool {
         let remote = try await pull(scope: scope) { try await archive.requireConsent(consent) }
         var received = [UUID: ReportTransfer.Snapshot]()
-        var restored = false
         for (name, value) in remote {
             try await check()
             let item = try transfer(value, named: name)
-            if try await reports.receive(item) { restored = true }
+            try await reports.receive(item)
             if case .followed(let snapshot) = item.record.content { received[item.record.id] = snapshot }
         }
         let local = try await archive.transfers()
@@ -79,6 +78,6 @@ extension EncryptedCloudStore {
             try await check()
             try publishCapabilities(transfer, named: name(transfer.record.id))
         }
-        return (restored, waiting)
+        return waiting
     }
 }

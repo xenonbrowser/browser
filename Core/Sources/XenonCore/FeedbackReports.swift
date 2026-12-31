@@ -469,6 +469,10 @@ actor ReportArchive {
 
     // This actor owns both files. A locked read or an interrupted commit must retry from disk.
     private var cached: State?
+    #if XENON_FEATURE_REPORT_SYNC
+    // A relaunch already starts a fresh publisher check from disk.
+    var publisherCheckPending = false
+    #endif
     private var savedText: [UUID: FollowedReport.Text]?
 
     func load() throws -> State {
@@ -754,6 +758,9 @@ actor ReportArchive {
         removedDuringRefresh.removeAll()
         defer { removedDuringRefresh.removeAll() }
         let initial = try load()
+        #if XENON_FEATURE_REPORT_SYNC
+        if readFeed { publisherCheckPending = false }
+        #endif
         for id in initial.revoking {
             try Task.checkCancellation()
             try? await revoke(id)
@@ -1185,12 +1192,13 @@ public final class FeedbackReports {
     public var syncsFeedback: Bool { state.reportSync?.enabled == true }
     public var hasReportCloud: Bool { reportCloud != nil }
     public private(set) var syncFailure: CloudFailure?
+    public private(set) var disableSyncFailed = false
 
     /// Archive changes during a pass need another pull. Never make local
     /// confirmation, the feed or notification delivery wait for CloudKit.
     @discardableResult
     public func requestReportSync(enable: Bool = false) -> Task<Bool, Never>? {
-        guard loaded, enable || syncsFeedback else { return nil }
+        guard loaded, !disableSyncFailed, enable || syncsFeedback else { return nil }
         if let syncTask {
             syncAgain = true
             return syncTask
@@ -1207,14 +1215,14 @@ public final class FeedbackReports {
                 guard revision == consentRevision else { return false }
                 syncAgain = false
                 do {
-                    let result = try await synchronizeReports(using: reportCloud.zone, keys: reportCloud.keys, enable: enrolling)
+                    let waiting = try await synchronizeReports(using: reportCloud.zone, keys: reportCloud.keys, enable: enrolling)
                     guard revision == consentRevision else { return false }
-                    syncFailure = result.waiting ? .missingKey : nil
-                    if result.restored {
+                    syncFailure = waiting ? .missingKey : nil
+                    if canEnroll, await archive.publisherCheckPending {
                         // The foreground pass may already have collected its
                         // readers. Join it before requesting a fresh feed.
                         if refreshing { await refresh() }
-                        await refresh()
+                        if await archive.publisherCheckPending { await refresh() }
                     }
                 } catch {
                     guard revision == consentRevision else { return false }
@@ -1229,19 +1237,20 @@ public final class FeedbackReports {
     }
 
     public func disableReportSync() async throws {
+        syncFailure = nil
         do {
             try await setReportSync(false)
-            syncFailure = nil
+            disableSyncFailed = false
         } catch {
-            syncFailure = .unavailable
+            disableSyncFailed = true
             throw error
         }
     }
 
     @discardableResult
     func synchronizeReports(using zone: any PrivateZone, keys: any FeedbackReceiptStore,
-                            enable: Bool = false, rotate: Bool = false) async throws -> (restored: Bool, waiting: Bool) {
-        guard enable || state.reportSync?.consent != nil else { return (false, false) }
+                            enable: Bool = false, rotate: Bool = false) async throws -> Bool {
+        guard enable || state.reportSync?.consent != nil else { return false }
         guard !transferring else { throw CloudFailure.conflict }
         transferring = true
         defer { transferring = false }
@@ -1268,18 +1277,16 @@ public final class FeedbackReports {
         try await archive.transfers()
     }
 
-    @discardableResult
-    func receive(_ transfer: ReportTransfer) async throws -> Bool {
+    func receive(_ transfer: ReportTransfer) async throws {
         let prior = items.first { $0.id == transfer.record.id }
         do {
-            let restored = try await archive.receive(transfer)
-            await reloadAfterTransfer(prior)
-            return restored
+            try await archive.receive(transfer)
         } catch {
             // A row may already be durable when a Keychain write fails.
             await reloadAfterTransfer(prior)
             throw error
         }
+        await reloadAfterTransfer(prior)
     }
 
     private func reloadAfterTransfer(_ prior: FollowedReport?) async {
