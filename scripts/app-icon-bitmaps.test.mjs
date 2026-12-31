@@ -64,6 +64,14 @@ test("an alternate keeps its icon stack and gets Home Screen bitmaps under its o
   for (const key of ["CFBundleIcons", "CFBundleIcons~ipad"]) {
     assert.deepEqual(Object.keys(plist[key].CFBundleAlternateIcons), ["Alt"]);
   }
+
+  // An exported app is checked outside the build that selected its alternates.
+  cpSync(join(output, "partial.plist"), join(output, "Info.plist"));
+  const manifest = icons => JSON.stringify({ categories: [{ icons }] });
+  writeFileSync(join(output, "AppIcons.json"), manifest([{ id: "Main", primary: true }]));
+  writeFileSync(join(output, "ExtraAppIcons.json"), manifest([{ id: "Alt" }]));
+  const checked = spawnSync(tool, ["check", output], { encoding: "utf8" });
+  assert.equal(checked.status, 0, checked.stderr);
 });
 
 // Compiles one icon as Xcode does in a CI checkout, whose cache folder exists, and returns what Xcode reads afterwards.

@@ -720,6 +720,7 @@
 				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Assets.car",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcons.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/$(XENON_CONTRIBUTOR_MANIFEST)",
 			);
 			name = "Check alternate app icons";
 			outputFileListPaths = (
@@ -729,7 +730,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nif [ \"$SHRINK_APP_ICONS\" = YES ] && [ \"${SKIP_APP_ICON_CHECK:-NO}\" != YES ]; then\n  scripts/actool check \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nfi\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
+			shellScript = "set -e\nif [ \"$SHRINK_APP_ICONS\" = YES ] && [ \"${SKIP_APP_ICON_CHECK:-NO}\" != YES ]; then\n  scripts/actool check \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" AppIcons.json \"$XENON_CONTRIBUTOR_MANIFEST\"\nfi\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 		C855449D4BC186487B962282 /* Bundle third-party resources */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1383,6 +1384,7 @@
 				SHRINK_APP_ICONS = YES;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				XENON_CONTRIBUTOR_MANIFEST = AppIcons.json;
 				XENON_FEEDBACK_FOLLOWING = YES;
 				XENON_FEEDBACK_PUSH_ENTITLEMENT = production;
 				XENON_FEEDBACK_PUSH_ENVIRONMENT = production;
@@ -1493,6 +1495,7 @@
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				UNSIGNED_ENTITLEMENTS_NO = "$(SRCROOT)/Config/UnsignedSimulator.entitlements";
+				XENON_CONTRIBUTOR_MANIFEST = AppIcons.json;
 			};
 			name = Debug;
 		};
