@@ -30,7 +30,8 @@ extension SettingsPage {
     /// known by. An empty query finds nothing.
     public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false, following: Bool = false,
                               defaultBrowser: Bool = false, wideLayout: Bool = true,
-                              canHideStatusBar: Bool = true, canHide: Bool = true, edgeTab: Bool = true) -> [Match] {
+                              canHideStatusBar: Bool = true, canHide: Bool = true, edgeTab: Bool = true,
+                              profileLinkControl: String? = nil) -> [Match] {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
         let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
@@ -42,6 +43,10 @@ extension SettingsPage {
             if !following && page == .feedback { controls = controls.filter { $0.title == Control.sendFeedback } }
             if christmasWeek && page == .browserTheme { controls += holidayControls }
             for control in controls {
+                #if XENON_FEATURE_REPORT_SYNC
+                if (control.title == Control.linkThisProfile || control.title == Control.profileLinkCode),
+                   control.title != profileLinkControl { continue }
+                #endif
                 if !hasHighlights && page == .about && control.title == Control.whatsNew { continue }
                 if control.title == Control.hideStatusBar && !canHideStatusBar { continue }
                 if control.title == Control.addressBeside && !wideLayout { continue }

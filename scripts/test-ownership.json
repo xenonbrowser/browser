@@ -1142,6 +1142,7 @@
     "UI/Settings/Xenon/XenonPass": [
       "XenonTests/SettingsHostedTests/testPassStopsOfferingShareWhenLocalStatsAreErased",
       "@settings",
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep",
       "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst"
     ],
     "UI/Settings/Xenon/AboutSettings": [
@@ -1225,6 +1226,8 @@
       "@filters"
     ],
     "UI/Settings/PrivacySecurity/HistoryDataSettings": [
+      "XenonTests/SettingsHostedTests/testStatsSearchFollowsTheActiveProfileLink",
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep",
       "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst",
       "@historyActions"
     ],
@@ -1263,6 +1266,7 @@
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
     "UI/Settings/SettingsView": [
+      "XenonTests/SettingsHostedTests/testStatsSearchFollowsTheActiveProfileLink",
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch",
       "XenonTests/SettingsHostedTests/testClearingSettingsSearchAcceptsANewQuery",
       "@reportState",

@@ -438,12 +438,12 @@ final class FeedbackHostedTests: HostedView {
         let held = expectation(description: "Stats queue held")
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
-        profile.forgetTotals { site in
+        profile.forgetTotals(matching: .replay { site in
             guard site == "visited.example" else { return false }
             held.fulfill()
             if !Self.signalled(release) { XCTFail("Settings waited on stats storage") }
             return false
-        }
+        })
         await fulfillment(of: [held], timeout: 15)
         XCTAssertTrue(HostedAccessibility.activate(link))
         try await control("Report a Problem", in: sheet)
@@ -455,7 +455,7 @@ final class FeedbackHostedTests: HostedView {
         try await settledElement("Page Crashes, 4", in: window)
         try await value("example.org", equals: "3", in: window)
         try await value("another.example", equals: "1", in: window)
-        profile.forgetTotals { $0 == "example.org" }
+        profile.forgetTotals(matching: .host("example.org"))
         try await awaitCondition("Cleared site removed from Troubleshooting") {
             self.accessible("example.org", in: sheet, prefix: true) == nil
         }

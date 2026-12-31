@@ -54,10 +54,7 @@ public final class AdultSiteList: Sendable {
         if enabled {
             profiles.add(profile)
             if loading == nil {
-                loading = bundled.load(
-                    upstream: { Bundle.main.url(forResource: "AdultSites", withExtension: "txt") },
-                    additions: { Bundle.main.url(forResource: "AdultSiteAdditions", withExtension: "txt") }
-                )
+                loading = bundled.loadBundled()
             }
         } else {
             profiles.remove(profile)
@@ -78,6 +75,11 @@ public final class AdultSiteList: Sendable {
 }
 
 extension AsyncResource where Value == AdultSiteList {
+    func loadBundled() -> Task<Void, Never> {
+        load(upstream: { Bundle.main.url(forResource: "AdultSites", withExtension: "txt") },
+             additions: { Bundle.main.url(forResource: "AdultSiteAdditions", withExtension: "txt") })
+    }
+
     public func load(
         upstream: @escaping @Sendable () async -> URL?,
         additions: @escaping @Sendable () async -> URL? = { nil }

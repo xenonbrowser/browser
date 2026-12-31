@@ -571,18 +571,58 @@ final class SettingsHostedTests: HostedView {
         try await awaitElement(XCTUnwrap(page.url().host), in: window)
     }
 
+    #if XENON_FEATURE_REPORT_SYNC
+    func testStatsSearchFollowsTheActiveProfileLink() async throws {
+        let host = try await HostedBrowser(in: self)
+        let work = host.profiles.create(name: "Work")
+        await host.scene.select(work)
+        XCTAssertEqual(host.browser.profile.id, work)
+        let window = try host.mount(.settings(), variant: .fastPadPortrait)
+        let action = "Link This Profile, in History & Website Data"
+        let code = "Profile Link Code, in History & Website Data"
+        try await searchSettings("profile link", in: window)
+        try await awaitCondition("Search returned the profile action or no matches") {
+            self.accessible(action, in: window) != nil || self.accessible("No matching settings", in: window) != nil
+        }
+        XCTAssertNotNil(accessible(action, in: window), "An unlinked profile must offer Link This Profile")
+        XCTAssertNil(accessible(code, in: window))
+        host.browser.profile.linkStats(UUID())
+        try await awaitElement(code, in: window)
+        try await awaitNoElement(action, in: window)
+        host.browser.profile.setSyncsStats(false)
+        try await awaitElement("No matching settings", in: window)
+    }
+
+    func testStatsSyncAsksWhichCopyToKeep() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.historyData))
+        let title = SettingsPage.Control.syncStats
+        let profile = host.browser.profile
+        profile.count(.page(host: "example.org"))
+        _ = try await requireElementScrolling(title, in: window)
+        try await flip(title, from: true, in: window, asksFirst: true)
+        try await answer("Remove iCloud Copy", in: window) { _ in XCTAssertTrue(profile.syncsStats) }
+        try await toggle(title, isOn: false, in: window)
+        let summary = await profile.browsingSummary()
+        XCTAssertEqual(summary?.pages, 1)
+        try await flip(title, from: false, in: window)
+        XCTAssertTrue(profile.syncsStats)
+    }
+    #endif
+
     func testTurningOffBrowsingTotalsAsksFirst() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.historyData))
         var taps = 0
         host.browser.haptics.output = { _ in taps += 1 }
-        _ = try await requireElementScrolling("Local Browsing Stats", in: window)
-        try await flip("Local Browsing Stats", from: true, in: window, asksFirst: true)
+        let stats = SettingsPage.Control.browsingTotals
+        _ = try await requireElementScrolling(stats, in: window)
+        try await flip(stats, from: true, in: window, asksFirst: true)
         try await answer("Turn Off and Erase", in: window) { _ in
             XCTAssertTrue(host.browser.profile.countsTotals, "Nothing changes before the answer")
             XCTAssertEqual(taps, 0)
         }
-        try await toggle("Local Browsing Stats", isOn: false, in: window)
+        try await toggle(stats, isOn: false, in: window)
         XCTAssertFalse(host.browser.profile.countsTotals)
         XCTAssertEqual(taps, 1)
     }

@@ -22,7 +22,7 @@ struct FeedbackSettings: View {
     private var restriction: String? {
         if fromPrivate { return "Open Troubleshooting outside Private Browsing." }
         if browser.privacy.historyLocked { return "Unlock History to see page failures." }
-        if !browser.profile.countsTotals { return "Local Browsing Stats is off." }
+        if !browser.profile.countsTotals { return "\(SettingsPage.Control.browsingTotals) is off." }
         return nil
     }
 
