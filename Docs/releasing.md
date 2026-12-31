@@ -22,7 +22,7 @@ in the words of someone using the browser
 change without one. A new version starts after the preceding version’s last processed TestFlight build.
 A rebuild keeps the original tag, so the release and internal preview workflows read the build marker on
 the GitHub release. The changelog includes all changes for the current version, including its rebuilds.
-On a rebuild, “What to Test” covers just the changes since the preceding build of that version.
+On a rebuild, “What to Test” keeps the version’s notices and lists changes since the preceding build.
 Each tagged version starts as a GitHub prerelease. The [distribution workflow](../site/README.md#distribution-rollout)
 checks which build people can install and promotes the existing release when that build reaches the App Store.
 
@@ -39,6 +39,13 @@ Keep the original file and the same fixes. In that same commit, record each revi
 
 The release history reader checks all three before keeping the original PR and fix attribution. An ordinary
 edit remains ambiguous. Never use this for a different fix, a replacement ticket or a published note.
+
+Once an internal build has used a fragment, keep its bytes and fix links intact. For a correction
+before public distribution, add a row to `changelog.d/copy.tsv` with the original note anchor,
+category and revised sentence separated by tabs. Use `skip` with a reason for a development-only
+line. Use `Notice` for a warning that must lead What to Test on every build of that version.
+The full notes show it under Changed. Only builds selected from commits containing the row use
+the correction. Existing receipts and earlier commits keep their original text.
 
 To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
 Pipeline or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.

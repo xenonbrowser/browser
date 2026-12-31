@@ -186,7 +186,32 @@ async function previewBundle(simulator) {
 export function buildSources(sha) {
   if (!SHA_RE.test(sha)) throw new Error("Invalid build commit");
   const { parseFragment } = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
-  return releaseSources(false, sha, { required: true, parseFragment });
+  const sources = releaseSources(false, sha, { required: true, parseFragment });
+  // A processed internal build already owns its anchors. Apply later wording
+  // only at commits carrying the review, without changing the source blob.
+  const path = "changelog.d/copy.tsv";
+  if (!sourceGit(["ls-tree", "--name-only", sha, "--", path])) return sources;
+  const edits = new Map();
+  for (const row of sourceGit(["show", sha + ":" + path]).split("\n")) {
+    const [anchor, kind, summary, extra] = row.split("\t");
+    if (extra !== undefined || edits.has(anchor)) throw new Error("Invalid copy review for " + anchor);
+    edits.set(anchor, { kind, summary });
+  }
+  for (const source of sources) {
+    if (source.until) continue;
+    source.entries = source.entries.flatMap(entry => {
+      const { anchor } = entry;
+      const edit = edits.get(anchor);
+      if (!edit) return [entry];
+      edits.delete(anchor);
+      const { kind, summary } = edit;
+      const notice = kind === "Notice";
+      const fragment = kind === "skip" ? { skip: summary } : { entries: [{ category: notice ? "Changed" : kind, summary }] };
+      return parseFragment(source.path, JSON.stringify(fragment)).map(line => ({ ...line, anchor, notice }));
+    });
+  }
+  if (edits.size) throw new Error("Unknown release note in " + path + ": " + [...edits.keys()].join(", "));
+  return sources;
 }
 
 const lastBuild = release => history(release).at(-1)?.sha ??
@@ -226,7 +251,12 @@ export function buildNotes(input, sources = buildSources(input.sha), installed =
   if (edition) {
     const shared = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
     const changes = testerBase ? fragmentEntries(sha, testerBase, sources) : installed;
-    const text = shared.format([...changes, ...edition.tester], input.textLimit).text;
+    const notices = installed.filter(row => row.notice).map(row => row.summary);
+    const lead = notices.length ? notices.join("\n") + "\n\n" : "";
+    const remaining = [...edition.tester, ...changes.filter(row => !row.notice)];
+    const budget = input.textLimit === undefined ? undefined : input.textLimit - lead.length;
+    const text = (lead + shared.format(remaining, budget).text).trimEnd();
+    if (text.length > input.textLimit) throw new Error("Important release notes exceed the TestFlight limit");
     if (edition.tester.some(row => !text.split("\n").includes("- " + row.summary))) {
       throw new Error("Feature missing from What to Test. Shorten this build's notes.");
     }
@@ -236,7 +266,7 @@ export function buildNotes(input, sources = buildSources(input.sha), installed =
   const notes = formatEntries(cumulative);
   const versionNotes = formatEntries(installed);
   const marked = annotateNotes(delta, versionNotes);
-  // Version pages include earlier rebuilds. What to Test covers just the new build.
+  // Legacy builds keep their original What to Test text.
   const release = features.length && !variant && releases.find(r => r.tag_name === tag);
   const base = release && (lastBuild(release) ?? tag);
   for (const { feature: { activation }, decision } of features) {

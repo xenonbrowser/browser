@@ -1,0 +1,42 @@
+note-3015c65101ab0db2b636a78123df83b6	Fixed	Quick taps keep the dots in sync with the welcome tour and What’s New.
+note-0fd9f7c69e760e3f7bf12d36f5e2bb48	Fixed	History and address suggestions now include pages visited within sites like YouTube.
+note-b15aec1e1180ab79ce562c4b87fcc2c7	Fixed	Search for times and ratios like 12:30 or 16:9 from the address bar.
+note-7be6ceede945e4950af079ebecd62c4f	Fixed	Your paid theme and background appear as soon as Xenon opens.
+note-28bfa97c954bfe8291e435c2adb60e48	Fixed	Pages resize smoothly as you fold or turn iPhone Duo, enter Split View or start typing an address.
+note-5aea83a526e136d07fd2ae3675619098	Fixed	Find a closed window’s tabs in Recently Closed. Close your last window and its tabs reopen with Xenon.
+note-ce756093ae9ef3673d44388ea1d368d1	Fixed	Clearing history clears searches, Recently Closed and Undo Close for those dates across the profile’s windows.
+note-c6eafe415126f528d13660e93be1e9f4	Fixed	More websites show their full iPad layout by recognizing Xenon as Safari.
+note-06b18fdb047d5464066acdb7dea3cfc7	Fixed	Request Mobile Website works on iPad. Save your choice in Website Settings.
+note-36c31771a649afe29a9bdfa42a1a76c1	Fixed	Tab Overview and the start page resize smoothly as you fold or unfold iPhone Duo.
+note-5008e6f0a4216f70c30912354dbbb850	Security	Locking a private tab closes sharing and blocks shortcuts to its contents.
+note-1840793bfe073d69d13d9185a4c3d42b	Fixed	Website Print buttons now open the print panel for tickets, receipts and more.
+note-f385af2a0e18fe0b5a44b278c6fd8134	Fixed	Leaving Xenon dismisses pending website questions so the page can continue.
+note-6938f6b4ccbe9a9f8a8251b75abc69a9	Fixed	With Clean Tracking Links on, Back skips pages that immediately redirect you forward.
+note-91605a04d93ae69a156002415da927b7	Changed	Expand bookmark folders without leaving the list.
+note-1b43ec602aad453d68ce31c6f2c1a3f5	Added	Drag bookmarks and folders to reorder them or move them into another folder.
+note-7cafc4d2f24c2227084dfdbf5f0d43fd	Added	Choose ••• → Select Bookmarks to move, delete, open or copy several items together.
+note-4aee0f9af47c177fa7ba9da30b1028b4	Changed	Tap ••• beside a bookmark or folder for more actions.
+note-fd92abc97e43a82c15bed9d1bfc95225	Added	Swipe to delete a bookmark folder. Undo restores the folder and its contents.
+note-02c76601771f87e7258ed65ee0c5132c	Fixed	Device Language now translates pages into your device’s language instead of English.
+note-f95e2730f190d14a84ea8ef142c409df	Fixed	Address autofill no longer interrupts typing in Chinese, Japanese or Korean.
+note-f4534e85f307dfcd3ac8f306c3491d47	Added	Use arrow keys and Return to choose an address suggestion. Escape clears the selection, then exits.
+note-781ae7d05b72a4fd30992adae038fb67	Fixed	In Split View, switching apps minimizes the address bar and keeps your text.
+note-a4e2f8ee18e2ca222e5aea00df6d3942	Fixed	On slow sites, the field you’re typing in stays above the keyboard.
+note-aae693b03fc33f8a267900705dba7926	Fixed	Hold the side toolbar handle to customize it without hiding the toolbars.
+note-53c10143df7eabdda3b5197c28108475	Fixed	VoiceOver reads Settings help and returns to the info button when you close it.
+note-1f8f014a82d22df98ec92eb330a02584	Notice	After this update, older versions of Xenon can’t read your upgraded library.
+note-ac393d0d6672f8b4a70cda29082ad7ad	Changed	Xenon reuses saved data when resuming tabs, checking reports, saving articles or reading aloud.
+note-f7937095e7f2b06649ec7299c5854e7d	Added	To fill sign-in prompts from typed addresses, enable Allow Sign-In Details in Addresses under Settings → Search & Address Bar.
+note-aeab17a2bf2ddb932fe18fb80787033d	skip	Diagnostic redaction in Xenon Dev only.
+note-a280e1bbef7de98b9115bb351a704f00	Fixed	If Open in Xenon fails, the other app can finish sharing. Xenon discards the link.
+note-222106d8c3385496f86563dc972815a4	Fixed	Clean Tracking Links handles stray sign-in parameters without changing genuine sign-in links.
+note-354dea704f5ac10abff469375cab8e0d	Fixed	Turning off ad blocking in private tabs now preserves your cookie, script and link cleaning settings.
+note-f2d3bb2c69198d8f113420daa44d6506	Added	Xenon counts visits, searches and browsing time. Device backups can include your stats.
+note-1bfabd41864c2116ba4f3d0990be0e06	Added	Turning off stats in Settings → History & Website Data erases the counts this device recorded for your profile.
+note-17135446b5b86243902cd19b53fa2c58	Added	Check page failures and crashes by site in Settings → Feedback → Troubleshooting.
+note-d129de72d1190989ee2bb3e29c2938f9	Added	Flip your Xenon Pass in About to see your stats and share an image.
+note-0df8d9350e86912db6f3799ad0a7690b	Changed	Tap the dimmed Dark Page button to see why a site keeps its own dark theme.
+note-073965d7893f04201a3c9f0a211697b8	Fixed	Receipts opened in a blank tab for printing now show the print panel.
+note-15df40e8ca8251afd71f183f98ec5fb1	Fixed	Recently Closed keeps the right tabs when you add an Unrecorded Site while another window restores.
+note-834e2e3ebe7c44ceb37f801ae9cd8219	Fixed	Turning on Dark Page keeps the status bar color when the page header stays the same.
+note-5bdd0b54ddf65381dae30ae97851d679	Fixed	Explore power features scrolls to Move the buttons even after you go Back.
