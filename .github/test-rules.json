@@ -37,6 +37,11 @@
       "patterns": ["[\"']init[\"'](?!.*--bare)"],
       "message": "test-audit leak: create the repository with makeTempRepo in scripts/test-helpers.mjs. It turns off git's background maintenance, which can still be writing while the test deletes the repository."
     },
+    "host-page-play": {
+      "paths": ["Core/Tests", "HostedTests", "UITests"],
+      "patterns": ["\\b(?:await|return)\\s+(?:document|audio|video|player|media)\\b[^\\n;]*\\.play\\("],
+      "message": "test-audit host: start a page's player without waiting for play(), then read its paused property. The merge queue's Macs have no sound output, and there play() never finishes."
+    },
     "ready-profile-prompt": {
       "paths": ["UITests"],
       "multiline": true,

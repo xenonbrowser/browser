@@ -914,7 +914,8 @@
       "@undoArticle",
       "@shared",
       "@profilePages",
-      "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection"
+      "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection",
+      "XenonTests/BrowserSessionTests/testClosingTabsSilencesOnlyTheirPagesForGood"
     ],
     "Browser/LibraryStore": [
       "@backForwardPrivacy",
