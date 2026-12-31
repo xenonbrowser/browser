@@ -54,6 +54,8 @@
 	<string>Allow sites you approve to use the camera for calls and scanning$(XENON_SYNC_CAMERA_USE).</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Allow sites you approve to use the microphone for calls and recording.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Websites you allow can turn your speech into text. Apple may process the audio.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share your location with sites you approve while using Xenon.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
