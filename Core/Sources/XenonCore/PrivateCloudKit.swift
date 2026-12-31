@@ -1,3 +1,4 @@
+#if XENON_FEATURE_REPORT_SYNC || XENON_FEATURE_STATS_SYNC
 import CloudKit
 import FeedbackIntakeClient
 import Foundation
@@ -86,10 +87,12 @@ struct CloudKeychain: FeedbackReceiptStore {
     func remove(_ key: String) throws { try KeychainItem(cloudAccount: key).remove() }
 }
 
+#if XENON_FEATURE_STATS_SYNC
 extension BrowsingTotals {
     public static var accountChanged: Notification.Name { .CKAccountChanged }
     public static var cloudAvailable: Bool { PrivateCloudKit.configured != nil }
 }
+#endif
 
 extension PrivateCloudKit {
     static var configured: Self? {
@@ -99,6 +102,7 @@ extension PrivateCloudKit {
     }
 }
 
+#if XENON_FEATURE_REPORT_SYNC
 extension FeedbackReports {
     public static var accountChanged: Notification.Name { .CKAccountChanged }
 
@@ -106,3 +110,5 @@ extension FeedbackReports {
         if let cloud = PrivateCloudKit.configured { reportCloud = (cloud, CloudKeychain()) }
     }
 }
+#endif
+#endif

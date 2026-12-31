@@ -127,7 +127,7 @@ final class BrowserStore {
                 totalsRevision += 1
                 totals.eraseAll()
             }
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             refreshTotals()
             #endif
         }
@@ -137,19 +137,19 @@ final class BrowserStore {
             guard countsTotals else { return }
             totalsRevision += 1
             totals.eraseSites(in: range, matching: sites)
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             refreshTotals()
             #endif
         }
 
         func saveTotals() async {
             await totals.finish()
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             refreshTotals()
             #endif
         }
 
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         private static let cloudKey = "xenon.browsingTotals.cloud"
         private static let linkKey = "xenon.browsingTotals.link"
         @ObservationIgnored private var cloudChanges: AnyCancellable?
@@ -224,7 +224,7 @@ final class BrowserStore {
             guard timing == nil else { return }
             count(.version(BrowserStore.version))
             timing = Task { [weak self] in
-                #if XENON_FEATURE_REPORT_SYNC
+                #if XENON_FEATURE_STATS_SYNC
                 var sinceRefresh = 0
                 #endif
                 while true {
@@ -232,7 +232,7 @@ final class BrowserStore {
                     guard let self, !Task.isCancelled, windows.allObjects.contains(where: { !$0.isBackgrounded && !$0.retired })
                     else { break }
                     countTime()
-                    #if XENON_FEATURE_REPORT_SYNC
+                    #if XENON_FEATURE_STATS_SYNC
                     sinceRefresh += Self.timingStep
                     if sinceRefresh >= 60 {
                         sinceRefresh = 0
@@ -361,7 +361,7 @@ final class BrowserStore {
 
         func becameActive(_ window: BrowserStore) {
             startTiming()
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             refreshTotals()
             #endif
             guard !activeWindows.contains(window) else { return }
@@ -712,7 +712,7 @@ final class BrowserStore {
                 guard !adult || list != nil else { return false }
                 return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
             }
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             if BrowsingTotals.cloudAvailable {
                 cloudChanges = NotificationCenter.default.publisher(for: BrowsingTotals.accountChanged)
                     .merge(with: NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification))
@@ -898,7 +898,7 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             transferTask?.cancel()
             cloudChanges = nil
             await transferTask?.value

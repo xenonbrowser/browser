@@ -172,7 +172,10 @@ Place files under `Core/Sources/Features/IMPORT/`. The directory sits outside au
 | `Extensions/OpenLink/` | Swift sources for the declared extension |
 
 Use plain `#if XENON_FEATURE_IMPORT` **only at shared connections**, including imports, startup and task
-registration, requests, UI and extension hooks. Before opening a PR, connect the shared entry point and add the first behavior test in
+registration, requests, UI and extension hooks. For code shared by independently selectable features,
+join their registered feature conditions with `||`. Retiring either feature makes the shared code permanent.
+Keep each feature’s startup work, controls and release notes under its own flag.
+Before opening a PR, connect the shared entry point and add the first behavior test in
 `Core/Tests/XenonCoreTests/IMPORTTests.swift`. Keep implementation files in the owned trees unguarded.
 After edits run `pnpm xcodegen generate`. It walks nested directories, refreshes the resource inventory
 in `Config/Features.json` and adds explicit project inputs and exclusions. It also refreshes ignored, guarded

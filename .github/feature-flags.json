@@ -33,6 +33,17 @@
       "prerequisites": [
         "XEN-879"
       ]
+    },
+    {
+      "id": "stats_sync",
+      "name": "Browsing Stats sync",
+      "rationale": "Default-on cross-device totals need separate signed erasure and recovery checks before enabling them independently of opt-in My Reports.",
+      "owner": "XEN-927",
+      "activationTicket": "XEN-1006",
+      "prerequisites": [
+        "XEN-989",
+        "XEN-990"
+      ]
     }
   ]
 }

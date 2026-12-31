@@ -571,7 +571,7 @@ final class SettingsHostedTests: HostedView {
         try await awaitElement(XCTUnwrap(page.url().host), in: window)
     }
 
-    #if XENON_FEATURE_REPORT_SYNC
+    #if XENON_FEATURE_STATS_SYNC
     func testStatsSearchFollowsTheActiveProfileLink() async throws {
         let host = try await HostedBrowser(in: self)
         let work = host.profiles.create(name: "Work")

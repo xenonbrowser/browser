@@ -1,7 +1,7 @@
 extension SettingsPage {
     private static var statsControls: [Item] {
         var items: [Item] = [(Control.browsingTotals, ["statistics", "usage", "totals", "local browsing stats"])]
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         items.append((Control.syncStats, ["combine", "devices", "browsing totals"]))
         items.append((Control.linkThisProfile, [Control.profileLinkCode, "create link code"]))
         items.append((Control.profileLinkCode, []))

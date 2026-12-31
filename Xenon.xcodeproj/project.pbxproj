@@ -90,6 +90,7 @@
 		E72F47472F5A063873A23F8F /* BrowserRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCF21B148E69A16EF1B44FD /* BrowserRetentionTests.swift */; };
 		EAE6BC445C99ADA428F26B63 /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EE8C2EC843D925CFC641EC /* BrowserEntry.swift */; };
 		EDDA64B2FA253DD887E2465C /* PageScripts in Resources */ = {isa = PBXBuildFile; fileRef = 145B60DA51AE9AFFD805CA1E /* PageScripts */; };
+		F1A9C098524787D58986094F /* TestZone.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC46EE35E99C55B5AEA936C5 /* TestZone.swift */; };
 		F4D41D1FC2E5EAC7DBF6A302 /* approval-vector.json in Resources */ = {isa = PBXBuildFile; fileRef = E3EDE81E975055A2FB912C85 /* approval-vector.json */; };
 		F520830EBB31487A4869C451 /* extension-vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = 23916B0350B70D1F986366C3 /* extension-vectors.json */; };
 		F6BE2CDCA1ED8824B4DDF92C /* ContributorAppIcons.json in Resources */ = {isa = PBXBuildFile; fileRef = B374F17F3AACC4C2877F2FEC /* ContributorAppIcons.json */; };
@@ -231,6 +232,7 @@
 		D5B8B155CB05BFAC44BC8D25 /* LocalPageFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPageFixture.swift; sourceTree = "<group>"; };
 		D778854150632BF80A05D493 /* WalkthroughModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughModelTests.swift; sourceTree = "<group>"; };
 		DAAC1FAA06560DAAE03E5B4C /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
+		DC46EE35E99C55B5AEA936C5 /* TestZone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestZone.swift; sourceTree = "<group>"; };
 		E22A156A822CBBEDDEE2BD59 /* AcknowledgementsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcknowledgementsTests.swift; sourceTree = "<group>"; };
 		E2C7CE16C589B316BB9ADEFF /* WidgetArt.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WidgetArt.xcassets; sourceTree = "<group>"; };
 		E3EDE81E975055A2FB912C85 /* approval-vector.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "approval-vector.json"; sourceTree = "<group>"; };
@@ -356,6 +358,7 @@
 				FF1FDD1DBE40EDAE0CC118B9 /* SyncProtocolTests.swift */,
 				D1E2C5A3B76516DD72EC30F1 /* TabHistoryTests.swift */,
 				754C7DDF5A30ABEBA5CE8142 /* TestStorage.swift */,
+				DC46EE35E99C55B5AEA936C5 /* TestZone.swift */,
 				D778854150632BF80A05D493 /* WalkthroughModelTests.swift */,
 				118E86F94C64C935EDBA83EF /* WebAddressTests.swift */,
 				7C7EE272306E09FC00BF7A57 /* SyncFixtures */,
@@ -1121,6 +1124,7 @@
 				ADB4835B5B419C684B7BEE4B /* SyncProtocolTests.swift in Sources */,
 				9749384E7B0D748539864B13 /* TabHistoryTests.swift in Sources */,
 				B5A3567CA0E1CFA3F04AADB1 /* TestStorage.swift in Sources */,
+				F1A9C098524787D58986094F /* TestZone.swift in Sources */,
 				50D7B64DF51E3FB79A9A9482 /* WalkthroughModelTests.swift in Sources */,
 				B55E398E34067832340BB50B /* WebAddressTests.swift in Sources */,
 			);

@@ -1671,6 +1671,11 @@
     ],
     "CertificateSummary": [],
     "DefaultBrowser": [],
+    "EncryptedCloudStore": [],
+    "PrivateCloudKit": [
+      "@reportSync",
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep"
+    ],
     "FeedbackRelay": [
       "@reportJourneys"
     ],
