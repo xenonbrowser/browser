@@ -102,3 +102,45 @@ public struct SupportAccess: Sendable {
         return (choice, selected != nil || choice == .standard || choice == .christmas)
     }
 }
+
+/// What the last finished StoreKit check found, so a launch can draw the chosen theme and background before its own
+/// check answers. Anyone can edit these defaults, so they must never grant an icon or supporter status.
+public struct RememberedSupport: Sendable {
+    public static let key = "xenon.support.lastCheck"
+
+    private let until: Date?
+    private let tipTier: Int
+    /// The tier each tip icon needs. The icon manifest owns these, and a first frame can't wait to read that file.
+    private let tipIcons: [String: Int]
+
+    public init(in defaults: UserDefaults) {
+        let saved = defaults.dictionary(forKey: Self.key) ?? [:]
+        until = saved["until"] as? Date
+        tipTier = saved["tipTier"] as? Int ?? 0
+        tipIcons = saved["tipIcons"] as? [String: Int] ?? [:]
+    }
+
+    public static func save(until: Date?, tipTier: Int, tipIcons: [AppIconEntry], in defaults: UserDefaults) {
+        guard until != nil || tipTier > 0 else { return defaults.removeObject(forKey: key) }
+        var found: [String: Any] = ["tipTier": tipTier]
+        found["until"] = until
+        found["tipIcons"] = Dictionary(uniqueKeysWithValues: tipIcons.compactMap { icon in
+            icon.minimumTipTier.map { (icon.id, $0) }
+        })
+        defaults.set(found, forKey: key)
+    }
+
+    /// The access to draw with: what is known now, plus what the last check found and has not expired since.
+    public func added(to access: SupportAccess, at now: Date = .now) -> SupportAccess {
+        SupportAccess(supporter: access.supporter || until.map { $0 > now } == true,
+                      highestTipTier: max(access.highestTipTier, tipTier), unlockedT3: access.unlockedT3,
+                      tipIcons: access.tipIcons.isEmpty ? tipIcons.map { AppIconEntry(id: $0, minimumTipTier: $1) } : access.tipIcons)
+    }
+}
+
+private extension AppIconEntry {
+    init(id: String, minimumTipTier: Int) {
+        self.init(id: id, title: id)
+        self.minimumTipTier = minimumTipTier
+    }
+}

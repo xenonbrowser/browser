@@ -29,7 +29,7 @@ final class HostedBrowser {
 
     init(in test: HostedView, feedbackPreview: FeedbackPreview? = nil, following: Bool = true,
          clock: any Clock<Duration> = ContinuousClock(),
-         prepare: (BrowserFixture) throws -> Void = { _ in },
+         prepare: @MainActor (BrowserFixture) async throws -> Void = { _ in },
          authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }) async throws {
         // XCTest can start the first test before UIKit activates the host window.
         try await test.awaitCondition("Foreground browser scene") { HostedScene.foreground != nil }
@@ -52,7 +52,7 @@ final class HostedBrowser {
         defaults.set(true, forKey: "xenon.defaultBrowser.offerDone")
         defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
         defaults.set("2026-06-01T12:00:00Z", forKey: "xenon.appearance.previewDate")
-        try prepare(fixture)
+        try await prepare(fixture)
 
         let icons = IconHost()
         let folder = fixture.directory.appending(path: "Downloads")

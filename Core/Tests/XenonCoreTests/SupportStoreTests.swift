@@ -53,6 +53,8 @@ final class SupportStoreTests: XCTestCase {
         addTeardownBlock {
             session.clearTransactions()
             session.resetToDefaultState()
+            // Most tests here check purchases into the host's own defaults, which outlive them.
+            UserDefaults.standard.removeObject(forKey: RememberedSupport.key)
         }
         return session
     }
@@ -864,6 +866,40 @@ final class SupportStoreTests: XCTestCase {
         app.refused = nil
         await fulfillment(of: [returned], timeout: 15)
         XCTAssertEqual(app.alternateIconName, "AuroraIcon")
+    }
+
+    func testARememberedPurchaseOnlyChangesWhatIsDrawn() async throws {
+        let session = try session()
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        func launch(showing icon: String? = nil) -> (SupportStore, IconHost) {
+            let app = IconHost(showing: icon)
+            return (SupportStore(defaults: fixture.defaults, application: { app }), app)
+        }
+        func drawn(_ store: SupportStore) -> [XenonTheme.Collection] {
+            [.aurora, .alloy, .gold].map { XenonTheme.standard.background($0, support: store).collection }
+        }
+        _ = try await session.buyProduct(identifier: "dev.kil.xenon.tip.999")
+        try await subscribe(in: session)
+        await launch().0.refresh()
+
+        let (held, app) = launch(showing: "PrideIcon")
+        XCTAssertEqual(drawn(held), [.aurora, .alloy, .standard])
+        XCTAssertEqual(themes(held), ["Default"], "Themes must stay locked in Settings until the check")
+        XCTAssertTrue(choices(held).isDisjoint(with: ["AuroraIcon", "AlloyIcon"]))
+        XCTAssertFalse(held.active)
+        XCTAssertNil(held.accessUntil)
+        XCTAssertEqual(held.highestTipTier, 0)
+        XCTAssertNil(held.confirmed(.aurora), "The widget must keep waiting for the check")
+        let aurora = try XCTUnwrap(AppIconCatalog.bundled.icons.first { $0.id == "AuroraIcon" })
+        try await held.choose(aurora, from: .bundled)
+        XCTAssertEqual(app.changes, 0)
+
+        session.clearTransactions()
+        try await AppStore.sync()
+        await held.refresh()
+        XCTAssertEqual(drawn(held), [.standard, .standard, .standard])
+        XCTAssertEqual(drawn(launch().0), [.standard, .standard, .standard], "The check must replace what was remembered")
     }
 
     func testPrivateDefaultHasItsOwnColorsWithoutASubscription() {

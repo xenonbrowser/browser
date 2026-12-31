@@ -1,3 +1,5 @@
+import StoreKit
+import StoreKitTest
 import SwiftUI
 import XCTest
 @testable import Xenon
@@ -279,5 +281,33 @@ final class HostedViewSmokeTests: HostedView {
         let updated = try await awaitElement("Saved T3 Code", in: window)
         XCTAssertEqual(updated.accessibilityValue, "T3 Code, T3 Code, T3 Code")
         XCTAssertEqual(host.defaults.string(forKey: XenonTheme.Collection.themeKey), "T3 Code")
+    }
+
+    func testAPaidThemeIsThereFromTheFirstFrameUntilStoreKitWithdrawsIt() async throws {
+        let purchases = try SKTestSession(configurationFileNamed: "Support")
+        purchases.clearTransactions()
+        purchases.disableDialogs = true
+        addTeardownBlock { purchases.clearTransactions() }
+        let plan = "dev.kil.xenon.supporter.monthly"
+        // Hosted profiles never check purchases by themselves, so the check is held until this test asks for it.
+        let host = try await HostedBrowser(in: self, prepare: { fixture in
+            XenonTheme.Collection.aurora.apply(in: fixture.defaults, at: Date(timeIntervalSince1970: 0))
+            _ = try await purchases.buyProduct(identifier: plan)
+            try await AppStore.sync()
+            let earlier = SupportStore(defaults: fixture.defaults, application: { IconHost() })
+            await earlier.refresh()
+            XCTAssertTrue(earlier.active, "The earlier launch must verify the plan")
+        })
+        let window = try host.mount(PaletteReadout())
+        let first = try await awaitElement("Saved Aurora", in: window)
+        XCTAssertFalse(host.support.resolved)
+        XCTAssertEqual(first.accessibilityValue, "Aurora, Aurora, Default", "Only the regular palette is drawn early")
+
+        try purchases.expireSubscription(productIdentifier: plan)
+        try await AppStore.sync()
+        await host.support.refresh()
+        try await awaitCondition("The withdrawn theme gives way to Default") {
+            self.accessible("Saved Aurora", in: window)?.accessibilityValue == "Default, Default, Default"
+        }
     }
 }

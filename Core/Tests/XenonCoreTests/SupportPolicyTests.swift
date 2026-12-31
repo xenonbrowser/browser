@@ -111,6 +111,27 @@ struct SupportPolicyTests {
         #expect(free.confirmed(.ember, resolved: true) == .standard)
     }
 
+    @Test func theLastCheckDrawsOnlyWhatItFoundAndClearsWhenItFindsNothing() throws {
+        let defaults = storage.defaults
+        let end = try Date("2026-07-01T12:00:00Z", strategy: .iso8601)
+        func drawn(at date: Date) -> Set<ThemeCollection> {
+            let access = RememberedSupport(in: defaults).added(to: free, at: date)
+            return Set([.aurora, .opal, .gold, .t3].filter { access.offers($0) })
+        }
+        var gold = AppIconEntry(id: "GoldIcon", title: "Gold")
+        gold.minimumTipTier = 2499
+        #expect(drawn(at: end - 1).isEmpty)
+        RememberedSupport.save(until: end, tipTier: 0, tipIcons: [], in: defaults)
+        #expect(drawn(at: end - 1) == [.aurora])
+        #expect(drawn(at: end).isEmpty)
+        RememberedSupport.save(until: end, tipTier: 999, tipIcons: [opal, gold], in: defaults)
+        #expect(drawn(at: end - 1) == [.aurora, .opal])
+        #expect(drawn(at: end) == [.opal])
+        RememberedSupport.save(until: nil, tipTier: 0, tipIcons: [opal, gold], in: defaults)
+        #expect(drawn(at: end - 1).isEmpty)
+        #expect(defaults.object(forKey: RememberedSupport.key) == nil)
+    }
+
     @Test func withdrawnAccessRestoresOnlyAnAvailableFreeIcon() {
         let primary = AppIconEntry(id: "Main", title: "Main", primary: true)
         let saved = AppIconEntry(id: "Sun", title: "Sun")
