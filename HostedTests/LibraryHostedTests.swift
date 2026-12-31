@@ -415,7 +415,8 @@ final class LibraryHostedTests: HostedView {
         let tabs = browser.tabManager
         let other = tabs.newTab(select: false)
         let url = try XCTUnwrap(URL(string: "https://library.test"))
-        browser.profile.bookmarks = (0..<40).map { Bookmark(title: "Page \($0)", url: url.appending(path: "\($0)")) }
+        // The list makes every row at once, so one that looks through the others never shows a library this large.
+        browser.profile.bookmarks = (0..<5_000).map { Bookmark(title: "Page \($0)", url: url.appending(path: "\($0)")) }
 
         let started = XCTestExpectation(description: "The first letter reached the filter")
         let release = DispatchSemaphore(value: 0)

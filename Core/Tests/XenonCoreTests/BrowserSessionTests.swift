@@ -1754,6 +1754,8 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         picked.toggle(all[4], in: rows)
         XCTAssertEqual(picked.rows(in: rows).map(title), ["News"], "A folder takes in what was picked inside it")
         XCTAssertEqual(all.filter(picked.contains).map(title), ["News", "News › Local", "local", "news"])
+        XCTAssertEqual(picked.count(outside: Array(all[6...7])), 0, "A folder shows in a search through what it holds")
+        XCTAssertEqual(picked.count(outside: [all[2]]), 1)
         picked.toggle(all[6], in: rows)
         XCTAssertEqual(all.filter(picked.contains).map(title), ["news"])
         picked.toggle(all[0], in: rows)

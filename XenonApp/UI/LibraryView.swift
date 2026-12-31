@@ -196,12 +196,18 @@ private struct PageActions: ViewModifier {
 
 /// One step up or down the list, for anyone who doesn't drag.
 private struct MoveActions: View {
-    var earlier: (() -> Void)?
-    var later: (() -> Void)?
+    // A list makes all its rows at once. Only those on screen look for their steps, which takes a pass over the list.
+    let earlier: () -> (() -> Void)?
+    let later: () -> (() -> Void)?
+
+    init(earlier: @autoclosure @escaping () -> (() -> Void)?, later: @autoclosure @escaping () -> (() -> Void)?) {
+        self.earlier = earlier
+        self.later = later
+    }
 
     var body: some View {
-        if let earlier { Button("Move Earlier", systemImage: "arrow.up", action: earlier) }
-        if let later { Button("Move Later", systemImage: "arrow.down", action: later) }
+        if let earlier = earlier() { Button("Move Earlier", systemImage: "arrow.up", action: earlier) }
+        if let later = later() { Button("Move Later", systemImage: "arrow.down", action: later) }
     }
 }
 
@@ -784,8 +790,8 @@ struct LibraryList: View {
             if case .nothing = $0 { false } else { true }
         } ?? []
         let marked = visible.count { picked?.contains($0) == true }
-        let count = picked?.count ?? 0
-        return SelectionBar(noun: "bookmarks", count: count, hidden: query.isEmpty ? 0 : count - marked,
+        return SelectionBar(noun: "bookmarks", count: picked?.count ?? 0,
+                            hidden: query.isEmpty ? 0 : picked?.count(outside: visible) ?? 0,
                             all: visible.isEmpty ? nil : marked == visible.count) {
             guard let all = browser.profile.rootRows[.bookmarks] else { return }
             let full = marked == visible.count
@@ -883,8 +889,8 @@ struct LibraryList: View {
     }
 
     private func moves(_ row: LibraryRows.BookmarkRow, at index: Int, in rows: [LibraryRows.BookmarkRow]) -> some View {
-        let end = rows[index...].firstIndex { !BookmarkSelection([row]).contains($0) } ?? rows.count
-        return MoveActions(earlier: step(row, above: index - 1, in: rows), later: step(row, above: end + 1, in: rows))
+        func end() -> Int { rows[index...].firstIndex { !BookmarkSelection([row]).contains($0) } ?? rows.count }
+        return MoveActions(earlier: step(row, above: index - 1, in: rows), later: step(row, above: end() + 1, in: rows))
     }
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {

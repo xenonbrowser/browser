@@ -828,6 +828,13 @@ struct BookmarkSelection {
 
     var count: Int { ids.count }
 
+    /// How many picked rows neither show nor hold one that does.
+    func count(outside visible: [Row]) -> Int {
+        ids.subtracting(visible.flatMap { row in
+            [row.id] + row.parent.indices.map { AnyHashable(Array(row.parent[...$0])) }
+        }).count
+    }
+
     /// The picked folder that `path` is, or is in.
     func folder(holding path: Bookmark.Path) -> Bookmark.Path? {
         path.indices.lazy.map { Array(path[...$0]) }.first { ids.contains($0) }
