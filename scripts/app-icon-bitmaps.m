@@ -308,6 +308,13 @@ static void check(NSString *app) {
     for (NSDictionary *category in manifest[@"categories"])
         for (NSDictionary *icon in category[@"icons"]) if (![icon[@"primary"] boolValue]) [icons addObject:icon[@"id"]];
     if (!icons.count) fail(@"could not read %@/AppIcons.json", app);
+    // Feature catalogs are compiled only when their build setting is present.
+    NSDictionary *environment = NSProcessInfo.processInfo.environment;
+    for (NSString *name in environment) {
+        if (![name hasPrefix:@"XENON_"] || ![name hasSuffix:@"_ICONS"]) continue;
+        for (NSString *icon in [environment[name] componentsSeparatedByString:@" "])
+            if (icon.length) [icons addObject:icon];
+    }
     for (NSString *key in infoKeys())
         if (![[NSSet setWithArray:[plist[key][@"CFBundleAlternateIcons"] allKeys] ?: @[]] isEqual:icons])
             fail(@"%@ in %@/Info.plist does not list the alternates in AppIcons.json", key, app);

@@ -110,7 +110,7 @@ test("a catalog cached on one Mac names the paths of the Mac that restores it", 
 test("the committed small sets match their icons, and a missing or outdated one is refused", () => {
   const repository = join(import.meta.dirname, "..");
   const copy = join(root, "repository");
-  for (const path of ["scripts/app-icons.cjs", "project.yml", "XenonApp/Resources"]) {
+  for (const path of ["scripts/app-icons.cjs", "project.yml", "XenonApp/Resources", "Core/Sources/Features", "Config"]) {
     cpSync(join(repository, path), join(copy, path), { recursive: true });
   }
   const check = () => spawnSync("node", [join(copy, "scripts/app-icons.cjs"), "--check"], { encoding: "utf8" });

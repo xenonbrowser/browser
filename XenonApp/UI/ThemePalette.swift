@@ -45,7 +45,16 @@ struct XenonTheme {
     var ownsBackground = false
 
     private(set) var christmasTown = false
-    var landscapeAsset: String { christmasTown ? "ChristmasTown" : collection.rawValue + "Waves" }
+    #if XENON_FEATURE_CONTRIBUTOR
+    private var privatePorcelain = false
+    #endif
+    var artworkPrefix: String {
+        #if XENON_FEATURE_CONTRIBUTOR
+        if privatePorcelain { return "PrivateKintsugi" }
+        #endif
+        return collection.rawValue
+    }
+    var landscapeAsset: String { christmasTown ? "ChristmasTown" : artworkPrefix + "Waves" }
     var artworkHue: Angle { .degrees(collection == .standard ? markHue : 0) }
 
     static let standard = XenonTheme(
@@ -114,6 +123,17 @@ struct XenonTheme {
     static let ember = palette(.ember, tint: (0xb81f47, 0xff947d), ink: (0x4f1726, 0xfff0e3),
                                paper: (0xfff2e8, 0x261221), mist: (0xffd6c7, 0x4d1a2b), panel: 0x572936,
                                panelOpacity: (0.76, 0.86), hue: 163)
+    #if XENON_FEATURE_CONTRIBUTOR
+    static let kintsugi = palette(.kintsugi, tint: (0x8b500d, 0xffd277), ink: (0x102c42, 0xfff6df),
+                                  paper: (0xf8f6ed, 0x081622), mist: (0xd8e6e5, 0x103247), panel: 0x163247)
+    static let privateKintsugi: XenonTheme = {
+        var theme = palette(.kintsugi, tint: (0x814817, 0xffd483), ink: (0x301f3b, 0xfff3e3),
+                            paper: (0xf9f2eb, 0x140f22), mist: (0xe4daec, 0x322341), panel: 0x382843,
+                            accents: (0xe7a758, 0x6d4a7e, 0xbc7296))
+        theme.privatePorcelain = true
+        return theme
+    }()
+    #endif
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20)
     static let rewind = palette(.rewind, tint: (0xa43320, 0xff996b), ink: (0x352327, 0xffefda),
@@ -170,6 +190,9 @@ extension ThemeCollection {
         case .alloy: .alloy
         case .gold: .gold
         case .diamond: .diamond
+        #if XENON_FEATURE_CONTRIBUTOR
+        case .kintsugi: .kintsugi
+        #endif
         case .t3: .t3
         }
     }
@@ -178,6 +201,9 @@ extension ThemeCollection {
         switch self {
         case .standard: .privateDefault
         case .christmas: .privateChristmas
+        #if XENON_FEATURE_CONTRIBUTOR
+        case .kintsugi: .privateKintsugi
+        #endif
         default: palette
         }
     }

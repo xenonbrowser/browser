@@ -92,6 +92,9 @@ struct FeedbackConfiguration {
             #endif
             #if XENON_FEATURE_CONTRIBUTOR
             if !preview { reports?.enableContributor() }
+            #if XENON_DEV && XENON_PREVIEW_FEEDBACK
+            if let server = device as? FeedbackPreview { reports?.previewContributor(pin: server.awardPin) }
+            #endif
             #endif
         } else {
             reports = nil

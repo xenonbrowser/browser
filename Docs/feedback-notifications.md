@@ -35,6 +35,9 @@ publisher authenticates sample history for that report. The preview never regist
 Send “Sample fix” to follow the session’s first change, then “Sample fix 2” for a second entry when available.
 Send both before opening My Reports to see one notice cover them.
 Send “Sample fix without a note” for a fix that shipped without a release note.
+With Contributor in this explicit Xenon Dev preview, the in-process publisher signs a sample
+award for an available fix. Its verification pin and memory-only storage last for the current
+process. It never installs a real grant. Choose the theme and icon independently before quitting.
 Send “Sample fix for the App Store” for a fix that only the other channel has.
 Send “Sample resolved” for an issue that needed no app update.
 Send “Sample merged” for a fix no update carries yet, or “Sample closed” for a report closed as not reproducible.
@@ -131,7 +134,11 @@ substitute the author, ticket, observation or publication time for `landedAt`.
 The separate CONTRIBUTOR feature accepts a [signed grant](https://github.com/MaudeCode/feedback-intake/blob/407bdfc80f2210537c2381c9e02e07746dff4bba/docs/feedback-feed.md#xenon-contributor-grants)
 only while opening a live receipt on an eligible distribution channel. An upgrade can authenticate
 the current revision again without replaying its timeline. Preview reports never participate.
-The collection and reveal follow in XEN-879. Until then there is no new interface.
+The first earned grant adds Kintsugi to Browser Theme, Start Page backgrounds and App Icon.
+Only a regular tab presents the thank-you. Its palette button opens Settings, where Browser Theme
+and App Icon are independent choices. View fix still opens the first marked change. When there is
+no matching note, the thank-you can appear on its own. Restoring an award silently restores the
+choices. Earning one never selects them or requires a purchase.
 
 The device keeps verified proof separately from My Reports, even after Forget or expiry.
 Only the signed proof goes into the synchronizable Keychain item. A delayed copy is verified
@@ -147,6 +154,22 @@ before enabling signing or changing Pipeline. With signed devices, check both ch
 delivery, lock and unlock, account change and return, and offline recovery after Forget. Confirm
 that a second device restores with My Reports sync off and that preview and late reports earn
 nothing. Verify one reveal across multiple awards. Disable issuance first for rollback.
+
+### App Review disclosure and reproduction
+
+Disclose the earned theme and alternate icon in Review Notes before enabling Contributor.
+They are a cosmetic thank-you for an eligible followed report submitted before the fix landed.
+There is no purchase, subscription, account, redeem code or public unlock URL. The signed grant
+covers the channel on which the fix is available. Notifications contain no reward or report details.
+
+Provide Review with the approved channel, a controlled reproducible issue and the two builds
+that straddle its fix. In the first build, use Send Feedback with Follow Report on, then confirm
+the submission in My Reports. Publish the fix through the normal verified feed. Install the
+qualifying update on that device and refresh My Reports. Return to a regular tab and open
+Settings from the thank-you. Choose Kintsugi in Browser Theme, check a private start page,
+then choose it independently in App Icon. Reopen the app and verify there is no second reveal.
+On a clean device without the proof, neither choice should appear. Supply a recording of this
+sequence if the older build is unavailable. Never supply a grant, receipt, or test switch.
 
 ## Rehearse a followed fix
 

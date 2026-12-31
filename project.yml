@@ -124,7 +124,7 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon $(XENON_CONTRIBUTOR_ICONS)
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # Release builds replace the alternates' 1024 px bitmaps with Home Screen sizes (scripts/actool).
         # Pass SHRINK_APP_ICONS=YES to xcodebuild for a small Debug build.

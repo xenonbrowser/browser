@@ -25,6 +25,7 @@
 		2E61480262F7D8D2A203A231 /* SessionTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E56D11AA2C975BB2C94B9FE /* SessionTabTests.swift */; };
 		30FA81C11CF9FC7388C4F684 /* SessionViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06944503A9CB90E0D2B9BBCE /* SessionViewportTests.swift */; };
 		3199F262A1C504FB4BC6C595 /* SessionSystemCopiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F928F2E993E0D3812EA1E9C /* SessionSystemCopiesTests.swift */; };
+		384BBA40B32C7951D77F8528 /* KintsugiArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = A224C987E9B308B6EE5860A2 /* KintsugiArtwork.swift */; };
 		3B6B9B703BD08F832C015E35 /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8831ECC8F9CBE9EFD5CEB32D /* Widgets.swift */; };
 		3DF798813C9576D95F6F92E6 /* SessionAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815C276929E846608413DD62 /* SessionAppearanceTests.swift */; };
 		46977B9B08F4D99F85D9DBB4 /* Changelog in Resources */ = {isa = PBXBuildFile; fileRef = F4EBE621C99D4B752F635E5F /* Changelog */; };
@@ -59,6 +60,7 @@
 		A653F27F0597DF58766E5A66 /* SyncModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB8B5378139BA736A08CFC6 /* SyncModelTests.swift */; };
 		A92E1F9977FE701F8C9CC3E8 /* SaveBookmark.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2B2D1BE5149B68B4314D0B09 /* SaveBookmark.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		ADB4835B5B419C684B7BEE4B /* SyncProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF1FDD1DBE40EDAE0CC118B9 /* SyncProtocolTests.swift */; };
+		AE318D88144459E1E205CF75 /* Contributor.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7E08467A27E3B2567C827FE6 /* Contributor.xcassets */; };
 		AF28E85A427C1068DF5E6860 /* PageToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F12997A92C599430AB3BF46 /* PageToolsTests.swift */; };
 		B28EDD0165B9E19486BB6510 /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EE8C2EC843D925CFC641EC /* BrowserEntry.swift */; };
 		B2BB4D53E214BE082CA3232E /* LanguagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 742FAC2F8EEED9044CA2BB1E /* LanguagesTests.swift */; };
@@ -77,6 +79,7 @@
 		CD739DAA4120F85D0E6546EA /* NavigationFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6E18C929DB7C3952A6F595 /* NavigationFailureTests.swift */; };
 		CDCD776AFBAB3C5065270749 /* Support.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 8D159E8F6D7C83D1923FF98C /* Support.storekit */; };
 		CDEC8C05069E2A1A72F07C55 /* AcknowledgementsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22A156A822CBBEDDEE2BD59 /* AcknowledgementsTests.swift */; };
+		CF66E13A88E557D4E4C2D00A /* KintsugiIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A7FDF5ACC40C7BBF3DD11AAE /* KintsugiIcon.icon */; };
 		D1D371BD9C282BE17DE99BC0 /* ProfileCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F311BE3A16339F0930B7DBEA /* ProfileCatalogTests.swift */; };
 		D5A92F0ACE0146792340A841 /* AppLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0439BC97A5B31677CA15672 /* AppLinksTests.swift */; };
 		DA7677C69DF86B24CC2CC719 /* SaveReading.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7BDA622CD5C7D31C974C9064 /* SaveReading.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -89,6 +92,7 @@
 		EDDA64B2FA253DD887E2465C /* PageScripts in Resources */ = {isa = PBXBuildFile; fileRef = 145B60DA51AE9AFFD805CA1E /* PageScripts */; };
 		F4D41D1FC2E5EAC7DBF6A302 /* approval-vector.json in Resources */ = {isa = PBXBuildFile; fileRef = E3EDE81E975055A2FB912C85 /* approval-vector.json */; };
 		F520830EBB31487A4869C451 /* extension-vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = 23916B0350B70D1F986366C3 /* extension-vectors.json */; };
+		F6BE2CDCA1ED8824B4DDF92C /* ContributorAppIcons.json in Resources */ = {isa = PBXBuildFile; fileRef = B374F17F3AACC4C2877F2FEC /* ContributorAppIcons.json */; };
 		F9C155780494DD1413B7B752 /* XenonCore in Frameworks */ = {isa = PBXBuildFile; productRef = 749D41C17AC6BA8117728DFF /* XenonCore */; };
 		FD6B1B7CDEB2B4467249E698 /* SessionCookieRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 384A44A89838233C09F30968 /* SessionCookieRulesTests.swift */; };
 		FD84425DBC63C7317D5BC42B /* SupportPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0AA39A183E6FDA50420BFF /* SupportPolicyTests.swift */; };
@@ -192,6 +196,7 @@
 		771029A1BD1FDFBC600A64F7 /* OpenLink.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = OpenLink.xcassets; sourceTree = "<group>"; };
 		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
 		7BDA622CD5C7D31C974C9064 /* SaveReading.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaveReading.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E08467A27E3B2567C827FE6 /* Contributor.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Contributor.xcassets; sourceTree = "<group>"; };
 		815C276929E846608413DD62 /* SessionAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAppearanceTests.swift; sourceTree = "<group>"; };
 		842DE2B611D2CE72DCAC4B3D /* ThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThemePalette.swift; path = ../XenonApp/UI/ThemePalette.swift; sourceTree = "<group>"; };
 		87660626C21506B54F66B4AD /* SyncProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncProfileTests.swift; sourceTree = "<group>"; };
@@ -205,9 +210,12 @@
 		94E281D4CAB8547CC76C6C2B /* BrowsingTotalsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowsingTotalsTests.swift; sourceTree = "<group>"; };
 		9B6E18C929DB7C3952A6F595 /* NavigationFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationFailureTests.swift; sourceTree = "<group>"; };
 		A0E0A5BA4BAA292F9476C109 /* FeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackTests.swift; sourceTree = "<group>"; };
+		A224C987E9B308B6EE5860A2 /* KintsugiArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KintsugiArtwork.swift; sourceTree = "<group>"; };
 		A4A963EACED7C60C7D3383D6 /* SessionBackForwardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionBackForwardTests.swift; sourceTree = "<group>"; };
+		A7FDF5ACC40C7BBF3DD11AAE /* KintsugiIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = KintsugiIcon.icon; sourceTree = "<group>"; };
 		AB0FD4D0818E35B51B006455 /* SiteIconsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteIconsTests.swift; sourceTree = "<group>"; };
 		B03066678321762221BF2D84 /* BoundedFetchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoundedFetchTests.swift; sourceTree = "<group>"; };
+		B374F17F3AACC4C2877F2FEC /* ContributorAppIcons.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ContributorAppIcons.json; sourceTree = "<group>"; };
 		BC050D04AC95C47C22EFCEB1 /* SessionDarkPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDarkPageTests.swift; sourceTree = "<group>"; };
 		BF0AA39A183E6FDA50420BFF /* SupportPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportPolicyTests.swift; sourceTree = "<group>"; };
 		BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLayoutTests.swift; sourceTree = "<group>"; };
@@ -373,16 +381,27 @@
 			path = "node_modules/spdx-license-list/licenses";
 			sourceTree = "<group>";
 		};
+		556B1EEEA9AC8F5FA96179F0 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A224C987E9B308B6EE5860A2 /* KintsugiArtwork.swift */,
+			);
+			name = App;
+			path = Core/Sources/Features/CONTRIBUTOR/App;
+			sourceTree = "<group>";
+		};
 		7194135BF912D8AC004349B1 = {
 			isa = PBXGroup;
 			children = (
 				F4EBE621C99D4B752F635E5F /* Changelog */,
 				D1F2521878A6DE87CD9E01D6 /* LICENSE */,
 				145B60DA51AE9AFFD805CA1E /* PageScripts */,
+				556B1EEEA9AC8F5FA96179F0 /* App */,
 				2E0961FD1D16651BE98B7DB6 /* Config */,
 				C44E57BA71A132DC66AD6973 /* Extensions */,
 				721C51048179BA5412F5B91F /* HostedTests */,
 				4A4D37B6E474CA5EEC6CC32C /* licenses */,
+				DDF03011A65ADD06CE1952B6 /* Resources */,
 				FFCB0DAFAB51C0002ECF90E7 /* UITests */,
 				40C4F2BE889F579C687B01DA /* XenonApp */,
 				1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */,
@@ -429,6 +448,17 @@
 				8831ECC8F9CBE9EFD5CEB32D /* Widgets.swift */,
 			);
 			path = Extensions;
+			sourceTree = "<group>";
+		};
+		DDF03011A65ADD06CE1952B6 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				7E08467A27E3B2567C827FE6 /* Contributor.xcassets */,
+				B374F17F3AACC4C2877F2FEC /* ContributorAppIcons.json */,
+				A7FDF5ACC40C7BBF3DD11AAE /* KintsugiIcon.icon */,
+			);
+			name = Resources;
+			path = Core/Sources/Features/CONTRIBUTOR/Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -629,7 +659,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				46977B9B08F4D99F85D9DBB4 /* Changelog in Resources */,
+				AE318D88144459E1E205CF75 /* Contributor.xcassets in Resources */,
+				F6BE2CDCA1ED8824B4DDF92C /* ContributorAppIcons.json in Resources */,
 				5C1130EEEA8085D34765D369 /* ISC.json in Resources */,
+				CF66E13A88E557D4E4C2D00A /* KintsugiIcon.icon in Resources */,
 				58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */,
 				EDDA64B2FA253DD887E2465C /* PageScripts in Resources */,
 			);
@@ -1099,6 +1132,7 @@
 				72E8661B772D83E1B824C3CF /* ActionController.swift in Sources */,
 				C3A2C91D676D885DE3DCA134 /* BrowserEntry.swift in Sources */,
 				9A48E9C81969FFBC0034210A /* Controls.swift in Sources */,
+				384BBA40B32C7951D77F8528 /* KintsugiArtwork.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1276,7 +1310,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
-				XENON_EXCLUDED_FILES = "Accounts.xcassets ISC.json SyncAcknowledgements.json";
+				XENON_EXCLUDED_FILES = "Accounts.xcassets Contributor.xcassets ContributorAppIcons.json ISC.json KintsugiArtwork.swift KintsugiIcon.icon SyncAcknowledgements.json";
 				XENON_FEEDBACK_ORIGIN = "https://cheerful-zebra-124.convex.site";
 			};
 			name = Release;
@@ -1325,7 +1359,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APP_ENTITLEMENTS_FILE = Config/Xenon.entitlements;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon $(XENON_CONTRIBUTOR_ICONS)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_EXEC = "$(ASSETCATALOG_EXEC_SHRINK_$(SHRINK_APP_ICONS))";
@@ -1433,7 +1467,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APP_ENTITLEMENTS_FILE = Config/Development.entitlements;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon $(XENON_CONTRIBUTOR_ICONS)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_EXEC = "$(ASSETCATALOG_EXEC_SHRINK_$(SHRINK_APP_ICONS))";
@@ -1548,7 +1582,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
-				XENON_EXCLUDED_FILES = "Accounts.xcassets ISC.json SyncAcknowledgements.json";
+				XENON_EXCLUDED_FILES = "Accounts.xcassets Contributor.xcassets ContributorAppIcons.json ISC.json KintsugiArtwork.swift KintsugiIcon.icon SyncAcknowledgements.json";
 				XENON_FEEDBACK_ORIGIN = "https://cheerful-zebra-124.convex.site";
 			};
 			name = Debug;

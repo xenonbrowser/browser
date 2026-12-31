@@ -866,6 +866,8 @@ public final class FeedbackReports {
     #if XENON_FEATURE_CONTRIBUTOR
     var contributorVault: ContributorVault?
     public private(set) var isContributor = false
+    public private(set) var contributorChecked = false
+    public private(set) var contributorReveal = false
     #endif
     private let archive: ReportArchive
     private let loadBuild: @Sendable () async -> ReleaseNotes.Build?
@@ -1018,18 +1020,33 @@ public final class FeedbackReports {
     }
 
     #if XENON_FEATURE_CONTRIBUTOR
-    private func restoreContributor() async {
-        guard let contributorVault else { return }
+    public func checkContributor() async {
+        guard let contributorVault else { contributorChecked = true; return }
         if running == nil { running = await loadBuild() }
-        if let channel = running?.channel, await archive.restoreContributor(contributorVault, on: channel) {
+        guard let channel = running?.channel,
+              let result = await archive.restoreContributor(contributorVault, on: channel) else { return }
+        contributorChecked = true
+        // An overlapping load can return after the first scene claimed the notice.
+        if result.earned, !isContributor {
             isContributor = true
+            contributorReveal = result.reveal
+        }
+    }
+
+    /// Reserve the reveal across windows before handing the device-only save to the archive.
+    @discardableResult
+    public func acknowledgeContributor() -> Task<Void, Never>? {
+        guard contributorReveal, let contributorVault, let channel = running?.channel else { return nil }
+        contributorReveal = false
+        return Task {
+            _ = await archive.restoreContributor(contributorVault, on: channel, acknowledging: true)
         }
     }
     #endif
 
     public func load() async {
         #if XENON_FEATURE_CONTRIBUTOR
-        await restoreContributor()
+        await checkContributor()
         #endif
         do {
             apply(try await archive.load())
@@ -1140,7 +1157,7 @@ public final class FeedbackReports {
         guard !Task.isCancelled else { return false }
         apply(result.state)
         #if XENON_FEATURE_CONTRIBUTOR
-        await restoreContributor()
+        await checkContributor()
         // The last waiter may have left and another pass may now own the warning and deadline.
         guard !Task.isCancelled else { return false }
         #endif

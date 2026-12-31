@@ -692,6 +692,9 @@ final class BrowserStore {
             DarkPageMode.prepare(defaults, existing: id != nil || notices.previouslyInstalled)
             tabPreferences = BrowserTab.Preferences(defaults)
             self.updates = notices
+            #if XENON_FEATURE_CONTRIBUTOR
+            if let reports = notices.reports { support.contributorReports = reports }
+            #endif
             needsWalkthrough = id == nil && notices.needsWalkthrough
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
             // Only regular tabs download site icons. All windows of this profile use this data store.

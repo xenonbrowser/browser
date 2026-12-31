@@ -39,9 +39,16 @@ final class SupportStore {
         #endif
     }
 
+    #if XENON_FEATURE_CONTRIBUTOR
+    weak var contributorReports: FeedbackReports?
+    #endif
+
     /// Paid choices have a visible lock. A discovery stays out of every picker until found.
     func shows(_ requirement: AppIconCategory.Requirement?) -> Bool {
-        requirement != .t3Visit || unlockedT3
+        #if XENON_FEATURE_CONTRIBUTOR
+        if requirement == .contributor { return access.isContributor }
+        #endif
+        return requirement != .t3Visit || unlockedT3
     }
 
     /// A local cosmetic unlock, independent of purchases. Never store the visited URL here.
@@ -297,6 +304,9 @@ final class SupportStore {
 
     var access: SupportAccess {
         SupportAccess(supporter: active, highestTipTier: highestTipTier, unlockedT3: unlockedT3, tipIcons: tipIcons)
+            #if XENON_FEATURE_CONTRIBUTOR
+            .includingCredit(from: contributorReports)
+            #endif
     }
 
     /// Which theme and background to draw. The last launch's check stands in until this one's answers, so a paid
@@ -340,6 +350,14 @@ final class SupportStore {
         let catalog = await AppIconCatalog.loadBundled()
         guard !changingIcon else { return }
         let installed = app.alternateIconName
+        #if XENON_FEATURE_CONTRIBUTOR
+        // A StoreKit refresh can finish before protected storage is readable.
+        if let installed, catalog.isContributorIcon(installed), let contributorReports {
+            await contributorReports.checkContributor()
+            guard !changingIcon, installed == app.alternateIconName else { return }
+            if !contributorReports.contributorChecked { return }
+        }
+        #endif
         let saved = defaults.string(forKey: Self.freeIconKey)
         let fallback = installed.flatMap { access.fallback(for: $0, in: catalog, saved: saved) }
         guard let icon = fallback ?? access.returning(defaults.string(forKey: Self.replacedIconKey), over: installed,

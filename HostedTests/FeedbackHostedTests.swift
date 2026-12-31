@@ -3,7 +3,8 @@ import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
-import XenonCore
+@testable import XenonCore
+import FeedbackIntakeClient
 
 final class FeedbackHostedTests: HostedView {
     private let portrait = HostedVariant.fastPadPortrait
@@ -149,6 +150,49 @@ final class FeedbackHostedTests: HostedView {
         }
         XCTAssertEqual(result, [true, true, true], "Expected \(count) badges, a hittable first result (\(first)) and All releases")
     }
+
+    #if XENON_FEATURE_CONTRIBUTOR
+    func testDelayedContributorRestoreUpdatesOpenPicker() async throws {
+        let host = try await browser()
+        let signer = AwardPublisher(), device = AwardDevice()
+        let inbox = try XCTUnwrap(host.feedback.reports)
+        inbox.contributorVault = device.publisher(signer).vault
+        await inbox.load()
+        let window = try host.mount(.settings(.browserTheme), variant: .init(size: HostedSize.phone))
+        try await awaitElement("Aurora", in: window)
+        XCTAssertNil(accessible("Kintsugi", in: window))
+        try device.cloud.insertIfAbsent(Data(signer.proof(Data("restored".utf8)).utf8), for: "testflight")
+        await inbox.load()
+        XCTAssertTrue(inbox.isContributor)
+        XCTAssertTrue(host.support.availableThemes.contains { $0.rawValue == "Kintsugi" },
+                      "Verified Keychain restore must offer Kintsugi without a purchase")
+        let choice = try await requireElementScrolling("Kintsugi", in: window, atRest: true)
+        XCTAssertTrue(HostedAccessibility.activate(choice))
+        try await awaitCondition("Kintsugi saved") { ThemeCollection.saved(in: host.defaults).rawValue == "Kintsugi" }
+    }
+
+    func testEarnedContributorOpensBothChoices() async throws {
+        let host = try await reports()
+        let inbox = try XCTUnwrap(host.feedback.reports)
+        let signer = AwardPublisher(), device = AwardDevice()
+        let vault = try XCTUnwrap(device.publisher(signer).vault)
+        let grant = try XCTUnwrap(FeedbackContributorGrant(restoring: signer.proof(Data("first".utf8)), pins: signer.pins))
+        try await Task.detached { try vault.accept(grant, on: .testflight, account: device.account) }.value
+        inbox.contributorVault = vault
+        await inbox.refresh()
+        XCTAssertTrue(inbox.isContributor)
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait, style: .dark))
+        try await awaitElement("View fix", in: window)
+        let reward = try XCTUnwrap(accessible("Choose Kintsugi", in: window), "First earned fix must include the reward")
+        XCTAssertTrue(HostedAccessibility.activate(reward))
+        try await openSettingsRow("App Icon", in: window)
+        try await settledElement("Aurora", in: window)
+        let choice = try await requireElementScrolling("Kintsugi", in: window, atRest: true)
+        XCTAssertFalse(choice.accessibilityTraits.contains(.selected))
+        XCTAssertNotEqual(choice.accessibilityValue, "Locked")
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .standard)
+    }
+    #endif
 
     func testInstalledFixNoticeOpensTheChangeWithoutAlerts() async throws {
         let host = try await reports(["Sample fix 2", "Sample fix"])

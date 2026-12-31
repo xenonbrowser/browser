@@ -1,0 +1,15 @@
+{
+  "categories": [
+    {
+      "id": "contributor",
+      "title": "Contributor",
+      "icons": [
+        {
+          "id": "KintsugiIcon",
+          "title": "Kintsugi"
+        }
+      ],
+      "requirement": "contributor"
+    }
+  ]
+}

@@ -6,6 +6,9 @@ public enum ThemeCollection: String, CaseIterable, Sendable {
     case standard = "Default", aurora = "Aurora", ember = "Ember"
 
     case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
+    #if XENON_FEATURE_CONTRIBUTOR
+    case kintsugi = "Kintsugi"
+    #endif
     case t3 = "T3 Code"
     case opal = "Opal", alloy = "Alloy", gold = "Gold", diamond = "Diamond"
 
@@ -18,6 +21,9 @@ public enum ThemeCollection: String, CaseIterable, Sendable {
         case .aurora: (0x00a88f, 0x086387, 0x6163d4)
         case .christmas: (0x4080ce, 0x315aa3, 0x6168b6)
         case .ember: (0xfa6329, 0xc22447, 0x94296b)
+        #if XENON_FEATURE_CONTRIBUTOR
+        case .kintsugi: (0xeaa338, 0x225574, 0x4b9098)
+        #endif
         case .t3: (0x346bf1, 0x1b4ed8, 0x606d86)
         case .rewind: (0xf47329, 0xc43446, 0x098375)
         case .ripple: (0x00acc5, 0x0462a2, 0x3763ce)
@@ -92,6 +98,9 @@ extension ThemeCollection {
     public var requirement: AppIconCategory.Requirement? {
         switch self {
         case .standard, .christmas: nil
+        #if XENON_FEATURE_CONTRIBUTOR
+        case .kintsugi: .contributor
+        #endif
         case .t3: .t3Visit
         case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
         case .opal, .alloy, .gold, .diamond: .qualifyingTip

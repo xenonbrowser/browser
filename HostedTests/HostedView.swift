@@ -423,7 +423,10 @@ class HostedView: BrowserSessionTestCase {
             guard let list = lists.filter({ $0.contentSize.height > $0.bounds.height })
                 .max(by: { $0.bounds.height < $1.bounds.height }), !list.isDragging, !list.isDecelerating else { return false }
             let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
-            guard list.contentOffset.y < bottom else { return true }
+            // A lazy grid can publish its final row after the offset reaches
+            // the bottom. Keep waiting for the requested element under the
+            // existing display deadline, as we do for an unsettled frame.
+            guard list.contentOffset.y < bottom else { return false }
             let step = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
             list.setContentOffset(CGPoint(x: list.contentOffset.x, y: min(bottom, list.contentOffset.y + step * 0.8)), animated: false)
             list.layoutIfNeeded()
