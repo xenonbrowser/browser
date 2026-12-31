@@ -199,6 +199,10 @@ const policy = [
     [/Task\.detached\s*\{[^}]*\bsource\./,
       "Read saved state through SnapshotReader.offPool, so a held read never takes a thread another window needs."],
   ] },
+  // Back and Forward lists can be a megabyte each. `BrowserSnapshots` edits them on its own worker.
+  { root: app, except: ["TabManager.savedHistory()"], rules: [
+    [/\btabHistories\b/, "Read a tab's saved history through SnapshotReader.offPool once the tab is shown."],
+  ] },
   { root: app, in: ["BrowserStore.activate()"], rules: [
     [/finishRestoration|startPageReveal|warmIcons/, "Take the next foreground refresh without waiting for icons."],
   ] },

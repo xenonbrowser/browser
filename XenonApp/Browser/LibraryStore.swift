@@ -416,6 +416,12 @@ final class LibraryStore {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = profile.history.first { $0.id == id }
+        // WebKit's lists have no dates, so a range clears them all.
+        if let page = old?.historyKey {
+            profile.forgetTabHistories { $0.contains { HistoryEntry.key($0) == page } }
+        } else {
+            profile.forgetTabHistories()
+        }
         if id == nil {
             profile.forgetTotals(in: range)
         } else if let host = DomainName.normalize(old?.url.host) {
@@ -481,6 +487,7 @@ final class LibraryStore {
         let changed = clearRelatedActivity(in: nil) || !profile.history.isEmpty
         notice = nil
         profile.invalidateHistory()
+        profile.forgetTabHistories()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
         profile.forgetTotals()
         profile.history = []
@@ -497,11 +504,13 @@ final class LibraryStore {
 
     func clearWebsiteData(for records: [WKWebsiteDataRecord], type: String? = nil) async {
         guard !browser.retired else { return }
+        profile.forgetTabHistories(of: records)
         await profile.websiteDataStore.remove(records, type: type)
     }
 
     func clearWebsiteData() async {
         guard !browser.retired else { return }
+        profile.forgetTabHistories()
         await profile.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 

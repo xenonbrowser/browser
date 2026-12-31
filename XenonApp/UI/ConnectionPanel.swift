@@ -238,6 +238,7 @@ struct ConnectionPanel<Tools: View>: View {
             Task {
                 defer { removing = false }
                 let removed = await tab.removeSiteData(records)
+                if removed, !tab.isPrivate { browser.profile.forgetTabHistories(of: records) }
                 if tab.siteDataPage == origin, let remaining = await tab.siteDataRecords() {
                     siteData = remaining
                 }

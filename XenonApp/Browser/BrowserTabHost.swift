@@ -17,6 +17,8 @@ protocol BrowserTabHost: AnyObject {
     func retitleVisit(to url: URL, title: String)
     @discardableResult
     func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool
+    /// Keeps the tab's Back and Forward for the next launch, unless one of its pages must not be kept.
+    func saveHistory(of tab: BrowserTab)
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView?
     func closeWindow(of tab: BrowserTab, returningTo openerID: UUID, forDownload: Bool)

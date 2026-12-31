@@ -47,6 +47,7 @@ final class StandInHost: BrowserTabHost {
     func withdrawVisit(of tab: BrowserTab, to url: URL, since date: Date) -> Bool {
         window?.withdrawVisit(of: tab, to: url, since: date) == true
     }
+    func saveHistory(of tab: BrowserTab) { window?.saveHistory(of: tab) }
     func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?, from tab: BrowserTab) -> WKWebView? {
         window?.openWindow(configuration, url: url, prompt: prompt, from: tab)
     }
