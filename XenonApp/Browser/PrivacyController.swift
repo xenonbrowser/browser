@@ -127,22 +127,37 @@ final class PrivacyController {
         let saved = profile.siteSettings[host] ?? SiteSettings()
         guard tab?.isPrivate == true else { return saved }
         if let settings = profile.privateSiteSettings[host] { return settings }
-        // Location belongs to WebKit in private browsing. Dark Page resolves the saved choice
-        // together with the private appearance preference, underneath an explicit override.
-        var inherited = saved
+        return Self.inherited(from: saved)
+    }
+
+    /// Location belongs to WebKit in private browsing. Dark Page resolves the saved choice
+    /// together with the private appearance preference, underneath an explicit override.
+    private static func inherited(from saved: SiteSettings?) -> SiteSettings {
+        var inherited = saved ?? SiteSettings()
         inherited.location = nil
         inherited.darkPage = nil
         return inherited
     }
 
     /// The first private edit copies the site's choices. Even an empty copy can mask a saved value.
-    func updateSite(for url: URL?, in source: BrowserTab? = nil, _ change: (inout SiteSettings) -> Void) {
+    func updateSite(for url: URL?, in source: BrowserTab? = nil, _ change: @escaping (inout SiteSettings) -> Void) {
         guard !browser.retired, let host = DomainName.normalize(url?.host) else { return }
         if let source, !browser.holds(source) { return }
         let before = site(for: url, in: source)
         var settings = before
         change(&settings)
         let isPrivate = source?.isPrivate == true
+        profile.replayOnSavedSettings { saved in
+            if isPrivate {
+                var settings = saved.privateSites[host] ?? Self.inherited(from: saved.sites[host])
+                change(&settings)
+                saved.privateSites[host] = settings
+            } else {
+                var settings = saved.sites[host] ?? SiteSettings()
+                change(&settings)
+                saved.sites[host] = settings == SiteSettings() ? nil : settings
+            }
+        }
         if isPrivate {
             profile.privateSiteSettings[host] = settings
         } else {
@@ -409,7 +424,12 @@ final class PrivacyController {
         guard let host = DomainName.normalize(tab.url?.host) else { return }
         updateSite(for: tab.url, in: tab) { $0 = SiteSettings() }
         tab.zoom = nil
-        if hasException(host, isPrivate: tab.isPrivate) { toggleShields(for: tab, feedback: .silent) }
+        if hasException(host, isPrivate: tab.isPrivate) {
+            toggleShields(for: tab, feedback: .silent)
+        } else if profile.restoreSettings != nil, !browser.retired, browser.holds(tab) {
+            // The saved exception may not have been read yet.
+            setException(false, for: host, isPrivate: tab.isPrivate)
+        }
     }
 
     func shieldsAreEnabled(for url: URL?, isPrivate: Bool = false) -> Bool {
@@ -423,15 +443,20 @@ final class PrivacyController {
         return profile.shieldExceptions.contains(host)
     }
 
+    private func setException(_ excepted: Bool, for host: String, isPrivate: Bool) {
+        guard !isPrivate else { return profile.privateShieldExceptions[host[...]] = excepted }
+        profile.replayOnSavedSettings { saved in
+            saved.exceptions.removeAll { $0 == host }
+            if excepted { saved.exceptions.append(host) }
+        }
+        if excepted { profile.shieldExceptions.insert(host) } else { profile.shieldExceptions.remove(host) }
+        browser.persist(profile.shieldExceptions.sorted(), key: Keys.shieldExceptions)
+    }
+
     func toggleShields(for tab: BrowserTab, feedback: BrowserHaptics.Feedback = .actionOwned) {
         guard !browser.retired, browser.holds(tab), let host = DomainName.normalize(tab.url?.host) else { return }
         let wasEnabled = shieldsAreEnabled(for: tab.url, isPrivate: tab.isPrivate)
-        if tab.isPrivate {
-            profile.privateShieldExceptions[host[...]] = !hasException(host, isPrivate: true)
-        } else {
-            if !profile.shieldExceptions.insert(host).inserted { profile.shieldExceptions.remove(host) }
-            browser.persist(Array(profile.shieldExceptions).sorted(), key: Keys.shieldExceptions)
-        }
+        setException(!hasException(host, isPrivate: tab.isPrivate), for: host, isPrivate: tab.isPrivate)
         tab.loadedWebView?.stopLoading()
         profile.updatePrivacy(reload: tab)
         // A parent domain's exception can still cover this site.
@@ -502,8 +527,9 @@ final class PrivacyController {
         for tab in browser.tabManager.tabs { configure(tab) }
     }
 
+    /// Leaves the address whole until the saved settings are read. `BrowserTab.cleanHeldLoad` then cleans what waited.
     func cleanLink(_ url: URL, isPrivate: Bool) -> URL {
-        guard url.query != nil, shieldsAreEnabled(for: url, isPrivate: isPrivate) else { return url }
+        guard url.query != nil, profile.restoreSettings == nil, shieldsAreEnabled(for: url, isPrivate: isPrivate) else { return url }
         return profile.preferences.privacy.cleanedLink(url, rules: profile.filterLists.linkRules)
     }
 

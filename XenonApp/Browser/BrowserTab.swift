@@ -85,12 +85,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pendingSearchQuery: String?
     // Only the latest submission may outlive the initial settings read.
     var pendingProviderSearch: (input: String, savedLink: Bool, searchOnly: Bool)?
+    /// A link another app sent before its site's saved choice was read. Its address shows, but nothing is requested
+    /// until the choice is known. Any later step here, a lock or a trip to the background keeps it in Xenon.
+    var incomingLink: URL?
     @Published var faviconURL: URL?
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false {
         didSet {
             guard editingAddress else { return }
             pendingProviderSearch = nil
+            keepIncomingLink()
             if refusedAddress != nil { refusedAddress = nil }
         }
     }
@@ -786,6 +790,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func noteBackgrounding() {
+        incomingLink = nil
         // A Duo scene can lose the negative part of the scroll offset as its status
         // area disappears. Remember only the part of the top inset still on screen.
         if isDisplayedInWindow(), let scroll = loadedWebView?.scrollView,
@@ -863,7 +868,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // A retry stopped over the page it covers leaves that page on screen.
         guard !snapshots.hasDrawn || !hasRenderedDocument else { return restoreTitle() }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
-        heldForRules = pendingLoad != nil && privacySettings == nil
+        heldForRules = pendingLoad != nil && (privacySettings == nil || incomingLink != nil)
         pendingLoad = nil
         retireNavigation()
         showNavigationFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
@@ -896,6 +901,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil,
               routed: Bool = false) {
         pendingProviderSearch = nil
+        incomingLink = nil
         if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
@@ -912,6 +918,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // A new tab made for this link has already counted it and stands on the clean address.
         if destination != url, destination != self.url { count(.tally(.linksCleaned), at: destination) }
         return destination
+    }
+
+    /// Cleans an address submitted before the saved settings were read, now that they say whether to. Its page has not
+    /// been requested, so the clean one takes its place. A restored page keeps its saved address.
+    func cleanHeldLoad() {
+        let waiting = pendingLoad?.countsAsVisit == true && pendingLoad?.history == nil
+        guard let held = waiting ? pendingLoad?.url : heldForRules && !recovering ? url : nil else { return }
+        let destination = cleanedForLoad(held)
+        guard destination != held else { return }
+        let signIn = pageDialogs?.addressSignIn?.credential
+        queueLoad(destination, prefersBundled: pendingLoad?.prefersBundled ?? true, countsAsVisit: true, searchQuery: pendingSearchQuery)
+        if let signIn, let url { dialogs.addressSignIn = (url, signIn) }
     }
 
     private func queueLoad(
@@ -962,7 +980,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func startPendingLoad(in webView: WKWebView) {
-        guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
+        guard incomingLink == nil, let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
         switch pendingLoad.history {
         case .stored(let read)?: return readHistory(read, for: pendingLoad.url)
         case .ready(let history)?:
@@ -1807,10 +1825,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         privacySettings = settings
         if let webView = loadedWebView { applyPrivacy(to: webView) }
         if let view = reader.webView { installContentRules(on: view.configuration.userContentController, for: displayedPage) }
-        guard heldForRules else { return }
+        retryHeldLoad()
+    }
+
+    /// Opens a page whose cover ended while it still waited to be requested.
+    private func retryHeldLoad() {
+        guard heldForRules, privacySettings != nil, incomingLink == nil else { return }
         heldForRules = false
         // A restored page stays a restored page here: the retry keeps it from counting as a new visit.
         retryFailedNavigation()
+    }
+
+    /// The incoming link stays in Xenon, so its page can load.
+    func keepIncomingLink() {
+        guard incomingLink != nil else { return }
+        incomingLink = nil
+        if heldForRules { retryHeldLoad() } else { resumePendingLoad() }
+    }
+
+    /// An app took the incoming link, so its page is never requested.
+    func dropHeldLoad() {
+        incomingLink = nil
+        pendingLoad = nil
+        heldForRules = false
     }
 
     private func applyPrivacy(to webView: WKWebView) {
@@ -2622,6 +2659,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func endPageInteraction() {
+        incomingLink = nil
         pageDialogs?.addressSignIn = nil
         // A prompt must stay dismissed even if the tab unlocks before the app answers.
         departures += 1

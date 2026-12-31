@@ -226,21 +226,7 @@ final class BrowserRetentionTests: XCTestCase {
         func visit(_ host: String, in tab: BrowserTab) throws {
             tab.host?.recordNavigation(of: tab, to: try XCTUnwrap(URL(string: "https://\(host)/path?q=words")), title: "Title", countsAsVisit: true)
         }
-        /// The files added up, so a test that runs across midnight reads the same.
-        func saved() async throws -> (counts: [String: Int], sites: Set<String>) {
-            await browser.profile.saveTotals()
-            struct Day: Decodable {
-                let counts, sites: [String: Int]
-                let failuresBySite: [String: [String: Int]]?
-            }
-            let folder = fixture.directory.appending(path: "Totals")
-            let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
-            let days = try files.filter { $0.pathExtension == "json" }
-                .flatMap { try JSONDecoder().decode([String: Day].self, from: Data(contentsOf: $0)).values }
-            var names = Set(days.flatMap(\.sites.keys))
-            for day in days { if let failures = day.failuresBySite { names.formUnion(failures.keys) } }
-            return (days.reduce(into: [:]) { $0.merge($1.counts, uniquingKeysWith: +) }, names)
-        }
+        func saved() async throws -> (counts: [String: Int], sites: Set<String>) { try await fixture.totals(of: browser) }
         for host in ["one.example", "two.example", "three.example", "later.example", "a.later.example"] { try visit(host, in: tab) }
         try visit("secret.example", in: tab)
         try visit("private.example", in: hidden)

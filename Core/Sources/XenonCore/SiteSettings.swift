@@ -23,6 +23,20 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.clearCamera = clearCamera
     }
 
+    /// Replays only the choices that changed, clearing included, so a stale copy keeps the site's other saved ones.
+    public mutating func applyEdit(from before: Self, to after: Self) {
+        func copy<Value: Equatable>(_ key: WritableKeyPath<Self, Value>) {
+            if before[keyPath: key] != after[keyPath: key] { self[keyPath: key] = after[keyPath: key] }
+        }
+        copy(\.zoom)
+        copy(\.darkPage)
+        copy(\.desktop)
+        copy(\.reader)
+        copy(\.popUpBanners)
+        copy(\.location)
+        copy(\.clearCamera)
+    }
+
     /// What Settings lists beside the site. Empty when nothing differs.
     public var userSummary: String { choices.map(\.shown).joined(separator: ", ") }
 
@@ -32,7 +46,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     }
 
     /// Every choice made for the site, as Settings shows it and as a problem report names it.
-    /// A new property adds its entry here.
+    /// A new property adds its entry here and in `applyEdit`.
     private var choices: [(shown: String, reported: String)] {
         let percent = zoom.map { $0.formatted(.percent) }
         return [

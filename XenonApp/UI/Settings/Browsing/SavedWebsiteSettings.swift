@@ -64,6 +64,7 @@ private struct WebsiteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var draft: SiteSettings
+    @State private var resets = false
     @FocusState private var focused: Bool
     let subject: Subject
 
@@ -112,6 +113,7 @@ private struct WebsiteEditor: View {
                 if subject.host != nil {
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
                         draft = SiteSettings()
+                        resets = true
                     }
                     .disabled(draft == SiteSettings())
                 }
@@ -125,7 +127,10 @@ private struct WebsiteEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(title: "Save website settings", symbol: "checkmark") {
                         guard canSave, let url else { return }
-                        browser.privacy.updateSite(for: url) { $0 = draft }
+                        browser.privacy.updateSite(for: url) { [draft, resets, shown = subject.settings ?? SiteSettings()] in
+                            if resets { $0 = SiteSettings() }
+                            $0.applyEdit(from: resets ? SiteSettings() : shown, to: draft)
+                        }
                         dismiss()
                     }
                     .disabled(!canSave)

@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Changing a website’s settings while Xenon opens keeps the other choices saved for that site."},
+    {"category": "Fixed", "summary": "Links from other apps follow your saved choice for the site even when they start Xenon."},
+    {"category": "Fixed", "summary": "Links that start Xenon keep their full address if you turned off Clean Tracking Links."}
+  ]
+}

@@ -422,6 +422,161 @@ final class LinkConsentTests: XCTestCase {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testAnAllowedLinkThatStartsXenonLeavesForItsApp() async throws { try await checkLinkThatStartsXenon(.allow) }
+    func testALinkThatStartsXenonAsksWhenItsSiteAsks() async throws { try await checkLinkThatStartsXenon(.ask) }
+    func testADeniedLinkThatStartsXenonStays() async throws { try await checkLinkThatStartsXenon(.deny) }
+    func testALinkThatStartsXenonWithoutARuleStays() async throws { try await checkLinkThatStartsXenon(nil) }
+
+    /// The link that starts Xenon arrives before its saved choices have been read.
+    private func checkLinkThatStartsXenon(_ choice: LinkChoice?) async throws {
+        let post = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift"))
+        let front = try XCTUnwrap(URL(string: "https://front.example/"))
+        let last = try XCTUnwrap(URL(string: "https://last.example/"))
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        try writeRules(choice, in: fixture)
+        try fixture.write([front, last].map { BrowserFixture.Tab(title: "Saved", url: $0, group: nil, selected: $0 == front) },
+                          key: "browser.session.v1")
+        var handed: [String] = []
+        let browser = fixture.launch(handLink: { url, app in
+            handed.append("\(app?.name ?? "none") \(url.absoluteString)")
+            return true
+        })
+        // No suspension before the link. The saved rules cannot publish yet.
+        browser.open(.init(url: post, incoming: true))
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        XCTAssertEqual(tab.url, post, "The requested address shows at once")
+        await browser.tabManager.finishRestoration()
+        switch choice {
+        case .allow:
+            try await rendered("the saved tab once the link has left") { browser.tabManager.selectedTab?.url == front }
+            XCTAssertEqual(browser.tabManager.tabs.map(\.url), [front, last])
+        case .ask:
+            try await rendered("the question about the link") { tab.linkPrompt != nil }
+            XCTAssertEqual(tab.linkPrompt?.apps.first?.name, "Apollo")
+        case .deny, nil:
+            XCTAssertNil(tab.linkPrompt)
+        }
+        if choice != .allow {
+            XCTAssertTrue(browser.tabManager.selectedTab === tab)
+            XCTAssertEqual(browser.tabManager.tabs.map(\.url), [front, last, post])
+        }
+        XCTAssertEqual(handed, choice == .allow ? ["Apollo \(post)"] : [])
+        await browser.tabManager.noteLeaving().value
+    }
+
+    private func writeRules(_ choice: LinkChoice?, in fixture: BrowserFixture) throws {
+        var rules = LinkRules()
+        rules.offered["Apollo"] = true
+        if let choice {
+            rules.sites["reddit.com"] = LinkRule(opens: true, app: "Apollo")
+            rules.setSiteChoice(choice, for: "reddit.com")
+        }
+        try fixture.write(rules, key: BrowserStore.Keys.links)
+    }
+
+    func testALinkThatStartsXenonInTheBackgroundWaitsForItsWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        try writeRules(.allow, in: fixture)
+        var handed: [URL] = []
+        let browser = fixture.launch(handLink: { url, _ in handed.append(url); return true })
+        browser.noteBackgrounding()
+        let post = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift"))
+        browser.open(.init(url: post, incoming: true))
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(browser.tabManager.tabs.map(\.url), [nil])
+        browser.returnToForeground()
+        await settle(browser)
+        XCTAssertEqual(handed, [post])
+        await browser.tabManager.noteLeaving().value
+    }
+
+    /// Any later step, before the saved choice is known or before the apps are, keeps the link in Xenon.
+    func testALaterStepKeepsALinkThatStartedXenonOutOfItsApp() async throws {
+        let post = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift"))
+        let steps: [(name: String, act: @MainActor (BrowserStore, BrowserTab) -> Void)] = [
+            ("navigation", { $0.navigate("https://elsewhere.example/", in: $1) }),
+            ("editing the address", { $1.editingAddress = true }),
+            ("another tab", { browser, _ in browser.tabManager.newTab() }),
+            ("closing", { $0.tabManager.close($1) }),
+            ("private lock", { browser, _ in browser.privacy.relock() }),
+            ("background", { browser, _ in browser.noteBackgrounding(); browser.returnToForeground() }),
+            ("profile switch", { browser, _ in browser.coverProfile(); browser.uncoverProfile() }),
+            ("discard", { browser, _ in browser.profile.discard(sceneID: "single") }),
+        ]
+        for duringScan in [false, true] {
+            for step in steps {
+                let name = "\(step.name) \(duringScan ? "during the app scan" : "before the saved choice")"
+                let fixture = try BrowserFixture()
+                defer { fixture.remove() }
+                try writeRules(.allow, in: fixture)
+                let isPrivate = step.name == "private lock"
+                fixture.defaults.set(isPrivate, forKey: PrivacyController.alwaysOpenPrivateKey)
+                fixture.defaults.set(isPrivate, forKey: PrivacyController.privateLockKey)
+                var handed: [URL] = []
+                let started = XCTestExpectation(description: "Installed-app scan started")
+                let release = XCTestExpectation(description: "Return installed apps")
+                let browser = fixture.launch(heldAppScan: (started, release, ["Apollo"]), handLink: { url, _ in
+                    handed.append(url)
+                    return true
+                })
+                browser.open(.init(url: post, incoming: true))
+                let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+                if !duringScan { step.act(browser, tab) }
+                await browser.tabManager.finishRestoration()
+                // Before the choice is known nothing has asked for the apps, so ask here to see the scan end.
+                if !duringScan { browser.findInstalledApps() }
+                await fulfillment(of: [started], timeout: 15)
+                if duringScan { step.act(browser, tab) }
+                release.fulfill()
+                try await rendered("the end of the app scan, \(name)") { browser.installedApps == ["Apollo"] }
+                await ScreenRefreshes.wait(2)
+                XCTAssertEqual(handed, [], name)
+                XCTAssertNil(browser.pendingEntry, name)
+                await browser.tabManager.noteLeaving().value
+            }
+        }
+    }
+
+    func testALinkThatStartsXenonRequestsNothingWhileItsAppIsAsked() async throws {
+        let site = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
+        defer { withExtendedLifetime(site) {} }
+        for taken in [true, false] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let page = try site.url("/taken-\(taken)")
+            var rules = LinkRules()
+            rules.sites[try XCTUnwrap(page.host)] = LinkRule(opens: true)
+            try fixture.write(rules, key: BrowserStore.Keys.links)
+            let started = expectation(description: "Installed-app scan started")
+            let release = XCTestExpectation(description: "Return installed apps")
+            var handed: [URL] = []
+            let browser = fixture.launch(heldAppScan: (started, release, []), handLink: { url, _ in
+                handed.append(url)
+                return taken
+            })
+            browser.open(.init(url: page, incoming: true))
+            let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            let window = try showing(tab.displayWebView())
+            defer { window.isHidden = true }
+            await browser.privacy.prepareContentRules()
+            await fulfillment(of: [started], timeout: 15)
+            XCTAssertEqual(tab.url, page)
+            XCTAssertTrue(tab.holdsLoad, "The page waits for its app's answer")
+            if taken {
+                release.fulfill()
+                try await rendered("a start page once the link has left") { browser.tabManager.tabs.map(\.url) == [nil] }
+            } else {
+                await completedNavigation(of: tab) { release.fulfill() }
+                XCTAssertEqual(browser.tabManager.tabs.map(\.url), [page])
+            }
+            XCTAssertEqual(handed, [page])
+            XCTAssertEqual(site.count(page.path), taken ? 0 : 1)
+            await browser.tabManager.noteLeaving().value
+        }
+    }
+
     func testApolloIsGivenTheThreadBehindAShareLink() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
