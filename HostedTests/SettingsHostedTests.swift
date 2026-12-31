@@ -571,18 +571,37 @@ final class SettingsHostedTests: HostedView {
         try await awaitElement(XCTUnwrap(page.url().host), in: window)
     }
 
+    #if XENON_FEATURE_REPORT_SYNC
+    func testStatsSyncAsksWhichCopyToKeep() async throws {
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(.settings(.historyData))
+        let title = SettingsPage.Control.syncStats
+        let profile = host.browser.profile
+        profile.count(.page(host: "example.org"))
+        _ = try await requireElementScrolling(title, in: window)
+        try await flip(title, from: true, in: window, asksFirst: true)
+        try await answer("Remove iCloud Copy", in: window) { _ in XCTAssertTrue(profile.syncsStats) }
+        try await toggle(title, isOn: false, in: window)
+        let summary = await profile.browsingSummary()
+        XCTAssertEqual(summary?.pages, 1)
+        try await flip(title, from: false, in: window)
+        XCTAssertTrue(profile.syncsStats)
+    }
+    #endif
+
     func testTurningOffBrowsingTotalsAsksFirst() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.historyData))
         var taps = 0
         host.browser.haptics.output = { _ in taps += 1 }
-        _ = try await requireElementScrolling("Local Browsing Stats", in: window)
-        try await flip("Local Browsing Stats", from: true, in: window, asksFirst: true)
+        let stats = SettingsPage.Control.browsingTotals
+        _ = try await requireElementScrolling(stats, in: window)
+        try await flip(stats, from: true, in: window, asksFirst: true)
         try await answer("Turn Off and Erase", in: window) { _ in
             XCTAssertTrue(host.browser.profile.countsTotals, "Nothing changes before the answer")
             XCTAssertEqual(taps, 0)
         }
-        try await toggle("Local Browsing Stats", isOn: false, in: window)
+        try await toggle(stats, isOn: false, in: window)
         XCTAssertFalse(host.browser.profile.countsTotals)
         XCTAssertEqual(taps, 1)
     }

@@ -1140,6 +1140,7 @@
     "UI/Settings/Xenon/XenonPass": [
       "XenonTests/SettingsHostedTests/testPassStopsOfferingShareWhenLocalStatsAreErased",
       "@settings",
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep",
       "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst"
     ],
     "UI/Settings/Xenon/AboutSettings": [
@@ -1223,6 +1224,7 @@
       "@filters"
     ],
     "UI/Settings/PrivacySecurity/HistoryDataSettings": [
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep",
       "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst",
       "@historyActions"
     ],

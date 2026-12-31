@@ -1,4 +1,12 @@
 extension SettingsPage {
+    private static var statsControls: [Item] {
+        var items: [Item] = [(Control.browsingTotals, ["statistics", "usage", "totals", "local browsing stats"])]
+        #if XENON_FEATURE_REPORT_SYNC
+        items.append((Control.syncStats, ["combine", "devices", "browsing totals"]))
+        #endif
+        return items
+    }
+
     static let privacySecurity = Group(title: "Privacy & Security", entries: [
         Entry(.privacy, "Site Protections", "hand.raised", controls: [
             (Control.blockAdsAndTrackers, ["content blockers", "shields"]),
@@ -17,7 +25,7 @@ extension SettingsPage {
         Entry(.filterLists, Control.filterLists, "line.3.horizontal.decrease.circle", parent: .privacy, aliases: ["ad blocker"]),
         Entry(.historyData, "History & Website Data", "clock.arrow.circlepath", aliases: ["privacy"], controls: [
             (Control.lockHistory, ["face id", "touch id", "passcode"]),
-            (Control.browsingTotals, ["statistics", "usage", "totals"]),
+        ] + statsControls + [
             (Control.clearHistoryAndWebsiteData, [])
         ]),
         Entry(.unrecordedSites, Control.unrecordedSites, "eye.slash", parent: .historyData, controls: [

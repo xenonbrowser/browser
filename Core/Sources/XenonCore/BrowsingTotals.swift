@@ -1,7 +1,7 @@
 import Foundation
 
-/// Daily browsing totals stay on this device and in its backups, outside Sync, feedback and diagnostics.
-/// About can offer a user-initiated share of selected counts. Site names never leave the store.
+/// Daily browsing totals are independent of Xenon Sync, feedback and diagnostics.
+/// About can offer a user-initiated share of selected counts. It never includes site names.
 ///
 /// Each month is one file under the ID of the device that wrote it. A restored backup keeps the earlier device's
 /// files and starts new ones beside them, so no two devices ever write the same file.
@@ -40,6 +40,21 @@ public final class BrowsingTotals: @unchecked Sendable {
         /// The first and last moments counted, which say whether a cleared range touches the day in any time zone.
         var first: Date
         var last: Date
+        #if XENON_FEATURE_REPORT_SYNC
+        // A new visit after a clear is distinct from a stale copy of the day.
+        var cleared: [UUID]?
+        #endif
+
+        mutating func combine(_ other: Day) {
+            first = min(first, other.first)
+            last = max(last, other.last)
+            for (key, count) in other.counts {
+                if key == "mostTabs" { counts[key] = max(counts[key] ?? 0, count) }
+                else if key.hasPrefix("version.") { counts[key] = 1 }
+                else { counts[key, default: 0] += count }
+            }
+            sites.merge(other.sites, uniquingKeysWith: +)
+        }
 
         mutating func add(_ event: Event, at date: Date, hour: Int) {
             func added(_ amount: Int, to total: Int?) -> Int? {
@@ -67,13 +82,17 @@ public final class BrowsingTotals: @unchecked Sendable {
         }
     }
 
-    private typealias Month = [String: Day]
+    typealias Month = [String: Day]
 
-    private let directory: URL
+    let directory: URL
     // Storage can stall, so it waits on this queue and never on the main actor or Swift's own threads.
     // Everything below belongs to the queue, which also keeps an erasure in order with the counts around it.
-    private let queue = DispatchQueue(label: "xenon.browsingTotals", qos: .utility)
+    let queue = DispatchQueue(label: "xenon.browsingTotals", qos: .utility)
     private var current: (file: URL, days: Month, saved: Bool)?
+
+    #if XENON_FEATURE_REPORT_SYNC
+    var transfer = Transfer()
+    #endif
 
     public init(directory: URL) { self.directory = directory }
 
@@ -95,33 +114,68 @@ public final class BrowsingTotals: @unchecked Sendable {
         }
     }
 
+    /// A rule can apply to days that have not reached this device yet.
+    public enum Sites: Sendable {
+        case all, host(String), domains(Set<String>), adult
+
+        func matches(_ host: String, adult: AdultSiteList?) -> Bool {
+            switch self {
+            case .all: true
+            case .host(let name): name == host
+            case .domains(let sites): DomainName.matches(host, in: sites)
+            case .adult: adult?.contains(host) ?? AdultSiteList.hasAdultTLD(host)
+            }
+        }
+    }
+
     /// Erases the names of matching sites on every day the range touches, or on all days. The counts stay.
-    public func eraseSites(in range: Range<Date>? = nil, where matches: @escaping @Sendable (String) -> Bool = { _ in true }) {
+    public func eraseSites(in range: Range<Date>? = nil, matching sites: Sites = .all, replay: Bool = false) {
+        let adult = AdultSiteList.bundled.current
         queue.async { [self] in
-            save()
-            current = nil
-            for file in months() {
-                // A month that cannot be read or saved again could still name a site. One that is only locked stays:
-                // nobody can ask for this before the first unlock, but a launch in the background repeats it.
-                var days: Month
-                do { days = try read(file) } catch CocoaError.fileReadNoPermission { continue } catch {
-                    try? FileManager.default.removeItem(at: file)
-                    continue
-                }
+            #if XENON_FEATURE_REPORT_SYNC
+            // Reapplying saved exclusions during launch must not create a fresh marker each time.
+            let marker = replay ? nil : rememberRemoval(sites, range: range)
+            #endif
+            editMonths { days in
                 var changed = false
                 for (key, day) in days where range.map({ $0.lowerBound <= day.last && day.first < $0.upperBound }) ?? true {
-                    let kept = day.sites.filter { !matches($0.key) }
-                    guard kept.count != day.sites.count else { continue }
-                    days[key]?.sites = kept
-                    changed = true
+                    let kept = day.sites.filter { !sites.matches($0.key, adult: adult) }
+                    #if XENON_FEATURE_REPORT_SYNC
+                    if let marker {
+                        days[key]?.cleared = (day.cleared ?? []) + [marker]
+                        changed = true
+                    }
+                    #endif
+                    if kept.count != day.sites.count {
+                        days[key]?.sites = kept
+                        changed = true
+                    }
                 }
-                if changed, !write(days, to: file) { try? FileManager.default.removeItem(at: file) }
+                return changed
             }
+        }
+    }
+
+    func editMonths(_ edit: (inout Month) -> Bool) {
+        save()
+        current = nil
+        for file in months() {
+            // A month that cannot be read or saved again could still name a site. One that is only locked stays:
+            // nobody can ask for this before the first unlock, but a launch in the background repeats it.
+            var days: Month
+            do { days = try read(file) } catch CocoaError.fileReadNoPermission { continue } catch {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            if edit(&days), !write(days, to: file) { try? FileManager.default.removeItem(at: file) }
         }
     }
 
     public func eraseAll() {
         queue.async { [self] in
+            #if XENON_FEATURE_REPORT_SYNC
+            stopTransfer(remove: true)
+            #endif
             current = nil
             try? FileManager.default.removeItem(at: directory)
         }
@@ -137,28 +191,41 @@ public final class BrowsingTotals: @unchecked Sendable {
     }
 
     public func summary() async -> Summary {
+        let days = await combinedDays()
+        var summary = Summary()
+        summary.days = days.count
+        for day in days.values {
+            summary.first = min(summary.first ?? day.first, day.first)
+            summary.pages += day.counts["pages", default: 0]
+            summary.tabs += day.counts["tabs", default: 0]
+            summary.popUpsBlocked += day.counts[Tally.popUpsBlocked.rawValue, default: 0]
+        }
+        return summary
+    }
+
+    func combinedDays() async -> Month {
         await withCheckedContinuation { done in
             queue.async { [self] in
-                var summary = Summary()
-                var dates = Set<String>()
-                // A backup can contain multiple recorders for the same day. Count the day once.
+                var days = Month()
                 func include(_ month: Month) {
-                    for (date, day) in month {
-                        dates.insert(date)
-                        summary.first = min(summary.first ?? day.first, day.first)
-                        summary.pages += day.counts["pages", default: 0]
-                        summary.tabs += day.counts["tabs", default: 0]
-                        summary.popUpsBlocked += day.counts[Tally.popUpsBlocked.rawValue, default: 0]
+                    days.merge(month) { left, right in
+                        var result = left
+                        result.combine(right)
+                        return result
                     }
                 }
+                #if XENON_FEATURE_REPORT_SYNC
+                for month in transfer.others.values { include(month) }
+                #endif
                 if let current { include(current.days) }
-                // Enumeration may return a relative URL for the same file we opened by absolute URL.
                 let currentPath = current?.file.standardizedFileURL.path
                 for file in months() where file.standardizedFileURL.path != currentPath {
+                    #if XENON_FEATURE_REPORT_SYNC
+                    if transfer.others[Self.identity(file)] != nil { continue }
+                    #endif
                     if let days = try? read(file) { include(days) }
                 }
-                summary.days = dates.count
-                done.resume(returning: summary)
+                done.resume(returning: days)
             }
         }
     }
@@ -209,17 +276,17 @@ public final class BrowsingTotals: @unchecked Sendable {
         }
     }
 
-    private func months() -> [URL] {
+    func months() -> [URL] {
         let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL]
         return (files ?? []).filter { $0.pathExtension == "json" }
     }
 
-    private func read(_ file: URL) throws -> Month {
+    func read(_ file: URL) throws -> Month {
         try JSONDecoder().decode(Month.self, from: Data(contentsOf: file))
     }
 
     // ponytail: rewrites the month each time, tens of kilobytes at most. Split it by day if that ever shows up.
-    private func save() {
+    func save() {
         guard let month = current, !month.saved else { return }
         current?.saved = write(month.days, to: month.file)
     }

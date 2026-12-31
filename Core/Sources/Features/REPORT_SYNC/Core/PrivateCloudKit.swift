@@ -86,14 +86,26 @@ struct CloudKeychain: FeedbackReceiptStore {
     func remove(_ key: String) throws { try KeychainItem(cloudAccount: key).remove() }
 }
 
+extension BrowsingTotals {
+    public static var accountChanged: Notification.Name { .CKAccountChanged }
+    public static var cloudAvailable: Bool { PrivateCloudKit.configured != nil }
+}
+
+extension PrivateCloudKit {
+    static var configured: Self? {
+        guard let id = Bundle.main.object(forInfoDictionaryKey: "XenonReportCloudContainer") as? String,
+              !id.isEmpty else { return nil }
+        return Self(identifier: id)
+    }
+}
+
 extension FeedbackReports {
     /// Only an explicit choice passes enable. A foreground/retry pass cannot
     /// enroll an installation. No startup work or push subscription.
     public func synchronizeReports(enable: Bool = false, rotate: Bool = false) async throws {
-        guard let identifier = Bundle.main.object(forInfoDictionaryKey: "XenonReportCloudContainer") as? String,
-              !identifier.isEmpty else { throw CloudFailure.unavailable }
+        guard let cloud = PrivateCloudKit.configured else { throw CloudFailure.unavailable }
         do {
-            try await synchronizeReports(using: PrivateCloudKit(identifier: identifier), keys: CloudKeychain(),
+            try await synchronizeReports(using: cloud, keys: CloudKeychain(),
                                          enable: enable, rotate: rotate)
         } catch let error as CloudFailure { throw error }
         catch { throw CloudFailure.unavailable }

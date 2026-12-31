@@ -425,7 +425,7 @@ final class LibraryStore {
         if id == nil {
             profile.forgetTotals(in: range)
         } else if let host = DomainName.normalize(old?.url.host) {
-            profile.forgetTotals(in: range) { $0 == host }
+            profile.forgetTotals(in: range, matching: .host(host))
         }
         var removedVisits = id == nil && clearRelatedActivity(in: range)
         profile.history = profile.history.compactMap { entry in

@@ -114,7 +114,7 @@ struct XenonPass: View {
             } else if browser.privacy.historyLocked {
                 unavailable("Unlock History to see your stats.")
             } else if !browser.profile.countsTotals {
-                unavailable("Local Browsing Stats is off.")
+                unavailable("\(SettingsPage.Control.browsingTotals) is off.")
             } else if let totals {
                 metrics(totals)
                     .padding(.horizontal, 16)

@@ -296,7 +296,7 @@ final class PrivacyController {
         profile.updateAdultSites()
         profile.invalidateSuggestions()
         guard enabled else { return }
-        profile.purgeAdultVisits()
+        profile.purgeAdultVisits(replay: false)
         for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.history) }
         profile.purgeClosedTabs()
     }
@@ -332,7 +332,7 @@ final class PrivacyController {
         browser.persist(Array(profile.unrecordedSites).sorted(), key: Keys.unrecordedSites)
         // A launch read may finish even after the user removes the new rule.
         if profile.hydrateLibrary != nil { profile.removedHosts.insert(host) }
-        profile.forgetTotals { Self.matches($0, in: [host]) }
+        profile.forgetTotals(matching: .domains([host]))
         profile.purgeUnrecordedBangs()
         profile.history.removeAll { Self.matches($0.url.host, in: [host]) }
         browser.persist(profile.history, key: Keys.history)

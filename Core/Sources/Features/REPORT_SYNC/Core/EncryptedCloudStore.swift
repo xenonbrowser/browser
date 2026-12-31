@@ -64,7 +64,8 @@ actor EncryptedCloudStore {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func name(_ id: UUID) -> String { digest(scope + "." + id.uuidString) }
+    func name(_ id: UUID) -> String { name(id.uuidString) }
+    func name(_ id: String) -> String { digest(scope + "." + id) }
 
     func currentScope() async throws -> String {
         let user = try await zone.account()

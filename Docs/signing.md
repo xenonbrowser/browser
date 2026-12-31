@@ -116,3 +116,25 @@ A retained copy cannot be enrolled under another account.
 - Record signed results separately before activation. Stop on any mismatch. Roll back by using the
   ordinary Dev override and keeping the feature in Dev. Preserve the archive, zone and keys.
   Production provisioning, schema deployment, Pipeline availability and release each need authorization.
+
+### Browsing Stats on two signed devices
+
+This is a separate signed check. The ordinary Xenon Dev build exercises the controls and shows that iCloud
+is unavailable. Only the separately provisioned build above can transfer records. Use two disposable installs
+with a dedicated test Apple Account and iCloud Keychain. Leave My Reports off.
+
+1. In Settings → Privacy & Security → History & Website Data, check both stats switches start on. Disable
+   just sync on one device. Open different pages on both, then re-enable sync. Background and reopen each
+   device. Compare the counts in Settings → About → Xenon Pass. Repeat after restoring the same backup twice.
+2. Check the original profiles combine. Give two other profiles identical names and check they remain
+   separate. Create a link code in one and enter it in the other. Check only those two profiles combine.
+3. Take one offline. Remove a visit, clear a date range, add an Unrecorded Site and enable adult exclusion
+   on the other. Reconnect in reverse order. Inspect disposable test data locally to verify matching names
+   disappear while counts remain. Verify the private database contains only opaque names and sealed payloads.
+4. Sign out, switch accounts, exhaust quota and interrupt an upload. Local recording continues. Check no
+   old data appears in the new account. Return to the first account. With sync off, try keeping and removing
+   the iCloud copy. Both keep local counts. Turning off Browsing Stats erases local counts and queues removal
+   of this recorder’s encrypted months. Verify removal on the second device after reconnecting.
+
+Keep the signed result separate from synthetic adapter tests. Record the commit, build, devices, OS versions
+and observations without account data, site names, link codes or record identifiers.

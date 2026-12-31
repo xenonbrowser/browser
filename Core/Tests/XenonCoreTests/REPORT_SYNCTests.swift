@@ -324,7 +324,7 @@ extension FeedbackTests {
     }
 }
 
-private actor TestZone: PrivateZone {
+actor TestZone: PrivateZone {
     var user = "first"
     var records = [String: CloudEntry]()
     var writes = 0
@@ -403,7 +403,7 @@ extension FeedbackTests {
     }
 }
 
-private extension TestZone {
+extension TestZone {
     func switchTo(_ id: String) { user = id }
     func failNext(_ error: CloudFailure) { failure = error }
     func replay(_ entry: CloudEntry) throws {

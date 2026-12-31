@@ -63,7 +63,7 @@ struct BrowsingTotalsTests {
             totals.add(.page(host: "other.example"), at: date, in: zone)
         }
         totals.eraseSites(in: dates[1]..<dates[1].addingTimeInterval(60))
-        totals.eraseSites(in: dates[2]..<Date.distantFuture) { $0 == "example.com" }
+        totals.eraseSites(in: dates[2]..<Date.distantFuture, matching: .host("example.com"))
         // The month being counted is read again, so an erased name does not return with the next page.
         totals.add(.page(host: "new.example"), at: dates[2], in: zone)
         await totals.finish()
@@ -124,3 +124,160 @@ struct BrowsingTotalsTests {
         #expect(try days()["2027-01-10"]?.sites == ["example.com": 2])
     }
 }
+
+#if XENON_FEATURE_REPORT_SYNC
+extension BrowsingTotalsTests {
+    @Test func twoDevicesCombineEarlierDays() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        let date = try moment("2026-01-10T15:00:00Z")
+        for client in [a, b] {
+            client.add(.page(host: "private.example"), at: date, in: zone)
+            client.add(.version("1.2"), at: date, in: zone)
+            client.add(.tab(open: client === a ? 8 : 4), at: date, in: zone)
+            await client.finish()
+        }
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        try await a.synchronize(using: cloud, keys: keys)
+        for client in [a, b] {
+            let summary = await client.summary()
+            #expect(summary.pages == 2)
+            #expect(summary.days == 1 && summary.tabs == 2)
+            let day = await client.combinedDays()["2026-01-10"]
+            #expect(day?.counts["mostTabs"] == 8)
+            #expect(day?.counts["version.1.2"] == 1)
+            #expect(day?.sites == ["private.example": 2])
+        }
+        let entries = await cloud.records
+        #expect(entries.count == 2)
+        for (name, entry) in entries {
+            #expect(name.count == 64 && name.allSatisfy(\.isHexDigit))
+            #expect(!String(decoding: entry.bytes, as: UTF8.self).contains("private.example"))
+        }
+    }
+
+    @Test func restoringTheSameBackupTwiceKeepsOneCopyOfEachMonth() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let original = directory.appending(path: "a")
+        let a = BrowsingTotals(directory: original)
+        a.add(.page(host: "old.example"))
+        try await a.synchronize(using: cloud, keys: keys)
+        for name in ["b", "c"] {
+            let copy = directory.appending(path: name)
+            try FileManager.default.copyItem(at: original, to: copy)
+            try FileManager.default.removeItem(at: copy.appending(path: "recorder"))
+            try FileManager.default.copyItem(at: directory.appending(path: "a.transfer"),
+                                             to: directory.appending(path: name + ".transfer"))
+            let restored = BrowsingTotals(directory: copy)
+            restored.add(.page(host: "new.example"))
+            try await restored.synchronize(using: cloud, keys: keys)
+            #expect(await restored.summary().pages == (name == "b" ? 2 : 3))
+        }
+        try await a.synchronize(using: cloud, keys: keys)
+        #expect(await a.summary().pages == 3)
+        #expect(await cloud.records.count == 3)
+    }
+
+    @Test func offlineErasuresReachUnseenMonthsAndSurviveReplay() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        let date = try moment("2026-01-10T15:00:00Z")
+        let later = try moment("2026-02-10T15:00:00Z")
+        for host in ["one.example", "two.exclude.example", "test.xxx", "kept.example"] {
+            b.add(.page(host: host), at: date, in: zone)
+        }
+        b.add(.page(host: "kept.example"), at: later, in: zone)
+        try await b.synchronize(using: cloud, keys: keys)
+        let first = await cloud.records
+        a.eraseSites(in: date..<date.addingTimeInterval(1), matching: .host("one.example"))
+        a.eraseSites(matching: .domains(["exclude.example"]))
+        a.eraseSites(matching: .adult)
+        a.eraseSites(in: later..<later.addingTimeInterval(1))
+        await a.finish()
+        let resumed = BrowsingTotals(directory: directory.appending(path: "a"))
+        try await resumed.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        for record in first.values { try await cloud.replay(record) }
+        try await resumed.synchronize(using: cloud, keys: keys)
+        for client in [resumed, b] {
+            let days = await client.combinedDays()
+            #expect(days["2026-01-10"]?.sites == ["kept.example": 1])
+            #expect(days["2026-02-10"]?.sites == [:])
+            #expect(await client.summary().pages == 5)
+        }
+        b.eraseSites()
+        b.add(.page(host: "after.example"), at: date, in: zone)
+        try await b.synchronize(using: cloud, keys: keys)
+        try await resumed.synchronize(using: cloud, keys: keys)
+        #expect(await resumed.combinedDays()["2026-01-10"]?.sites == ["after.example": 1])
+    }
+
+    @Test func accountAndTransportFailuresKeepNewCountsLocal() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        b.add(.page(host: "other.example"))
+        try await b.synchronize(using: cloud, keys: keys)
+        a.add(.page(host: "local.example"))
+        try await a.synchronize(using: cloud, keys: keys)
+        #expect(await a.summary().pages == 2)
+        let writes = await cloud.writes
+        await cloud.switchTo("")
+        await #expect(throws: CloudFailure.unavailable) { try await a.synchronize(using: cloud, keys: keys) }
+        #expect(await a.summary().pages == 1)
+        await cloud.switchTo("other")
+        let restored = BrowsingTotals(directory: directory.appending(path: "a"))
+        restored.add(.page(host: "later.example"))
+        let reads = await cloud.reads
+        await #expect(throws: CloudFailure.changed) { try await restored.synchronize(using: cloud, keys: keys) }
+        #expect(await cloud.reads == reads)
+        await cloud.switchTo("first")
+        await cloud.failNext(.unavailable)
+        await #expect(throws: CloudFailure.unavailable) { try await restored.synchronize(using: cloud, keys: keys) }
+        #expect(await restored.summary().pages == 2)
+        #expect(await cloud.writes == writes)
+        try await restored.synchronize(using: cloud, keys: keys)
+        #expect(await restored.summary().pages == 3)
+    }
+
+    @Test func optingOutKeepsLocalCountsAndRetriesRemovalAfterRestart() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        a.add(.page(host: "local.example"))
+        b.add(.page(host: "remote.example"))
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        a.setCloudEnabled(false)
+        a.add(.page(host: "offline.example"))
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await b.summary().pages == 2)
+        a.setCloudEnabled(false, remove: true)
+        await cloud.failNext(.unavailable)
+        await #expect(throws: CloudFailure.unavailable) { try await a.synchronize(using: cloud, keys: keys) }
+        let retry = BrowsingTotals(directory: directory.appending(path: "a"))
+        retry.setCloudEnabled(false)
+        try await retry.synchronize(using: cloud, keys: keys)
+        #expect(await retry.summary().pages == 2)
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await b.summary().pages == 1)
+        retry.setCloudEnabled(true)
+        try await retry.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await b.summary().pages == 3)
+        let stale = await cloud.records
+        retry.eraseAll()
+        try await retry.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await retry.summary().pages == 0)
+        #expect(await b.summary().pages == 1)
+        for record in stale.values { try await cloud.replay(record) }
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await b.summary().pages == 1, "Replaying retired months must not restore an erased recorder")
+    }
+}
+#endif

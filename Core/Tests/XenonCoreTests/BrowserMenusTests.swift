@@ -378,3 +378,12 @@ struct BrowserMenusTests {
         #expect(BrowserLayout.cardColumns(1, accessibilityText: true) == 1)
     }
 }
+
+#if XENON_FEATURE_REPORT_SYNC
+extension BrowserMenusTests {
+    @Test func statsSyncSearch() {
+        #expect(SettingsPage.search("sync stats").contains(.init(page: .historyData, control: "Sync Stats with iCloud")))
+        #expect(SettingsPage.search("local browsing stats").contains(.init(page: .historyData, control: "Browsing Stats")))
+    }
+}
+#endif

@@ -123,14 +123,73 @@ final class BrowserStore {
         func setCountsTotals(_ enabled: Bool) {
             setFlag(enabled, Self.totalsKey)
             if !enabled { totals.eraseAll() }
+            #if XENON_FEATURE_REPORT_SYNC
+            refreshTotals()
+            #endif
         }
 
         /// Clearing history takes the names of the sites with it and leaves the counts.
-        func forgetTotals(in range: Range<Date>? = nil, where matches: @escaping @Sendable (String) -> Bool = { _ in true }) {
-            totals.eraseSites(in: range, where: matches)
+        func forgetTotals(in range: Range<Date>? = nil, matching sites: BrowsingTotals.Sites = .all, replay: Bool = false) {
+            guard countsTotals else { return }
+            totals.eraseSites(in: range, matching: sites, replay: replay)
+            #if XENON_FEATURE_REPORT_SYNC
+            refreshTotals()
+            #endif
         }
 
-        func saveTotals() async { await totals.finish() }
+        func saveTotals() async {
+            await totals.finish()
+            #if XENON_FEATURE_REPORT_SYNC
+            refreshTotals()
+            #endif
+        }
+
+        #if XENON_FEATURE_REPORT_SYNC
+        private static let cloudKey = "xenon.browsingTotals.cloud"
+        private static let linkKey = "xenon.browsingTotals.link"
+        @ObservationIgnored private var cloudChanges: AnyCancellable?
+        @ObservationIgnored private var transferTask: Task<Void, Never>?
+        @ObservationIgnored private var transferRequested = false
+        private(set) var statsPaused = false
+        var syncsStats: Bool { flag(Self.cloudKey, unset: true) }
+        var statsLink: UUID? {
+            _ = defaultsRevision
+            return defaults.string(forKey: Self.linkKey).flatMap(UUID.init(uuidString:))
+        }
+
+        func linkStats(_ code: UUID) {
+            guard id != nil, statsLink == nil, countsTotals, syncsStats else { return }
+            defaults.set(code.uuidString, forKey: Self.linkKey)
+            defaultsRevision += 1
+            refreshTotals()
+        }
+
+        func setSyncsStats(_ enabled: Bool, remove: Bool = false) {
+            setFlag(enabled, Self.cloudKey)
+            refreshTotals(remove: remove)
+        }
+
+        /// One pass per profile, even if two windows become active together. A clear or
+        /// opt-out invalidates the suspended pass and requests a fresh reconciliation.
+        func refreshTotals(remove: Bool = false) {
+            guard !disposed, id == nil || statsLink != nil else { return }
+            totals.setCloudEnabled(countsTotals && syncsStats, remove: remove)
+            guard BrowsingTotals.cloudAvailable else { return }
+            transferRequested = true
+            guard transferTask == nil else { return }
+            transferTask = Task { [weak self] in
+                guard let self else { return }
+                defer { transferTask = nil }
+                while transferRequested, !disposed {
+                    transferRequested = false
+                    do {
+                        try await totals.synchronize(profile: statsLink)
+                        statsPaused = false
+                    } catch { statsPaused = true }
+                }
+            }
+        }
+        #endif
 
         func browsingSummary() async -> BrowsingTotals.Summary? {
             guard !disposed, countsTotals else { return nil }
@@ -148,11 +207,21 @@ final class BrowserStore {
             guard timing == nil else { return }
             count(.version(BrowserStore.version))
             timing = Task { [weak self] in
+                #if XENON_FEATURE_REPORT_SYNC
+                var sinceRefresh = 0
+                #endif
                 while true {
                     try? await Task.sleep(for: .seconds(Self.timingStep))
                     guard let self, !Task.isCancelled, windows.allObjects.contains(where: { !$0.isBackgrounded && !$0.retired })
                     else { break }
                     countTime()
+                    #if XENON_FEATURE_REPORT_SYNC
+                    sinceRefresh += Self.timingStep
+                    if sinceRefresh >= 60 {
+                        sinceRefresh = 0
+                        refreshTotals()
+                    }
+                    #endif
                 }
                 self?.timing = nil
             }
@@ -275,6 +344,9 @@ final class BrowserStore {
 
         func becameActive(_ window: BrowserStore) {
             startTiming()
+            #if XENON_FEATURE_REPORT_SYNC
+            refreshTotals()
+            #endif
             guard !activeWindows.contains(window) else { return }
             let previous = defaults.string(forKey: Keys.activeSession)
             guard previous != "disabled" else { return }
@@ -620,6 +692,17 @@ final class BrowserStore {
                 guard !adult || list != nil else { return false }
                 return !PrivacyController.excludesIcon(site, manual: unrecordedSites, adult: list, excludeAdult: adult)
             }
+            #if XENON_FEATURE_REPORT_SYNC
+            if BrowsingTotals.cloudAvailable {
+                cloudChanges = NotificationCenter.default.publisher(for: BrowsingTotals.accountChanged)
+                    .merge(with: NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification))
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] change in
+                        if change.name == BrowsingTotals.accountChanged { self?.totals.accountDidChange() }
+                        self?.refreshTotals()
+                    }
+            }
+            #endif
             memoryWarnings = NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
                 .sink { [weak self] _ in self?.trimBackgroundTabs(memoryWarning: true) }
             updateAdultSites()
@@ -671,7 +754,7 @@ final class BrowserStore {
             unrecordedSites.formUnion(saved.exclusions)
             removedHosts.formUnion(unrecordedSites)
             // A page can finish before its rule has been read.
-            if !unrecordedSites.isEmpty { forgetTotals { [unrecordedSites] in PrivacyController.matches($0, in: unrecordedSites) } }
+            if !unrecordedSites.isEmpty { forgetTotals(matching: .domains(unrecordedSites), replay: true) }
             shieldExceptions.formUnion(saved.exceptions)
             siteSettings.merge(saved.sites) { live, _ in live }
             if !clearedHistory {
@@ -795,6 +878,11 @@ final class BrowserStore {
 
         func dispose() async {
             disposed = true
+            #if XENON_FEATURE_REPORT_SYNC
+            transferTask?.cancel()
+            cloudChanges = nil
+            await transferTask?.value
+            #endif
             for work in preparingRows.values { work.cancel() }
             updateAdultSites()
             #if XENON_FEATURE_SYNC
@@ -1064,10 +1152,9 @@ final class BrowserStore {
             }
         }
 
-        func purgeAdultVisits() {
+        func purgeAdultVisits(replay: Bool = true) {
             purgeUnrecordedBangs()
-            let list = AdultSiteList.bundled.current
-            forgetTotals { list?.contains($0) ?? AdultSiteList.hasAdultTLD($0) }
+            forgetTotals(matching: .adult, replay: replay)
             let kept = history.compactMap { afterAdultPurge($0) }
             guard kept != history else { return }
             history = kept
