@@ -663,6 +663,37 @@ export function highlightSetting(features) {
   return (features ?? []).flatMap(row => row.highlights ?? []).map(page => page.record).join(" ");
 }
 
+const reportContainer = "iCloud.dev.kil.xenon";
+const cloudIdentifiers = "com.apple.developer.icloud-container-identifiers";
+const cloudEnvironment = "com.apple.developer.icloud-container-environment";
+const cloudServices = "com.apple.developer.icloud-services";
+
+export function writeCloudEntitlements(source, output, environment) {
+  const base = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", source]));
+  execFileSync("plutil", ["-convert", "xml1", "-o", output, "-"], {
+    input: JSON.stringify({ ...base, [cloudIdentifiers]: ["$(XENON_REPORT_SYNC_CONTAINER)"],
+      [cloudEnvironment]: environment, [cloudServices]: ["CloudKit"] }),
+  });
+}
+
+export function checkReportSigning(snapshot, { container, signed, extensions, profile }) {
+  const enabled = snapshot.included.includes("report_sync");
+  const clean = entitlements => !Object.keys(entitlements).some(key => key.startsWith("com.apple.developer.icloud-"));
+  requireValue(extensions.every(clean), "Unexpected CloudKit extension entitlement");
+  if (!enabled) {
+    requireValue(!container && clean(signed), "Unexpected CloudKit app entitlement or container");
+    return;
+  }
+  const expected = [reportContainer];
+  requireValue(container === reportContainer && isDeepStrictEqual(signed[cloudIdentifiers], expected) &&
+    signed[cloudEnvironment] === "Production" && isDeepStrictEqual(signed[cloudServices], ["CloudKit"]) &&
+    signed["com.apple.developer.web-browser"] === true, "Wrong My Reports app signing");
+  requireValue(isDeepStrictEqual(profile[cloudIdentifiers], expected) &&
+    profile[cloudEnvironment]?.includes("Production") &&
+    (profile[cloudServices] === "*" || profile[cloudServices]?.includes("CloudKit")) &&
+    profile["com.apple.developer.web-browser"] === true, "Wrong My Reports provisioning profile");
+}
+
 function override(features, exclusions, selected, { dev = false, snapshot, edition } = {}) {
   const active = [...selected].sort().map(id => features.get(id));
   const pages = [...features.values()].filter(feature => feature.resolution?.outcome !== "cancelled")
@@ -677,6 +708,7 @@ function override(features, exclusions, selected, { dev = false, snapshot, editi
     ["XENON_PENDING_CONDITIONS =", ...active.map(feature => flag(feature.id)), ...pages.map(page => pageFlag(page.id))].join(" ") + "\n" +
     (pages.length ? "XENON_HIGHLIGHTS = " + pages.map(page => page.record).join(" ") + "\n" : "") +
     ["XENON_EXCLUDED_FILES =", ...files].join(" ") + "\n" +
+    (snapshot && selected.has("REPORT_SYNC") ? "XENON_REPORT_SYNC_CONTAINER = " + reportContainer + "\n" : "") +
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(XENON_PENDING_CONDITIONS)\n" +
     active.map(feature => feature.config).filter(Boolean).map(file =>
       '#include "' + (dev ? file : resolve("Config", file)) + '"\n').join("");
@@ -703,8 +735,9 @@ export function buildFeatures({ generate = false, base, ids, snapshot, edition }
   }
   const active = new Set([...features.values()].filter(f => !f.resolution).map(f => f.id));
   const dev = override(features, exclusions, active, { dev: true }).config;
+  // Internal archives skip XcodeGen. SwiftPM still needs the guarded sources from the selected checkout.
+  if (generate || snapshot) generateCore(core);
   if (generate) {
-    generateCore(core);
     if (changed) writeFileSync(registry, json([...features.values()]));
     writeFileSync(generated, dev);
   } else requireValue(readFileSync(generated, "utf8") === dev, "Run pnpm xcodegen generate");
