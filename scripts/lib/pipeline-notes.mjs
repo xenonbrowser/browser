@@ -17,7 +17,7 @@ export function featureNotes(sha) {
   if (!(sha ? git(["ls-tree", "--name-only", sha, "--", catalog]) : existsSync(catalog))) return [];
   const flags = new Map(read("Config/Features.json").map(f => [f.id.toLowerCase(), f]));
   const entries = read(catalog);
-  if (!Array.isArray(entries) || entries.length > 200) throw new Error("Invalid feature notes catalog");
+  if (!Array.isArray(entries)) throw new Error("Invalid feature notes catalog");
   const ids = new Set(), launches = new Set();
   for (const entry of entries) {
     const { sourceId, featureId, testing, summary, approved } = entry;
@@ -121,7 +121,6 @@ export async function frozenNotes(identity, snapshot, installed, context) {
     if (!sourceId) throw new Error("Missing ordinary note identity");
     entries.push({ sourceId, summary, approved: true });
   }
-  if (entries.length > 200) throw new Error("Pipeline edition exceeds 200 notes");
   // Never read today's edition on retry.
   let preview = await uploadReceipt(identity, context, undefined, "edition");
   if (!preview) {

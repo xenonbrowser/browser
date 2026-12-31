@@ -1087,10 +1087,10 @@ test("a partial Store transition with two live selections suppresses availabilit
 const launch = { sourceId: "import.launch", featureId: "import", summary: "Open documents.", approved: true };
 const testing = { sourceId: "import.retry", featureId: "import", testing: "Try the private retry switch.", approved: false };
 
-function notesFixture(t, entries = [launch, testing], page) {
+function notesFixture(t, entries = [launch, testing], page, fixes = []) {
   const fixture = pipelineFixture(t, "", ["XEN-13"], {
     ".github/feature-notes.json": JSON.stringify(entries),
-    "changelog.d/XEN-13.json": JSON.stringify({ entries: [{ category: "Fixed", summary: "Close tabs." }] }),
+    "changelog.d/XEN-13.json": JSON.stringify({ entries: [{ category: "Fixed", summary: "Close tabs." }, ...fixes] }),
   }, page);
   const { identity, state, prepare, git, sha, context } = fixture;
   git("tag", "v1.5.0", sha);
@@ -1160,6 +1160,24 @@ test("an edited Pipeline delta cannot grant page approval", async t => {
   assert.match(result.whatsNew, /Open documents/u);
   assert.equal(highlightSetting(result.features), "");
 });
+
+for (const [ordinary, features] of [[235, 3], [1, 237]]) {
+  test(`large Pipeline edition preserves ${ordinary} ordinary notes and ${features} feature entries`, async t => {
+    const fixes = Array.from({ length: ordinary - 1 }, (_, i) => ({ category: "Fixed", summary: `Fix ${i}.` }));
+    const catalog = [testing, ...Array.from({ length: features - 1 }, (_, i) => ({
+      ...testing, sourceId: `index.${i}`, featureId: "index", testing: `Try index ${i}.`,
+    }))];
+    const { build, assets } = notesFixture(t, catalog, undefined, fixes);
+    const { current } = await build("1", { internal: true, delta: [testing] });
+    const { edit } = JSON.parse(assets.find(a => a.meta.name.endsWith(".edition.json")).body);
+    const changes = edit.entries.filter(row => !row.featureId);
+    assert.deepEqual(changes.map(row => row.summary), ["Close tabs.", ...fixes.map(row => row.summary)]);
+    assert.equal(new Set(edit.entries.map(row => row.sourceId)).size, ordinary + features);
+    for (const row of changes) assert.ok(current.delta.includes(row.summary + " <!-- " + row.sourceId + " -->"));
+    assert.match(current.delta, /Try the private retry switch/u);
+    assert.doesNotMatch(current.delta, /Try index/u);
+  });
+}
 
 test("Pipeline editions isolate same-version internal and public archives and freeze retries", async t => {
   const { build } = notesFixture(t);
