@@ -229,19 +229,29 @@ final class BrowserRetentionTests: XCTestCase {
         /// The files added up, so a test that runs across midnight reads the same.
         func saved() async throws -> (counts: [String: Int], sites: Set<String>) {
             await browser.profile.saveTotals()
-            struct Day: Decodable { let counts, sites: [String: Int] }
+            struct Day: Decodable {
+                let counts, sites: [String: Int]
+                let failuresBySite: [String: [String: Int]]?
+            }
             let folder = fixture.directory.appending(path: "Totals")
             let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
             let days = try files.filter { $0.pathExtension == "json" }
                 .flatMap { try JSONDecoder().decode([String: Day].self, from: Data(contentsOf: $0)).values }
-            return (days.reduce(into: [:]) { $0.merge($1.counts, uniquingKeysWith: +) }, Set(days.flatMap(\.sites.keys)))
+            var names = Set(days.flatMap(\.sites.keys))
+            for day in days { if let failures = day.failuresBySite { names.formUnion(failures.keys) } }
+            return (days.reduce(into: [:]) { $0.merge($1.counts, uniquingKeysWith: +) }, names)
         }
         for host in ["one.example", "two.example", "three.example", "later.example", "a.later.example"] { try visit(host, in: tab) }
         try visit("secret.example", in: tab)
         try visit("private.example", in: hidden)
+        for (site, owner) in [("failed.later.example", tab), ("secret.example", tab), ("private.example", hidden)] {
+            let page = try XCTUnwrap(URL(string: "https://\(site)/path?q=words"))
+            browser.count(.pageFailed(.timedOut, host: site), in: owner, at: page)
+        }
         var totals = try await saved()
         XCTAssertEqual(totals.counts["pages"], 5)
-        XCTAssertEqual(totals.sites, ["one.example", "two.example", "three.example", "later.example", "a.later.example"])
+        XCTAssertEqual(totals.counts["failed.timedOut"], 1)
+        XCTAssertEqual(totals.sites, ["one.example", "two.example", "three.example", "later.example", "a.later.example", "failed.later.example"])
 
         let one = try XCTUnwrap(browser.profile.history.first { $0.url.host == "one.example" })
         browser.library.clearHistory(in: Date.distantPast..<Date.distantFuture, only: one.id)

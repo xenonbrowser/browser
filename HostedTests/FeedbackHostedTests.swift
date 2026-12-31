@@ -423,8 +423,14 @@ final class FeedbackHostedTests: HostedView {
     func testTroubleshootingShowsLocalCrashesWithoutFillingInTheReport() async throws {
         let host = try await browser(following: false)
         let profile = host.browser.profile
-        profile.count(.page(host: "example.org"))
-        for _ in 0..<3 { profile.count(.pageFailed(.crashed)) }
+        profile.count(.page(host: "visited.example"))
+        profile.count(.pageFailed(.crashed, host: "another.example"))
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let webView = tab.displayWebView()
+        let url = try XCTUnwrap(URL(string: "https://www.Example.org/secret?query=private"))
+        let crash = NSError(domain: WKError.errorDomain, code: WKError.webContentProcessTerminated.rawValue,
+                            userInfo: [NSURLErrorFailingURLErrorKey: url])
+        for _ in 0..<3 { tab.webView(webView, didFailProvisionalNavigation: nil, withError: crash) }
         let window = try await feedbackSettings(host)
         let sheet = try frontView(in: window)
         try await settledElement("Send Feedback", in: sheet)
@@ -433,7 +439,7 @@ final class FeedbackHostedTests: HostedView {
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
         profile.forgetTotals { site in
-            guard site == "example.org" else { return false }
+            guard site == "visited.example" else { return false }
             held.fulfill()
             if !Self.signalled(release) { XCTFail("Settings waited on stats storage") }
             return false
@@ -442,7 +448,19 @@ final class FeedbackHostedTests: HostedView {
         XCTAssertTrue(HostedAccessibility.activate(link))
         try await control("Report a Problem", in: sheet)
         release.signal()
-        try await awaitElement("Pages crashed 3 times in the past 7 days.", in: window)
+        let category = try await control("Page", in: sheet, prefix: true)
+        XCTAssertEqual(category.accessibilityLabel, "Page Crashes, 4")
+        XCTAssertNil(accessible("example.org", in: sheet, prefix: true))
+        try await press("Page Crashes, 4", in: window)
+        try await settledElement("Page Crashes, 4", in: window)
+        try await value("example.org", equals: "3", in: window)
+        try await value("another.example", equals: "1", in: window)
+        profile.forgetTotals { $0 == "example.org" }
+        try await awaitCondition("Cleared site removed from Troubleshooting") {
+            self.accessible("example.org", in: sheet, prefix: true) == nil
+        }
+        try await press("Page Crashes, 4", in: window)
+        try await control("Site unavailable", in: sheet, prefix: true) { $0.accessibilityValue == "3" }
         try await press("Report a Problem", in: window)
         try await navigationBar("Report a Problem", in: window)
         XCTAssertTrue(host.feedback.draft.notes.isEmpty)

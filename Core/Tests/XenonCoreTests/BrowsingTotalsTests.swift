@@ -39,7 +39,11 @@ struct BrowsingTotalsTests {
         count(.pageFailed(.timedOut), on: today)
         count(.pageFailed(.offline), on: today)
         for _ in 0..<3 { count(.pageFailed(.crashed), on: today) }
-        #expect(await findings() == [.failures(.crashed, 3), .failures(.offline, 2)])
+        #expect(await findings() == [
+            .failures(.crashed, 3, sites: [.init(host: nil, count: 3)]),
+            .failures(.offline, 2, sites: [.init(host: nil, count: 2)]),
+            .failures(.timedOut, 1, sites: [.init(host: nil, count: 1)])
+        ])
         count(.page(host: "example.org", 1_000), on: today)
         #expect(await findings().isEmpty, "A handful of failures among many visits is not a pattern")
     }
@@ -63,7 +67,37 @@ struct BrowsingTotalsTests {
         record("2", pages: after, failures: 4, on: today)
         let findings = await totals.findings(version: "2", at: today, in: zone)
         #expect(findings.contains(.moreFailuresSinceUpdate) == expectsRise)
-        #expect(findings.last == .failures(.offline, 4 + earlierFailures))
+        let total = 4 + earlierFailures
+        #expect(findings.last == .failures(.offline, total, sites: [.init(host: nil, count: total)]))
+    }
+
+    @Test func troubleshootingKeepsSitesSeparate() async throws {
+        let totals = BrowsingTotals(directory: directory)
+        let today = try moment("2027-02-01T15:00:00Z")
+        let yesterday = try moment("2027-01-31T15:00:00Z")
+        // The first record predates site attribution. Its visits must not inherit its crashes.
+        totals.add(.page(host: "busy.example", 1_000), at: yesterday, in: zone)
+        for _ in 0..<4 { totals.add(.pageFailed(.crashed), at: yesterday, in: zone) }
+        await totals.finish()
+        let folder = try #require(files().first).deletingLastPathComponent()
+        let instant = today.timeIntervalSinceReferenceDate
+        let saved = """
+        {"2027-02-01":{"first":\(instant),"last":\(instant),"counts":{"failed.crashed":7},"sites":{},
+          "failuresBySite":{"one.example":{"crashed":4},"two.example":{"crashed":3}}}}
+        """
+        try Data(saved.utf8).write(to: folder.appending(path: "2027-02.json"))
+        func findings() async -> [BrowsingTotals.Finding] {
+            await totals.findings(version: "2", at: today, in: zone)
+        }
+        #expect(await findings() == [.failures(.crashed, 11, sites: [
+            .init(host: "one.example", count: 4), .init(host: "two.example", count: 3), .init(host: nil, count: 4)
+        ])])
+        totals.eraseSites { $0 == "one.example" }
+        #expect(await findings() == [.failures(.crashed, 11, sites: [
+            .init(host: "two.example", count: 3), .init(host: nil, count: 8)
+        ])])
+        totals.eraseSites()
+        #expect(await findings().isEmpty)
     }
 
     @Test func eachDayKeepsItsOwnCountsAcrossLaunches() async throws {

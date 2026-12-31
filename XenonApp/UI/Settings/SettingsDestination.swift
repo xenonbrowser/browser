@@ -64,7 +64,7 @@ extension SettingsView {
         case .support: SupportSettings()
         case .feedback, .troubleshooting:
             FeedbackSettings(page: page, fromPrivate: fromPrivate, reports: reports, onSendFeedback: onSendFeedback)
-                .id(browser.profile.id).id(browser.profile.totalsRevision)
+                .id(browser.profile.id).id(page == .troubleshooting ? browser.profile.totalsRevision : 0)
         case .reportNotifications:
             if reports?.visible == true { ReportNotificationSettings() }
         case .about:

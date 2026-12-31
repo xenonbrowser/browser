@@ -5,6 +5,7 @@ struct FeedbackSettings: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @State private var findings: [BrowsingTotals.Finding]?
+    @State private var expanded: String?
     let page: SettingsPage
     let fromPrivate: Bool
     let reports: FeedbackReports?
@@ -27,26 +28,42 @@ struct FeedbackSettings: View {
 
     private var troubleshooting: some View {
         Form {
-            Section {
-                if let restriction {
-                    Text(restriction)
-                } else if let findings {
-                    if findings.isEmpty {
-                        Text("No recent pattern of page failures.")
-                    } else {
-                        ForEach(findings, id: \.self) { finding in
-                            Text(finding.message).fixedSize(horizontal: false, vertical: true)
+            if let restriction {
+                Section { Text(restriction) }
+            } else if let findings {
+                if findings.isEmpty {
+                    Section { Text("No recent pattern of page failures.") }
+                } else {
+                    Section("Past 7 Days") {
+                        ForEach(findings) { finding in
+                            switch finding {
+                            case .moreFailuresSinceUpdate:
+                                Text("Pages have failed more often since you updated Xenon.")
+                            case let .failures(kind, count, sites):
+                                SettingsDisclosure(title: kind.categoryTitle, count: count, expanded: $expanded) {
+                                    ForEach(sites, id: \.host) { site in
+                                        let name = site.host ?? "Site unavailable"
+                                        LabeledContent(name, value: site.count.formatted())
+                                            .monospacedDigit()
+                                            .accessibilityElement(children: .ignore)
+                                            .accessibilityLabel(name)
+                                            .accessibilityValue(site.count.formatted())
+                                            .privacySensitive()
+                                    }
+                                }
+                            }
                         }
                     }
-                } else {
-                    ProgressView().accessibilityLabel("Checking for page failures")
                 }
+            } else {
+                Section { ProgressView().accessibilityLabel("Checking for page failures") }
             }
             if let onSendFeedback {
                 Section { sendFeedback(SettingsPage.Control.reportProblem) { onSendFeedback(.pageProblem) } }
             }
         }
         .task(id: restriction) {
+            expanded = nil
             findings = nil
             guard restriction == nil else { return }
             let result = await browser.profile.browsingFindings()
@@ -106,21 +123,15 @@ struct FeedbackSettings: View {
     }
 }
 
-private extension BrowsingTotals.Finding {
-    var message: String {
+private extension PageErrorKind {
+    var categoryTitle: String {
         switch self {
-        case .moreFailuresSinceUpdate:
-            return "Pages have failed more often since you updated Xenon."
-        case let .failures(reason, count):
-            let times = "\(count.formatted()) times in the past 7 days"
-            switch reason {
-            case .crashed: return "Pages crashed \(times)."
-            case .offline: return "Internet connection problems kept pages from loading \(times)."
-            case .notFound: return "Xenon couldn’t reach a website \(times)."
-            case .certificate: return "Xenon couldn’t make a secure connection \(times)."
-            case .timedOut: return "Xenon couldn’t connect in time \(times)."
-            case .general, nil: return "Pages failed to load \(times)."
-            }
+        case .crashed: "Page Crashes"
+        case .offline: "Internet Connection Problems"
+        case .notFound: "Sites Not Found"
+        case .certificate: "Secure Connection Problems"
+        case .timedOut: "Connection Timeouts"
+        case .general: "Other Page Failures"
         }
     }
 }

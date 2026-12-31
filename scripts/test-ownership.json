@@ -983,6 +983,7 @@
       "@widgetTheme"
     ],
     "Browser/BrowserTab": [
+      "@troubleshooting",
       "@backForward",
       "XenonTests/SessionAppearanceTests/testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance",
       "@reportFix",
@@ -1245,6 +1246,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Shared/SettingsSurface": [
+      "@troubleshooting",
       "XenonTests/SettingsHostedTests/testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch",
       "XenonTests/SupportStoreTests/testWhiteGlyphBackgrounds",
       "@lockedFeedback",

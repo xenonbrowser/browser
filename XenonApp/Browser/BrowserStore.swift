@@ -130,6 +130,7 @@ final class BrowserStore {
 
         /// Clearing history takes the names of the sites with it and leaves the counts.
         func forgetTotals(in range: Range<Date>? = nil, where matches: @escaping @Sendable (String) -> Bool = { _ in true }) {
+            totalsRevision += 1
             totals.eraseSites(in: range, where: matches)
         }
 

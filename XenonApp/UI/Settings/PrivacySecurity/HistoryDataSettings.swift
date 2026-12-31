@@ -42,10 +42,10 @@ private struct BrowsingTotalsToggle: View {
         settingToggle(SettingsPage.Control.browsingTotals, isOn: Binding { browser.profile.countsTotals } set: { on in
             if on { browser.profile.setCountsTotals(true) } else { confirming = true }
         }, """
-            Xenon counts things like pages, searches, time and the sites you visit each day, for features and \
-            troubleshooting on your device. These records stay on this device and in its backups. You can share \
-            an image of your Xenon Pass in About, including its name, date and counts. Private tabs and Unrecorded Sites are never counted, and \
-            clearing your history removes the site names.
+            Xenon counts visits and page failures by site, searches and browsing time for features and \
+            troubleshooting on this device. Stats stay here and in your backups. Private tabs and Unrecorded Sites \
+            never count. Clearing history removes site names. In About, you can share your Xenon Pass image \
+            with its name, date and counts.
             """)
         .confirmationDialog("Turn off Local Browsing Stats?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Turn Off and Erase", role: .destructive) {

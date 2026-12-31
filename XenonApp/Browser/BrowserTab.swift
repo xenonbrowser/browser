@@ -1780,7 +1780,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         controls = .shown
         snapshots.clearLaunchPicture()
         snapshots.revealPage()
-        count(.pageFailed(classified.kind))
+        let failedPage = classified.destination
+        let site = failedPage?.isWebAddress == true ? DomainName.normalize(failedPage?.host) : nil
+        count(.pageFailed(classified.kind, host: site), at: failedPage)
     }
 
     /// Regular built-in rules include saved exceptions. Private tabs use a host-free list and
