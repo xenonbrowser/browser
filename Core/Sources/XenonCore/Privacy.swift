@@ -258,6 +258,8 @@ public enum ContentBlockerRuleGenerator {
             ))
         }
 
+        // WebKit's own block lets partitioned cookies through. This rule stops them too, and cannot make an exception
+        // for a frame the user allowed.
         if settings.blockThirdPartyCookies {
             result.append(rule(
                 urlFilter: ".*",

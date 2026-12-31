@@ -574,6 +574,118 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(remaining, [older.identifier])
     }
 
+    /// The user allows every embedded site its cookies. `frame` is the frame that reported itself.
+    private final class CookieAccess: NSObject, WKScriptMessageHandler, WKUIDelegate {
+        private(set) var frame: WKFrameInfo?
+        private(set) var asked: [String] = []
+        let loaded = XCTestExpectation(description: "The embedded frame loaded")
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            frame = message.frameInfo
+            loaded.fulfill()
+        }
+
+        @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)
+        func panel(_ webView: WKWebView, domain: String, page: String, answer: @escaping (Bool) -> Void) {
+            asked.append(domain)
+            answer(true)
+        }
+    }
+
+    /// The `Cookie` headers localhost receives from a page on 127.0.0.1 that embeds it: from the frame, image and
+    /// script before the frame has access to its cookies, and from the frame once the user allowed it. `kept` is what
+    /// the frame itself can then read. Localhost has a cookie from an earlier visit, and its frame's response sets a
+    /// partitioned one.
+    private func embeddedCookies(isPrivate: Bool = false, _ prepare: (BrowserStore) -> Void = { _ in })
+        async throws -> (before: [String], after: [String], kept: String) {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture(setsCookies: [
+            "/visit": "visited=1; Path=/; Max-Age=3600",
+            "/frame": "partitioned=1; Path=/; Max-Age=3600; SameSite=None; Secure; Partitioned"
+        ]) { path in
+            switch path {
+            case "/frame": ("text/html", Data("<script>webkit.messageHandlers.embedded.postMessage(0)</script>".utf8))
+            case "/image": ("image/png", LocalPageFixture.pixel)
+            case "/script": ("text/javascript", Data())
+            default: ("text/html", Data("<p>Page</p>".utf8))
+            }
+        }
+        let page = try local.url()
+        let site = try XCTUnwrap(URL(string: "http://localhost:\(XCTUnwrap(page.port))"))
+        let browser = await fixture.browser()
+        prepare(browser)
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab(isPrivate: isPrivate)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true }
+        let access = CookieAccess()
+        view.configuration.userContentController.add(access, name: "embedded")
+        view.uiDelegate = access
+
+        // WebKit refuses access without asking until the user has interacted with the embedded site itself.
+        await completedNavigation(of: tab) { tab.load(site.appending(path: "visit")) }
+        let store = view.configuration.websiteDataStore
+        let selector = NSSelectorFromString("_logUserInteraction:completionHandler:")
+        XCTAssertTrue(store.responds(to: selector), "WebKit renamed \(selector)")
+        guard store.responds(to: selector) else { throw CancellationError() }
+        typealias Log = @convention(c) (NSObject, Selector, URL, @escaping @convention(block) () -> Void) -> Void
+        let log = unsafeBitCast(store.method(for: selector), to: Log.self)
+        await withCheckedContinuation { done in log(store, selector, site) { done.resume() } }
+
+        await completedNavigation(of: tab) { tab.load(page) }
+        _ = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.src = site + '/frame';
+            document.body.append(frame);
+            """, arguments: ["site": site.absoluteString], contentWorld: .page)
+        await fulfillment(of: [access.loaded], timeout: 15)
+        let frame = try XCTUnwrap(access.frame)
+        // The page asks for the image and script itself, after the frame has tried to keep its cookie.
+        _ = try await view.callAsyncJavaScript("""
+            for (const [tag, path] of [['img', '/image'], ['script', '/script']]) await new Promise((loaded, failed) => {
+              const element = Object.assign(document.createElement(tag), {onload: loaded, onerror: failed});
+              element.src = site + path;
+              document.body.append(element);
+            });
+            """, arguments: ["site": site.absoluteString], contentWorld: .page)
+        let kept = try await view.callAsyncJavaScript("""
+            await fetch('/before', {credentials: 'include'});
+            await document.requestStorageAccess();
+            await fetch('/after', {credentials: 'include'});
+            return document.cookie;
+            """, in: frame, contentWorld: .page)
+        XCTAssertEqual(access.asked, ["localhost"])
+        let sorted = { (cookies: String) in cookies.components(separatedBy: "; ").sorted().joined(separator: "; ") }
+        return (["/frame", "/image", "/script", "/before"].flatMap { local.sentCookies($0).map(sorted) },
+                local.sentCookies("/after").map(sorted), sorted(try XCTUnwrap(kept as? String)))
+    }
+
+    /// WebKit's own block follows the access a user grants but lets partitioned cookies through without any, so the
+    /// built-in rule stays although it also holds back the cookies of a frame that has access (XEN-590).
+    func testBlockingThirdPartyCookiesSendsNoneFromEmbeddedContent() async throws {
+        for isPrivate in [false, true] {
+            let cookies = try await embeddedCookies(isPrivate: isPrivate)
+            XCTAssertEqual(cookies.before, ["", "", "", ""], "private: \(isPrivate)")
+            XCTAssertEqual(cookies.after, [""], "private: \(isPrivate)")
+            XCTAssertEqual(cookies.kept, "visited=1", "private: \(isPrivate)")
+        }
+    }
+
+    func testAllowingThirdPartyCookiesLeavesThemToWebKit() async throws {
+        let cases: [(name: String, prepare: (BrowserStore) -> Void)] = [
+            ("setting off", { $0.profile.preferences.privacy.blockThirdPartyCookies = false }),
+            ("Shields off for the site", { $0.profile.shieldExceptions.insert("127.0.0.1") })
+        ]
+        for (name, prepare) in cases {
+            let cookies = try await embeddedCookies(prepare)
+            XCTAssertEqual(cookies.before, ["", "partitioned=1", "partitioned=1", "partitioned=1"], name)
+            XCTAssertEqual(cookies.after, ["partitioned=1; visited=1"], name)
+            XCTAssertEqual(cookies.kept, "partitioned=1; visited=1", name)
+        }
+    }
+
     func testTurningOffBuiltInRulesDetachesThemFromEveryOpenTabUntilTheyReturn() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
