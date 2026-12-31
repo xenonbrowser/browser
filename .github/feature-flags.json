@@ -23,6 +23,16 @@
         "XEN-881",
         "XEN-882"
       ]
+    },
+    {
+      "id": "contributor",
+      "name": "Contributor",
+      "rationale": "Collecting earned proof before the collection and reveal are ready would leave recipients without a usable reward.",
+      "owner": "XEN-878",
+      "activationTicket": "XEN-992",
+      "prerequisites": [
+        "XEN-879"
+      ]
     }
   ]
 }

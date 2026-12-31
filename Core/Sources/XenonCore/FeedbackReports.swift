@@ -438,6 +438,10 @@ actor ReportArchive {
         var reportSync: ReportSync?
         #endif
 
+        func accepts(_ endpoint: FeedbackEndpoint) -> Bool {
+            origin == nil || origin == endpoint.origin
+        }
+
         mutating func remove(_ id: UUID) {
             items.removeAll { $0.id == id }
             buckets?[id] = nil
@@ -573,7 +577,7 @@ actor ReportArchive {
                 return .confirmed(FeedbackConfirmation(reportId: result.reference,
                                                        droppedAttachments: result.droppedAttachments, follow: .accepted))
             }
-            guard state.origin == nil || state.origin == client.endpoint.origin else { throw FeedbackRefusal.unavailable }
+            guard state.accepts(client.endpoint) else { throw FeedbackRefusal.unavailable }
             if retry, let recorded = state.items.first(where: { $0.id == id }) {
                 return .confirmed(FeedbackConfirmation(reportId: recorded.reference,
                                                        droppedAttachments: recorded.droppedAttachments ?? 0, follow: .accepted))
@@ -619,7 +623,7 @@ actor ReportArchive {
         if state.reportSync?.enabled == true { state.reportSync?.shared.insert(item.id) }
         #endif
         if state.acknowledgement?.id == item.id || state.items.contains(where: { $0.id == item.id }) { return state }
-        guard state.origin == nil || state.origin == client.endpoint.origin else { throw FeedbackRefusal.unavailable }
+        guard state.accepts(client.endpoint) else { throw FeedbackRefusal.unavailable }
         state.origin = client.endpoint.origin
         state.acknowledgement = Acknowledgement(id: item.id, reference: item.reference,
                                                 droppedAttachments: item.droppedAttachments ?? 0)
@@ -748,6 +752,9 @@ actor ReportArchive {
         return try save(state)
     }
 
+    #if XENON_FEATURE_CONTRIBUTOR
+    var contributorVault: ContributorVault?
+    #endif
     var removedDuringRefresh: Set<UUID> = []
     // Unchanged buckets revalidate with their ETag.
     private var cache: FeedbackBuckets?
@@ -761,13 +768,17 @@ actor ReportArchive {
         #if XENON_FEATURE_REPORT_SYNC
         if readFeed { publisherCheckPending = false }
         #endif
+        #if XENON_FEATURE_CONTRIBUTOR
+        let vault = contributorVault
+        let account = vault?.identity()
+        #endif
         for id in initial.revoking {
             try Task.checkCancellation()
             try? await revoke(id)
         }
         try Task.checkCancellation()
         guard !initial.items.isEmpty else { return (try load(), false) }
-        guard readFeed, initial.origin == nil || initial.origin == client.endpoint.origin else {
+        guard readFeed, initial.accepts(client.endpoint) else {
             throw FeedbackRefusal.unavailable
         }
         var unavailable = false
@@ -792,6 +803,30 @@ actor ReportArchive {
             try Task.checkCancellation()
             guard !removedDuringRefresh.contains(item.id) else { continue }
             buckets[item.id] = reader.bucketPrefix(depth: feed.depth)
+            #if XENON_FEATURE_CONTRIBUTOR
+            if let vault, let channel {
+                // Reopen the live receipt after the last suspension for this
+                // recipient. Forget and receipt replacement cannot interleave
+                // between authentication and the device-only commit.
+                let state = try load()
+                guard let current = state.items.first(where: { $0.id == item.id }) else { continue }
+                // An upgrade or interrupted write can need this exact revision.
+                let after = current.revision == 0 ? 0 : current.revision - 1
+                guard var live = try? client.updateReader(requestId: item.id.uuidString, after: after,
+                                                          store: slot("reader", item.id)) else {
+                    unavailable = true
+                    continue
+                }
+                if let match = live.match(feed, publishers: publishers, contributorPins: vault.pins) {
+                    if let grant = match.contributor, state.accepts(client.endpoint),
+                       !current.expired(at: .now, on: channel) {
+                        try? vault.accept(grant, on: channel, account: account)
+                    }
+                    if live.revision > current.revision { matched[item.id] = (match.events, live.revision) }
+                }
+                continue
+            }
+            #endif
             if let events = reader.match(feed, publishers: publishers) {
                 matched[item.id] = (events, reader.revision)
             }
@@ -828,6 +863,10 @@ public protocol ReportAlertCenter {
 /// All regular windows share one device archive. Private composers have no reference to it.
 @MainActor @Observable
 public final class FeedbackReports {
+    #if XENON_FEATURE_CONTRIBUTOR
+    var contributorVault: ContributorVault?
+    public private(set) var isContributor = false
+    #endif
     private let archive: ReportArchive
     private let loadBuild: @Sendable () async -> ReleaseNotes.Build?
     private let loadNotes: @Sendable (ReleaseNotes.Build) async -> ReleaseNotes.Installed?
@@ -913,7 +952,7 @@ public final class FeedbackReports {
         !item.hasUpdate && (hasFix(for: item) || item.history.last?.stage == .resolved)
     }
     private let enrollmentEnabled: Bool
-    public var canEnroll: Bool { enrollmentEnabled && (state.origin == nil || state.origin == archive.client.endpoint.origin) }
+    public var canEnroll: Bool { enrollmentEnabled && state.accepts(archive.client.endpoint) }
     public var visible: Bool { canEnroll || !items.isEmpty }
     /// A wake before the first unlock can't read the archive. Only a successful
     /// load can show that nothing is followed.
@@ -978,7 +1017,20 @@ public final class FeedbackReports {
         updatePushBuckets()
     }
 
+    #if XENON_FEATURE_CONTRIBUTOR
+    private func restoreContributor() async {
+        guard let contributorVault else { return }
+        if running == nil { running = await loadBuild() }
+        if let channel = running?.channel, await archive.restoreContributor(contributorVault, on: channel) {
+            isContributor = true
+        }
+    }
+    #endif
+
     public func load() async {
+        #if XENON_FEATURE_CONTRIBUTOR
+        await restoreContributor()
+        #endif
         do {
             apply(try await archive.load())
             guard !items.isEmpty else { return }
@@ -1087,6 +1139,9 @@ public final class FeedbackReports {
         }
         guard !Task.isCancelled else { return false }
         apply(result.state)
+        #if XENON_FEATURE_CONTRIBUTOR
+        await restoreContributor()
+        #endif
         // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
         feedUnavailable = result.partial
         let changed = before != items.map(\.history)

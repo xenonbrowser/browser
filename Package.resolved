@@ -1,12 +1,12 @@
 {
-  "originHash" : "09785e159cbfc56001931d553eacdbf905dc895dc563823dac74310971b1fb39",
+  "originHash" : "174e62310c9428fb979f93c76e249366a2e7db8967abeaee0a45d9fc126a7a10",
   "pins" : [
     {
       "identity" : "feedback-intake",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MaudeCode/feedback-intake.git",
       "state" : {
-        "revision" : "c6663ab87fec911d77d0e75885fff6dfcbc7286c"
+        "revision" : "407bdfc80f2210537c2381c9e02e07746dff4bba"
       }
     },
     {

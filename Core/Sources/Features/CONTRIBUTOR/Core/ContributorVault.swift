@@ -1,0 +1,109 @@
+import CryptoKit
+import FeedbackIntakeClient
+import Foundation
+
+/// Only ReportArchive touches these slots. Neither one belongs to a report,
+/// a profile, My Reports sync or a Xenon account.
+struct ContributorVault: Sendable {
+    typealias Channel = FeedbackMilestone.Release.Channel
+    let pins: [String: Data]
+    let identity: @Sendable () -> Data?
+    let read: @Sendable (_ cloud: Bool, _ slot: String) throws -> Data?
+    let write: @Sendable (_ cloud: Bool, _ slot: String, _ value: Data) throws -> Void
+
+    private static func item(_ cloud: Bool, _ slot: String) -> KeychainItem {
+        let service = "dev.kil.xenon.contributor.v1"
+        return cloud ? KeychainItem(synchronizing: service, account: slot)
+                     : KeychainItem(service: service, account: slot)
+    }
+
+    static func device(pins: [String: Data]) -> Self {
+        Self(pins: pins, identity: {
+            guard let token = FileManager.default.ubiquityIdentityToken else { return nil }
+            return try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false)
+        }, read: { try item($0, $1).read() }, write: { try item($0, $1).replace(with: $2) })
+    }
+
+    // A retry is bound to this exact proof and the original device's iCloud
+    // identity. Neither the token nor the retry marker goes into iCloud.
+    private struct Local: Codable {
+        let proof: String
+        var retry: Data?
+
+        func binding(_ token: Data?) -> Data? {
+            token.map { Data(SHA256.hash(data: Data(proof.utf8) + $0)) }
+        }
+    }
+
+    private func verified(_ proof: String, on channel: Channel) -> Bool {
+        FeedbackContributorGrant(restoring: proof, pins: pins)?.channels.contains(channel) == true
+    }
+
+    /// An empty or locked cloud slot cannot revoke access. A restored copy is
+    /// never a source for uploads, even after signing in to a different account.
+    func restore(on channel: Channel) throws -> Bool {
+        // A grant earned on one channel can cover the other too. Check the
+        // signed channels, never infer eligibility from a slot name.
+        let slots: [Channel] = [channel, channel == .store ? .testflight : .store]
+        for source in slots {
+            guard let data = try read(false, source.rawValue),
+                  let local = try? JSONDecoder().decode(Local.self, from: data),
+                  verified(local.proof, on: channel) else { continue }
+            if let pending = local.retry, pending == local.binding(identity()) {
+                try? publish(local, on: source)
+            }
+            return true
+        }
+        let account = identity()
+        for source in slots {
+            guard let data = try? read(true, source.rawValue), let proof = String(data: data, encoding: .utf8),
+                  verified(proof, on: channel), identity() == account else { continue }
+            try write(false, channel.rawValue, JSONEncoder().encode(Local(proof: proof)))
+            return true
+        }
+        return false
+    }
+
+    /// Commit locally first so interruption or Forget cannot lose the award.
+    /// The OS owns Keychain delivery. Without an identity token we may submit
+    /// the live grant once, but can never safely retry from a cached copy.
+    func accept(_ grant: FeedbackContributorGrant, on channel: Channel, account: Data?) throws {
+        guard grant.channels.contains(channel), try !restore(on: channel) else { return }
+        var local = Local(proof: grant.proof)
+        local.retry = local.binding(account)
+        try write(false, channel.rawValue, JSONEncoder().encode(local))
+        if identity() == account { try? publish(local, on: channel) }
+    }
+
+    private func publish(_ local: Local, on channel: Channel) throws {
+        let slot = channel.rawValue
+        let bytes = Data(local.proof.utf8)
+        let existing = try read(true, slot)
+        if existing.map({ verified(String(decoding: $0, as: UTF8.self), on: channel) }) != true {
+            guard local.retry == local.binding(identity()) else { return }
+            try write(true, slot, bytes)
+            guard try read(true, slot) == bytes else { return }
+        }
+        if local.retry != nil {
+            try write(false, slot, JSONEncoder().encode(Local(proof: local.proof)))
+        }
+    }
+}
+
+extension FeedbackReports {
+    /// The signed app supplies the verification keys. Never consult defaults,
+    /// links or a preview publisher for them.
+    public func enableContributor() {
+        guard let pins = Bundle.main.object(forInfoDictionaryKey: "XenonContributorPins") as? [String: Data],
+              !pins.isEmpty else { return }
+        contributorVault = .device(pins: pins)
+    }
+}
+
+extension ReportArchive {
+    func restoreContributor(_ vault: ContributorVault, on channel: ContributorVault.Channel) -> Bool {
+        let earned = (try? vault.restore(on: channel)) == true
+        contributorVault = earned ? nil : vault
+        return earned
+    }
+}

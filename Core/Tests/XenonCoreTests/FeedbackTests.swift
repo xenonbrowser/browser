@@ -23,7 +23,13 @@ final class StubTransport: @unchecked Sendable {
     var duringNegotiation: (@MainActor @Sendable () throws -> Void)?
     var duringFeed: (@MainActor @Sendable () async -> Void)?
     var duringReport: (@MainActor @Sendable () async throws -> Void)?
-    var depth = 0
+    private var pages: [String: Data] = [:]
+
+    /// Non-root buckets are fetched concurrently. Serve by identity, never arrival order.
+    func serveBuckets(_ prefixes: Set<String>) throws {
+        let values = try Dictionary(uniqueKeysWithValues: prefixes.map { ($0, try bucketPage(bucket: $0).0) })
+        lock.withLock { pages = values }
+    }
     private var failures: [URLError.Code]
 
     init(_ responses: [(Data, Int, [String: String])], failures: [URLError.Code] = []) {
@@ -47,8 +53,13 @@ final class StubTransport: @unchecked Sendable {
         let next = try lock.withLock { () -> (Data, Int, [String: String]) in
             requests.append(request)
             if !failures.isEmpty { throw URLError(failures.removeFirst()) }
-            // Every feed read starts with the depth. Tests queue only bucket pages.
+            let depth = pages.keys.first?.count ?? 0
             if request.url?.lastPathComponent == "buckets" { return (Data(#"{"depth":\#(depth)}"#.utf8), 200, [:]) }
+            if request.isBucketPage, depth > 0 {
+                guard let name = request.url?.lastPathComponent, name.first == "p",
+                      let page = pages[String(name.dropFirst())] else { throw URLError(.badURL) }
+                return (page, 200, [:])
+            }
             precondition(!responses.isEmpty, "Unexpected request: \(request.url?.path ?? "")")
             return responses.removeFirst()
         }
@@ -73,7 +84,7 @@ private extension URLRequest {
     var isBucketPage: Bool { url?.deletingLastPathComponent().lastPathComponent == "buckets" }
 }
 
-/// A depth-0 bucket page: `envelopes` padded with dummies to 64, as intake serves it.
+/// A bucket page: `envelopes` padded with dummies to 64, as intake serves it.
 private func bucketPage(_ envelopes: [[String: Any]] = [], bucket: String = "") throws -> (Data, Int, [String: String]) {
     let dummies = (envelopes.count..<64).map { _ -> [String: Any] in
         ["version": 1, "keyId": "test",
@@ -1089,6 +1100,9 @@ extension FeedbackTests {
                                           loadBuild: { install?.build }, loadNotes: { _ in install?.release },
                                           presentable: { alerts?.notice($0) }, alerts: alerts,
                                           timeout: { try await deadline.wait() })
+            #if XENON_FEATURE_CONTRIBUTOR
+            reports.contributorVault = publisher?.vault
+            #endif
             await reports.load()
             return XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
                                       defaults: defaults, directory: directory, reports: reports)
@@ -1886,7 +1900,6 @@ extension FeedbackTests {
             let reports = try XCTUnwrap(store.reports)
             XCTAssertEqual(reports.buckets(), [""], "The empty prefix covers a follow until a feed read learns its bucket")
             // The leading bits of SHA-256 over each receipt's raw public key, as feedback-feed.md defines.
-            transport.depth = 6
             let buckets = try follows(transport).map { request -> String in
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
                 var key = try XCTUnwrap((body["follow"] as? [String: Any])?["publicKey"] as? String)
@@ -1896,16 +1909,18 @@ extension FeedbackTests {
                 return String((0..<6).map { digest[$0 / 8] & (0x80 >> ($0 % 8)) == 0 ? "0" : "1" })
             }
             let fetched = Set(buckets).sorted()
-            transport.append(try fetched.map { try bucketPage(bucket: $0) })
+            try transport.serveBuckets(Set(buckets))
             await reports.refresh()
             XCTAssertFalse(reports.unavailable)
-            XCTAssertEqual(transport.requests.filter { $0.httpMethod == "GET" }.map { $0.url?.path },
-                           ["/v1/apps/xenon/buckets"] + fetched.map { "/v1/apps/xenon/buckets/p" + $0 })
+            let paths = transport.requests.filter { $0.httpMethod == "GET" }.map { $0.url?.path ?? "" }
+            XCTAssertEqual(paths.first, "/v1/apps/xenon/buckets")
+            XCTAssertEqual(paths.dropFirst().sorted(), fetched.map { "/v1/apps/xenon/buckets/p" + $0 })
             XCTAssertEqual(reports.buckets(), Set(buckets))
             let forgotten = try XCTUnwrap(reports.items.first)
             transport.append([(Data(#"{"status":"revoked"}"#.utf8), 200, [:])])
             _ = await reports.forget(forgotten)
             XCTAssertEqual(reports.buckets(), Set(buckets.prefix(2)), "Forget drops the report's bucket")
+            await reports.refresh() // Join the revocation before reopening the same archive.
             let reopened = await launch()
             XCTAssertEqual(reopened.reports?.buckets(), Set(buckets.prefix(2)))
         }
@@ -2084,6 +2099,9 @@ extension FeedbackTests {
 
 /// Seals feed envelopes with a pinned publisher, as the intake service does.
 struct TestPublisher {
+    #if XENON_FEATURE_CONTRIBUTOR
+    var vault: ContributorVault?
+    #endif
     let key = P256.KeyAgreement.PrivateKey()
     static let fix = ["channel": "testflight", "version": "1.10.0", "build": "9",
                       "note": "note-0123456789abcdef0123456789abcdef"]
@@ -2100,20 +2118,24 @@ struct TestPublisher {
     }
 
     /// One feed page with a snapshot of `stages` for each followed request.
-    func page(_ generation: UInt32, _ stages: [String], for requests: [URLRequest]) throws -> (Data, Int, [String: String]) {
+    func page(_ generation: UInt32, _ stages: [String], for requests: [URLRequest],
+              award: ((Data) throws -> String)? = nil) throws -> (Data, Int, [String: String]) {
         let envelopes = try requests.compactMap { request -> [String: Any]? in
             guard let body = request.httpBody,
                   let follow = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["follow"] as? [String: Any],
                   let encoded = follow["publicKey"] as? String else { return nil }
             var base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
-            var sender = try HPKE.Sender(recipientKey: P256.KeyAgreement.PublicKey(x963Representation: XCTUnwrap(Data(base64Encoded: base64))),
+            let recipient = try XCTUnwrap(Data(base64Encoded: base64))
+            var sender = try HPKE.Sender(recipientKey: P256.KeyAgreement.PublicKey(x963Representation: recipient),
                                          ciphersuite: .P256_SHA256_AES_GCM_256,
                                          info: Data("feedback-update/v1\nxenon\ntest".utf8), authenticatedBy: key)
-            let snapshot = try JSONSerialization.data(withJSONObject: [
+            var payload: [String: Any] = [
                 "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
                 "events": Self.events(stages)
-            ])
+            ]
+            payload["contributor"] = try award?(recipient)
+            let snapshot = try JSONSerialization.data(withJSONObject: payload)
             var message = try JSONSerialization.data(withJSONObject: ["revision": generation, "payload": snapshot.base64EncodedString()])
             message.append(Data(repeating: 32, count: 3056 - message.count))
             return ["version": 1, "keyId": "test", "enc": sender.encapsulatedKey.base64EncodedString(),

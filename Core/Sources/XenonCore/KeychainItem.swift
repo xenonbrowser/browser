@@ -17,11 +17,14 @@ public struct KeychainItem {
 
     private var synchronizable = false
 
+    init(synchronizing service: String, account: String) {
+        self.init(service: service, account: account, accessibility: kSecAttrAccessibleWhenUnlocked)
+        synchronizable = true
+    }
+
     #if XENON_FEATURE_REPORT_SYNC
     init(cloudAccount: String) {
-        self.init(service: "dev.kil.xenon.dev.private-cloud.v1", account: cloudAccount,
-                  accessibility: kSecAttrAccessibleWhenUnlocked)
-        synchronizable = true
+        self.init(synchronizing: "dev.kil.xenon.dev.private-cloud.v1", account: cloudAccount)
     }
     #endif
 

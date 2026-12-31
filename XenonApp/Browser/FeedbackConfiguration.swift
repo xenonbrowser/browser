@@ -90,6 +90,9 @@ struct FeedbackConfiguration {
             #if XENON_FEATURE_REPORT_SYNC
             reports?.configureReportSync()
             #endif
+            #if XENON_FEATURE_CONTRIBUTOR
+            if !preview { reports?.enableContributor() }
+            #endif
         } else {
             reports = nil
         }
