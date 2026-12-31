@@ -1,0 +1,4 @@
+// Only for a provisioned Xenon Dev two-device validation build.
+#include "Dev.xcconfig"
+APP_ENTITLEMENTS_FILE = $(REPORT_CLOUD_DEV_ENTITLEMENTS)
+XENON_REPORT_SYNC_CONTAINER = $(REPORT_CLOUD_DEV_CONTAINER)

@@ -1339,6 +1339,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.kil.xenon$(APP_IDENTIFIER_SUFFIX)";
 				PRODUCT_NAME = Xenon;
 				PROVISIONING_PROFILE_SPECIFIER = "$(APP_PROFILE_SPECIFIER)";
+				REPORT_CLOUD_DEV_CONTAINER = iCloud.dev.kil.xenon.dev;
+				REPORT_CLOUD_DEV_ENTITLEMENTS = node_modules/.cache/ReportCloud.entitlements;
 				SDKROOT = iphoneos;
 				SHRINK_APP_ICONS = YES;
 				SUPPORTS_MACCATALYST = NO;
@@ -1446,6 +1448,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.kil.xenon$(APP_IDENTIFIER_SUFFIX)";
 				PRODUCT_NAME = Xenon;
 				PROVISIONING_PROFILE_SPECIFIER = "$(APP_PROFILE_SPECIFIER)";
+				REPORT_CLOUD_DEV_CONTAINER = iCloud.dev.kil.xenon.dev;
+				REPORT_CLOUD_DEV_ENTITLEMENTS = node_modules/.cache/ReportCloud.entitlements;
 				SDKROOT = iphoneos;
 				SHRINK_APP_ICONS = NO;
 				SUPPORTS_MACCATALYST = NO;

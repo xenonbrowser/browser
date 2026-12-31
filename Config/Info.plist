@@ -147,6 +147,8 @@
 	<true/>
 	<key>XenonBrowserEntitlements</key>
 	<string>$(CODE_SIGN_ENTITLEMENTS)</string>
+	<key>XenonReportCloudContainer</key>
+	<string>$(XENON_REPORT_SYNC_CONTAINER)</string>
 	<key>XenonFeedbackFollowing</key>
 	<string>$(XENON_FEEDBACK_FOLLOWING)</string>
 	<key>XenonFeedbackPublishers</key>

@@ -40,6 +40,9 @@ struct ReportTransfer: Sendable {
 /// revision and both capabilities, including after a successful revocation.
 struct ReportSync: Codable, Sendable {
     var enabled = false
+    // Detaching keeps the local copy bound to its original account.
+    var scope: String?
+    var consent: UUID?
     var shared: Set<UUID> = []
     var reportSyncTombstones: [UUID: ReportTransfer.Deletion]?
 
@@ -63,10 +66,19 @@ extension ReportArchive {
         return state
     }
 
-    func setReportSync(_ enabled: Bool) throws -> State {
+    func requireConsent(_ consent: UUID) throws {
+        let sync = try transferable().reportSync
+        guard sync?.enabled == true, sync?.consent == consent else { throw CloudFailure.changed }
+    }
+
+    func setReportSync(_ enabled: Bool, scope: String? = nil) throws -> State {
         var state = try enabled ? transferable() : load()
-        guard (state.reportSync?.enabled ?? false) != enabled else { return state }
         var sync = state.reportSync ?? ReportSync()
+        if let scope {
+            guard sync.scope == nil || sync.scope == scope else { throw CloudFailure.changed }
+            sync.scope = scope
+        } else if sync.enabled == enabled { return state }
+        sync.consent = enabled && scope != nil ? UUID() : nil
         sync.enabled = enabled
         if enabled { sync.shared.formUnion(state.items.map(\.id)) }
         state.reportSync = sync

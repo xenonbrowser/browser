@@ -2,7 +2,7 @@
 // Runs the pinned XcodeGen (scripts/pinned-releases.cjs). Contributors run `pnpm xcodegen generate` and CI runs it in
 // .github/actions/setup-ios.
 const { execFileSync } = require("node:child_process");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { install } = require("./pinned-releases.cjs");
 
@@ -13,6 +13,19 @@ if (require.main === module) {
     const { settings, targets, configFiles } = require("./lib/features.mjs").buildFeatures({ generate: true });
     const binary = install("XcodeGen");
     execFileSync("scripts/third-party.sh", ["--build"], { stdio: "inherit", cwd: root });
+    // Derive the separately provisioned CloudKit Dev profile from the ordinary
+    // development entitlements. Neither distribution nor normal Dev selects it.
+    if (existsSync("Config/Development.entitlements")) {
+      const base = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", "Config/Development.entitlements"]));
+      execFileSync("plutil", ["-convert", "xml1", "-o", "node_modules/.cache/ReportCloud.entitlements", "-"], {
+        input: JSON.stringify({
+          ...base,
+          "com.apple.developer.icloud-container-identifiers": ["$(XENON_REPORT_SYNC_CONTAINER)"],
+          "com.apple.developer.icloud-container-environment": "Development",
+          "com.apple.developer.icloud-services": ["CloudKit"],
+        }),
+      });
+    }
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
     const inputs = new Set(["scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "package.json"]);
     const { packages, filters, adultSites } = require("./third-party.json");
