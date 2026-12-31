@@ -100,10 +100,14 @@ final class LibraryUITests: BrowserUITests {
         drag(cedar, to: atlas, 0.1)
         XCTAssertTrue(settles { cedar.frame.minY < atlas.frame.minY && atlas.frame.minY < birch.frame.minY },
                       "A bookmark dropped between two rows stays there")
-        drag(atlas, to: folder, 0.5)
-        XCTAssertTrue(atlas.disappears(), "A bookmark dropped on a closed folder goes into it")
+        app.buttons["Bookmark options"].tap()
+        app.buttons["Select Bookmarks"].tap()
+        atlas.tap()
+        birch.tap()
+        drag(birch, to: folder, 0.5)
+        XCTAssertTrue(atlas.disappears(), "Dragging one selected bookmark onto a closed folder takes the others along")
+        XCTAssertTrue(birch.disappears())
         folder.tap()
-        XCTAssertTrue(settles { atlas.exists && folder.frame.minY < atlas.frame.minY && atlas.frame.minY < cedar.frame.minY })
-        XCTAssertTrue(birch.exists)
+        XCTAssertTrue(settles { atlas.exists && atlas.frame.minY < birch.frame.minY && birch.frame.minY < cedar.frame.minY })
     }
 }

@@ -31,9 +31,8 @@ struct FavoriteEditor: View {
                 if bookmark != nil {
                     Section { fields }
                     Picker("Folder", selection: Binding(get: { bookmark?.path ?? [] }, set: { bookmark?.path = $0 })) {
-                        Text("Bookmarks").tag(Bookmark.Path())
-                        ForEach(browser.profile.folders, id: \.self) { path in
-                            Text(path.map(\.label).joined(separator: " › ")).tag(path)
+                        ForEach([[]] + browser.profile.folders, id: \.self) { path in
+                            Text(LibraryRows.name(of: path)).tag(path)
                         }
                     }
                 } else {

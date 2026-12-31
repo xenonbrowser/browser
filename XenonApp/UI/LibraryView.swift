@@ -49,20 +49,19 @@ extension View {
 /// row lifts, and the menu then takes the finger that was about to drag.
 private struct RowMenu<Actions: View>: ViewModifier {
     @Environment(\.browserTheme) private var theme
+    @Environment(\.picksRows) private var picksRows
     let title: String
     @ViewBuilder let actions: () -> Actions
 
     func body(content: Content) -> some View {
         HStack(spacing: 0) {
             // A list row gives every tap to its first button unless each has a style of its own.
-            content.buttonStyle(.borderless)
-            Menu(content: actions) {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            content.buttonStyle(.borderless).multilineTextAlignment(.leading)
+            if !picksRows {
+                BrowserMenuControl(title: "Actions for \(title)", symbol: "ellipsis", items: actions)
+                    .foregroundStyle(theme.detailInk)
+                    .padding(.trailing, -12)
             }
-            .foregroundStyle(theme.detailInk)
-            .accessibilityLabel("Actions for \(title)")
-            .help("Actions")
-            .padding(.trailing, -12)
         }
     }
 }
@@ -344,12 +343,16 @@ struct LibraryList: View {
     /// The folder that will hold the one being named.
     @State private var parent: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
+    /// The picked rows that go into the folder being named.
+    @State private var filling: [LibraryRows.BookmarkRow] = []
     @State private var folderName = ""
     @State private var naming = false
-    @State private var deleting: (folder: Bookmark.Path, question: String) = ([], "")
+    @State private var deleting: (rows: [LibraryRows.BookmarkRow], question: String) = ([], "")
     @State private var confirmsDelete = false
     @State private var drags = RowDrags()
     @State private var target: DropTarget?
+    /// Nil until Select is chosen.
+    @State private var picked: BookmarkSelection?
 
     /// What a row held over the list would do if it were let go.
     private enum DropTarget: Equatable { case into(Bookmark.Path), line(Int, depth: Int) }
@@ -405,22 +408,33 @@ struct LibraryList: View {
 
     private func folderRow(_ path: Bookmark.Path, @ViewBuilder moves: () -> some View) -> some View {
         let isOpen = openFolders.contains(path)
-        return LibraryRow(title: Text(path.last?.label ?? ""), symbol: "folder") {
-            if isOpen { openFolders.remove(path) } else { openFolders.insert(path) }
+        let name = path.last?.label ?? "", chevron = isOpen ? "chevron.down" : "chevron.forward"
+        func toggle() { if isOpen { openFolders.remove(path) } else { openFolders.insert(path) } }
+        return HStack(spacing: 0) {
+            LibraryRow(title: Text(name), symbol: "folder") {
+                if picked == nil { toggle() } else { pick(.folder(path)) }
+            }
+            .accessory(picked == nil ? chevron : nil)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityActions(moves)
+            .accessibilityAddTraits(picked?.contains(.folder(path)) == true ? .isSelected : [])
+            .buttonStyle(.borderless)
+            if picked != nil {
+                BrowserControl(title: "\(isOpen ? "Close" : "Open") \(name)", symbol: chevron, feedback: .silent, action: toggle)
+                    .foregroundStyle(theme.tint)
+                    .padding(.trailing, -12)
+            }
         }
-        .accessory(isOpen ? "chevron.down" : "chevron.forward")
-        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        .accessibilityActions(moves)
-        .modifier(RowMenu(title: path.last?.label ?? "") {
+        .modifier(RowMenu(title: name) {
             if path.count < 64 {
                 Button("New Folder Inside", systemImage: "folder.badge.plus") { nameFolder(in: path) }
             }
             Button("Rename Folder", systemImage: "pencil") { nameFolder(in: Array(path.dropLast()), replacing: path) }
-            Button("Delete Folder", systemImage: "trash", role: .destructive) { deleteFolder(path) }
+            Button("Delete Folder", systemImage: "trash", role: .destructive) { delete([.folder(path)]) }
         })
         .swipeActions {
             // A destructive role would take the row away while its question is still open.
-            Button("Delete", systemImage: "trash") { deleteFolder(path) }.tint(.red)
+            Button("Delete", systemImage: "trash") { delete([.folder(path)]) }.tint(.red)
         }
         .background {
             if target == .into(path) {
@@ -429,26 +443,59 @@ struct LibraryList: View {
         }
     }
 
-    /// The middle of a folder takes a row in. Everywhere else a row goes into the nearest gap.
-    private func drop(_ row: LibraryRows.BookmarkRow, at height: CGFloat, of index: Int, in rows: [LibraryRows.BookmarkRow])
+    /// The middle of a folder takes rows in. Everywhere else they go into the nearest gap.
+    private func drop(_ dragged: [LibraryRows.BookmarkRow], at height: CGFloat, of index: Int, in rows: [LibraryRows.BookmarkRow])
         -> (target: DropTarget, place: LibraryRows.Place)? {
-        guard rows.indices.contains(index), !rows[index].belongs(to: row) else { return nil }
+        guard rows.indices.contains(index), !BookmarkSelection(dragged).contains(rows[index]) else { return nil }
         if case .folder(let path) = rows[index], 0.25...0.75 ~= height {
-            guard row.parent != path else { return nil }
+            guard dragged.contains(where: { $0.parent != path }) else { return nil }
             return (.into(path), .init(parent: path, line: index))
         }
-        return LibraryRows.place(row, above: height < 0.5 ? index : index + 1, in: rows, open: openFolders)
+        return LibraryRows.place(dragged, above: height < 0.5 ? index : index + 1, in: rows, open: openFolders)
             .map { (.line($0.line, depth: $0.parent.count), $0) }
     }
 
-    private func move(_ row: LibraryRows.BookmarkRow, to place: LibraryRows.Place) {
-        withAnimation(motion) { browser.library.move(row, into: place.parent, before: place.next) }
+    private func move(_ rows: [LibraryRows.BookmarkRow], into parent: Bookmark.Path, before next: [LibraryRows.BookmarkRow] = []) {
+        withAnimation(motion) {
+            browser.library.move(rows, into: parent, before: next)
+            if let row = rows.first, picked?.contains(row) == true { picked = nil }
+        }
+    }
+
+    private func pick(_ row: LibraryRows.BookmarkRow) {
+        guard let all = browser.profile.rootRows[.bookmarks] else { return }
+        browser.haptics.action { picked?.toggle(row, in: all) }()
+    }
+
+    private var pickedRows: [LibraryRows.BookmarkRow] {
+        browser.profile.rootRows[.bookmarks].flatMap { picked?.rows(in: $0) } ?? []
+    }
+
+    /// A picked row takes the others with it. A search shows no gaps to drop into.
+    private func dragged(with row: LibraryRows.BookmarkRow) -> [LibraryRows.BookmarkRow] {
+        guard query.isEmpty else { return [] }
+        return picked?.contains(row) == true ? pickedRows : [row]
     }
 
     /// One step for `MoveActions`, nil when there is none that way.
     private func step(_ row: LibraryRows.BookmarkRow, above index: Int, in rows: [LibraryRows.BookmarkRow]) -> (() -> Void)? {
-        guard query.isEmpty, let place = LibraryRows.place(row, above: index, in: rows, open: openFolders) else { return nil }
-        return { move(row, to: place) }
+        guard query.isEmpty, let place = LibraryRows.place([row], above: index, in: rows, open: openFolders) else { return nil }
+        return { move([row], into: place.parent, before: place.next) }
+    }
+
+    private func mark(_ isPicked: Bool) -> some View {
+        SelectionMark(picked: isPicked).font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).tint(theme.tint)
+            .transition(.move(edge: .leading).combined(with: .opacity))
+    }
+
+    /// What goes under the finger: small enough to see the row it is over.
+    private func dragLabel(_ title: String, _ symbol: String, _ isPicked: Bool) -> some View {
+        let count = isPicked ? picked?.count ?? 1 : 1
+        return Label(count > 1 ? "\(count) items" : title, systemImage: count > 1 ? "square.stack" : symbol)
+            .font(.body.weight(.semibold)).foregroundStyle(theme.ink)
+            .lineLimit(1).frame(maxWidth: 260).fixedSize(horizontal: false, vertical: true)
+            .padding(14)
+            .background(theme.panel)
     }
 
     @ViewBuilder private func dropLine(at index: Int, under depth: Int) -> some View {
@@ -458,22 +505,33 @@ struct LibraryList: View {
         }
     }
 
-    private func nameFolder(in parent: Bookmark.Path, replacing old: Bookmark.Path? = nil) {
+    private func nameFolder(in parent: Bookmark.Path, replacing old: Bookmark.Path? = nil,
+                            filling rows: [LibraryRows.BookmarkRow] = []) {
         self.parent = parent
         renaming = old
+        filling = rows
         folderName = old?.last?.name ?? ""
         naming = true
     }
 
-    /// An empty folder goes at once. Anything else is counted and asked about.
-    private func deleteFolder(_ path: Bookmark.Path) {
+    /// One bookmark or empty folder goes at once. Anything more is counted and asked about.
+    private func delete(_ rows: [LibraryRows.BookmarkRow]) {
         Task {
-            guard let (pages, folders) = await browser.library.contents(ofFolder: path) else { return }
-            guard pages + folders > 0 else { return browser.library.removeFolder(path) }
-            let (count, noun) = pages > 0 ? (pages, "bookmark") : (folders, "folder")
-            deleting = (path, "Delete “\(path.last?.label ?? "")” and its \(count.formatted()) \(noun)\(count == 1 ? "" : "s")?")
+            guard let (pages, folders) = await browser.library.contents(of: rows) else { return }
+            guard pages + folders > 1 else { return remove(rows) }
+            if rows.count == 1, case .folder(let path) = rows[0] {
+                let inside = LibraryRows.summary(bookmarks: pages, folders: pages > 0 ? 0 : folders - 1)
+                deleting = (rows, "Delete “\(path.last?.label ?? "")” and its \(inside)?")
+            } else {
+                deleting = (rows, "Delete \(LibraryRows.summary(bookmarks: pages, folders: folders))?")
+            }
             confirmsDelete = true
         }
+    }
+
+    private func remove(_ rows: [LibraryRows.BookmarkRow]) {
+        browser.library.remove(rows)
+        if let row = rows.first, picked?.contains(row) == true { picked = nil }
     }
 
     nonisolated static func matches(_ query: String, _ title: String, _ address: String) -> Bool {
@@ -544,7 +602,10 @@ struct LibraryList: View {
                         .id(kind)
                         .transition(.opacity)
                         .safeAreaInset(edge: .bottom) {
-                            if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                            VStack(spacing: 0) {
+                                if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                                if picked != nil { selectionBar.padding(.bottom, 8) }
+                            }
                         }
                         .animation(motion, value: browser.library.notice?.id)
                     if filtering {
@@ -558,6 +619,7 @@ struct LibraryList: View {
             }
             .animation(motion, value: filtering)
             .animation(motion, value: sorting)
+            .animation(motion, value: picked == nil)
             .animation(motion, value: openFolders)
         }
         .task(id: request) {
@@ -572,7 +634,13 @@ struct LibraryList: View {
             filtered = (request, rows)
         }
         // The list below .id(kind) is replaced before it can observe a collection change.
-        .onChange(of: kind) { sorting = false }
+        .onChange(of: kind) {
+            sorting = false
+            picked = nil
+        }
+        .onChange(of: browser.profile.libraryRevision) {
+            picked?.keep(browser.profile.bookmarks, browser.profile.folders)
+        }
         .onChange(of: locked) {
             if locked {
                 filtering = false
@@ -594,12 +662,13 @@ struct LibraryList: View {
             Button("Save") {
                 browser.library.saveFolder(trimmed, under: parent, replacing: renaming)
                 if renaming == nil && !parent.isEmpty { openFolders.insert(parent) }
+                if !filling.isEmpty { move(filling, into: parent + [Bookmark.Folder(trimmed)]) }
             }
             .disabled(trimmed.isEmpty || browser.profile.folders.contains(parent + [Bookmark.Folder(trimmed)]))
         }
         .alert(deleting.question, isPresented: $confirmsDelete) {
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { browser.library.removeFolder(deleting.folder) }
+            Button("Delete", role: .destructive) { remove(deleting.rows) }
         }
         .confirmationDialog("Clear all recently closed tabs?",
                             isPresented: $confirmsClear, titleVisibility: .visible) {
@@ -645,8 +714,9 @@ struct LibraryList: View {
             openFolders = Set(openFolders.map(follow))
             parent = follow(parent)
             renaming = renaming.map(follow)
-            // The question named this folder. Another one can take its old place before the answer.
-            if moved(deleting.folder) != deleting.folder { confirmsDelete = false }
+            picked?.follow(follow)
+            // The question counted these folders. Another one can take an old place before the answer.
+            for case .folder(let path) in deleting.rows where moved(path) != path { confirmsDelete = false }
         }
         .safeAreaInset(edge: .top) {
             if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
@@ -709,26 +779,86 @@ struct LibraryList: View {
         }
     }
 
+    private var selectionBar: some View {
+        let visible = search.flatMap(results)?.bookmarks(open: openFolders).filter {
+            if case .nothing = $0 { false } else { true }
+        } ?? []
+        let marked = visible.count { picked?.contains($0) == true }
+        let count = picked?.count ?? 0
+        return SelectionBar(noun: "bookmarks", count: count, hidden: query.isEmpty ? 0 : count - marked,
+                            all: visible.isEmpty ? nil : marked == visible.count) {
+            guard let all = browser.profile.rootRows[.bookmarks] else { return }
+            let full = marked == visible.count
+            for row in visible where picked?.contains(row) == full { picked?.toggle(row, in: all) }
+        } actions: {
+            BrowserMenuControl(title: "Move selected bookmarks", symbol: "folder") {
+                Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: [], filling: pickedRows) }
+                Divider()
+                ForEach([[]] + browser.profile.folders.filter { picked?.contains(.folder($0)) == false }, id: \.self) { path in
+                    Button(LibraryRows.name(of: path), systemImage: path.isEmpty ? "book" : "folder") {
+                        move(pickedRows.filter { $0.parent != path }, into: path)
+                        picked = nil
+                    }
+                }
+            }
+            BrowserMenuControl(title: "More for selected bookmarks", symbol: "ellipsis") {
+                Button("Open in New Tabs", systemImage: "plus.square.on.square") {
+                    browser.tabManager.openTabs(pickedPages, isPrivate: tab?.isPrivate == true || browser.privacy.alwaysOpenPrivateTabs)
+                    finish()
+                }
+                Button("Copy Links", systemImage: "doc.on.doc") {
+                    let isPrivate = tab?.isPrivate == true
+                    let links = pickedPages.map { browser.privacy.cleanLink(Kagi.withoutToken($0.url), isPrivate: isPrivate).absoluteString }
+                    UIPasteboard.general.copyText(links.joined(separator: "\n"), isPrivate: isPrivate)
+                }
+            }
+            BrowserControl(confirming: "Delete selected bookmarks") { delete(pickedRows) }
+                .foregroundStyle(.red)
+        }
+        .foregroundStyle(theme.ink)
+        .tint(theme.tint)
+    }
+
+    /// Every picked page, those in picked folders included, in list order.
+    private var pickedPages: [Bookmark] {
+        (browser.profile.rootRows[.bookmarks]?.bookmarks() ?? []).compactMap { row in
+            if case .page(let page, _) = row, picked?.contains(row) == true { page } else { nil }
+        }
+    }
+
     private func bookmarkRows(_ rows: [LibraryRows.BookmarkRow]) -> some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             let depth = row.parent.count
             let insets = LibraryRow.insets(depth: depth)
+            let isPicked = picked?.contains(row) == true
             Group {
                 switch row {
                 case .folder(let path):
-                    folderRow(path) { moves(row, at: index, in: rows) }
-                        .onDrag { drags.provider(for: query.isEmpty ? row : nil) }
+                    HStack(spacing: 12) {
+                        if picked != nil { mark(isPicked) }
+                        folderRow(path) { moves(row, at: index, in: rows) }
+                    }
+                    .onDrag { drags.provider(for: dragged(with: row)) } preview: {
+                        dragLabel(path.last?.label ?? "", "folder", isPicked)
+                    }
                 case .page(let page, _):
-                    LibraryRow(title: page.title, url: page.url, open: open)
-                        .accessibilityActions { moves(row, at: index, in: rows) }
-                        .pageActions(page.title, page.url, tab: tab, bookmark: page, drags: true, finish: finish)
-                        .swipeActions { delete { browser.library.removeBookmark(page) } }
-                        .onDrag { drags.provider(for: query.isEmpty ? row : nil) }
+                    HStack(spacing: 12) {
+                        if picked != nil { mark(isPicked) }
+                        LibraryRow(title: page.title, url: page.url) { if picked == nil { open($0) } else { pick(row) } }
+                            .accessibilityActions { moves(row, at: index, in: rows) }
+                            .accessibilityAddTraits(isPicked ? .isSelected : [])
+                            .pageActions(page.title, page.url, tab: tab, bookmark: page, drags: true, finish: finish)
+                    }
+                    .swipeActions { delete { browser.library.removeBookmark(page) } }
+                    .onDrag { drags.provider(for: dragged(with: row)) } preview: {
+                        dragLabel(page.title, "bookmark", isPicked)
+                    }
                 case .nothing:
                     Text("No bookmarks").font(.subheadline).foregroundStyle(theme.detailInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .environment(\.picksRows, picked != nil)
             .listRowInsets(insets)
             .overlay {
                 RowDrop(drags: drags) { dragged, height in
@@ -738,7 +868,9 @@ struct LibraryList: View {
                 } left: {
                     target = nil
                 } drop: { dragged, height in
-                    if let place = drop(dragged, at: height, of: index, in: rows)?.place { move(dragged, to: place) }
+                    if let place = drop(dragged, at: height, of: index, in: rows)?.place {
+                        move(dragged, into: place.parent, before: place.next)
+                    }
                 }
                 .padding(EdgeInsets(top: -insets.top, leading: -insets.leading, bottom: -insets.bottom, trailing: -insets.trailing))
                 .accessibilityHidden(true)
@@ -751,7 +883,7 @@ struct LibraryList: View {
     }
 
     private func moves(_ row: LibraryRows.BookmarkRow, at index: Int, in rows: [LibraryRows.BookmarkRow]) -> some View {
-        let end = rows[index...].firstIndex { !$0.belongs(to: row) } ?? rows.count
+        let end = rows[index...].firstIndex { !BookmarkSelection([row]).contains($0) } ?? rows.count
         return MoveActions(earlier: step(row, above: index - 1, in: rows), later: step(row, above: end + 1, in: rows))
     }
 
@@ -770,7 +902,16 @@ struct LibraryList: View {
         }
         if kind == .bookmarks {
             ToolbarItem(placement: placement) {
-                BrowserControl(confirming: "New Folder", symbol: "folder.badge.plus") { nameFolder(in: []) }
+                if picked == nil {
+                    BrowserMenuControl(title: "Bookmark options", symbol: "ellipsis") {
+                        Button("Select Bookmarks", systemImage: "checklist") { picked = BookmarkSelection() }
+                            .disabled(browser.profile.bookmarks.isEmpty && browser.profile.folders.isEmpty)
+                        Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: []) }
+                    }
+                    .foregroundStyle(Color.primary)
+                } else {
+                    BrowserControl(title: "Done Selecting", symbol: "checkmark") { picked = nil }
+                }
             }
         }
         if kind == .recentlyClosed {
@@ -840,14 +981,14 @@ struct LibraryList: View {
 /// The rows this list has given out. A drag carries only a name for its row, so nothing of a bookmark
 /// reaches another app or another list.
 @MainActor private final class RowDrags {
-    private var rows: [String: LibraryRows.BookmarkRow] = [:]
+    private var rows: [String: [LibraryRows.BookmarkRow]] = [:]
 
-    func provider(for row: LibraryRows.BookmarkRow?) -> NSItemProvider {
+    func provider(for dragged: [LibraryRows.BookmarkRow]) -> NSItemProvider {
         let item = NSItemProvider()
         // The system starts no drag for an item that offers nothing.
-        guard let row else { return item }
+        guard !dragged.isEmpty else { return item }
         let name = "dev.kil.xenon.row.\(UUID().uuidString)"
-        rows[name] = row
+        rows[name] = dragged
         item.registerDataRepresentation(forTypeIdentifier: name, visibility: .ownProcess) {
             $0(Data(), nil)
             return nil
@@ -855,7 +996,7 @@ struct LibraryList: View {
         return item
     }
 
-    func row(in session: UIDropSession) -> LibraryRows.BookmarkRow? {
+    func rows(in session: UIDropSession) -> [LibraryRows.BookmarkRow]? {
         session.items.first.flatMap { $0.itemProvider.registeredTypeIdentifiers.lazy.compactMap { self.rows[$0] }.first }
     }
 }
@@ -864,9 +1005,9 @@ struct LibraryList: View {
 /// moves a folder out from under the finger, so rows stay still here and the list marks where the drop goes.
 private struct RowDrop: UIViewRepresentable {
     let drags: RowDrags
-    let over: (LibraryRows.BookmarkRow, CGFloat) -> Bool
+    let over: ([LibraryRows.BookmarkRow], CGFloat) -> Bool
     let left: () -> Void
-    let drop: (LibraryRows.BookmarkRow, CGFloat) -> Void
+    let drop: ([LibraryRows.BookmarkRow], CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -895,11 +1036,11 @@ private struct RowDrop: UIViewRepresentable {
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-            zone.drags.row(in: session) != nil
+            zone.drags.rows(in: session) != nil
         }
 
         func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-            guard let row = zone.drags.row(in: session), zone.over(row, height(session, in: interaction)) else {
+            guard let rows = zone.drags.rows(in: session), zone.over(rows, height(session, in: interaction)) else {
                 return UIDropProposal(operation: .cancel)
             }
             return UIDropProposal(operation: .move)
@@ -910,13 +1051,15 @@ private struct RowDrop: UIViewRepresentable {
 
         func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
             zone.left()
-            if let row = zone.drags.row(in: session) { zone.drop(row, height(session, in: interaction)) }
+            if let rows = zone.drags.rows(in: session) { zone.drop(rows, height(session, in: interaction)) }
         }
     }
 }
 
 extension EnvironmentValues {
     @Entry var libraryTint: Color? = nil
+    /// Whether a list is picking several rows, which puts away what each row offers by itself.
+    @Entry var picksRows = false
 }
 
 extension BrowserSheet {
@@ -1086,7 +1229,7 @@ struct LibraryRow: View {
         self.suggestion = suggestion
     }
 
-    func accessory(_ symbol: String) -> Self {
+    func accessory(_ symbol: String?) -> Self {
         var row = self
         row.accessory = symbol
         return row

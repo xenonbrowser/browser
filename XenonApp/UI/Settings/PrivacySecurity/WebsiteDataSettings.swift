@@ -28,10 +28,6 @@ struct WebsiteDataSettings: View {
             .safeAreaInset(edge: .bottom) {
                 if selecting {
                     selectionControls(visible)
-                        .padding(.horizontal, 8)
-                        .floatingBrowserControl()
-                        .padding(.horizontal)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .disabled(removing)
@@ -86,8 +82,7 @@ struct WebsiteDataSettings: View {
                 if checked { selected.remove(host) } else { selected.insert(host) }
             }) {
                 HStack {
-                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(.tint).accessibilityHidden(true)
+                    SelectionMark(picked: checked)
                     label
                     Spacer()
                 }
@@ -114,23 +109,14 @@ struct WebsiteDataSettings: View {
     private func selectionControls(_ visible: [WKWebsiteDataRecord]) -> some View {
         let matches = Set(visible.map(\.displayName))
         let all = matches.isSubset(of: selected)
-        return HStack {
-            BrowserControl(title: all ? "Deselect visible websites" : "Select all visible websites",
-                           symbol: all ? "minus.circle" : "checkmark.circle") {
-                if all { selected.subtract(matches) } else { selected.formUnion(matches) }
-            }
-            .disabled(matches.isEmpty)
-            let hidden = selected.subtracting(matches).count
-            VStack(alignment: .leading) {
-                Text("\(selected.count) selected").monospacedDigit()
-                if hidden > 0 { Text("\(hidden) outside this search").font(.caption) }
-            }
-            Spacer()
+        return SelectionBar(noun: "websites", count: selected.count, hidden: selected.subtracting(matches).count,
+                            all: matches.isEmpty ? nil : all) {
+            if all { selected.subtract(matches) } else { selected.formUnion(matches) }
+        } actions: {
             BrowserControl(confirming: "Delete selected website data") {
                 pending = (records.filter { selected.contains($0.displayName) }, nil)
             }
             .foregroundStyle(.red)
-            .disabled(selected.isEmpty)
         }
     }
 

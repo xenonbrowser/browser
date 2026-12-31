@@ -1588,11 +1588,11 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         await second.tabManager.finishRestoration()
         second.library.removeBookmark(pages[1])
         let undo = try XCTUnwrap(second.library.notice)
-        let contents = await first.library.contents(ofFolder: news)
+        let contents = await first.library.contents(of: [.folder(news)])
         XCTAssertEqual(contents?.bookmarks, 1)
-        XCTAssertEqual(contents?.folders, 1)
+        XCTAssertEqual(contents?.folders, 2)
 
-        first.library.removeFolder(news)
+        first.library.remove([.folder(news)])
 
         undo.perform(second.library)
         let kept = ["root", "twin", "work"]
@@ -1614,12 +1614,12 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         defer { fixture.remove() }
         let (news, folders, pages) = try newsFolders(fixture)
         let browser = await fixture.browser()
-        browser.library.removeFolder(news)
+        browser.library.remove([.folder(news)])
         try XCTUnwrap(browser.library.notice).perform(browser.library)
         XCTAssertEqual(browser.profile.bookmarks, pages)
         XCTAssertEqual(browser.profile.folders, folders)
 
-        browser.library.removeFolder(news)
+        browser.library.remove([.folder(news)])
         let undo = try XCTUnwrap(browser.library.notice)
         let other = fixture.launch(sceneID: "other", sharing: browser)
         await other.tabManager.finishRestoration()
@@ -1652,13 +1652,13 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let asked = expectation(description: "Delete was chosen before the library loaded")
         let contents = Task {
             asked.fulfill()
-            return await browser.library.contents(ofFolder: news)
+            return await browser.library.contents(of: [.folder(news)])
         }
         await fulfillment(of: [asked], timeout: 15)
         release.signal()
         let counted = await contents.value
         XCTAssertEqual(counted?.bookmarks, 2)
-        browser.library.removeFolder(news)
+        browser.library.remove([.folder(news)])
         await browser.tabManager.noteLeaving().value
         fixture.defaults.beforeLibraryRead = nil
         let reopened = await fixture.browser()
@@ -1674,25 +1674,98 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let library = browser.library, profile = browser.profile
         let work = folders[0], twin = folders[2], local = Bookmark.Folder("Local")
 
-        library.move(.folder(news), into: news + [local])
+        library.move([.folder(news)], into: news + [local])
         XCTAssertEqual(profile.folders, folders, "A folder cannot go inside itself")
 
         // Work already has a folder called News.
         let moved = work + [Bookmark.Folder("News", occurrence: 2)]
-        library.move(.folder(news), into: work, before: .folder(twin))
+        library.move([.folder(news)], into: work, before: [.folder(twin)])
         XCTAssertEqual(profile.folders, [work, moved, moved + [local], twin])
         XCTAssertEqual(profile.bookmarks.map(\.path), [[], moved, twin, moved + [local], work])
 
-        library.move(.page(pages[0], depth: 0), into: moved, before: .page(pages[1], depth: 2))
+        library.move([.page(pages[0], depth: 0)], into: moved, before: [.page(pages[1], depth: 2)])
         XCTAssertEqual(profile.bookmarks.map(\.title), ["root", "news", "twin", "local", "work"])
         XCTAssertEqual(profile.bookmarks[0].path, moved)
-        library.move(.page(pages[1], depth: 2), into: [])
+        library.move([.page(pages[1], depth: 2)], into: [])
         XCTAssertEqual(profile.bookmarks.map(\.title), ["root", "twin", "local", "work", "news"])
 
         await browser.tabManager.noteLeaving().value
         let reopened = await fixture.browser()
         XCTAssertEqual(reopened.profile.folders, profile.folders)
         XCTAssertEqual(reopened.profile.bookmarks, profile.bookmarks)
+    }
+
+    func testPickedRowsMoveAndDeleteTogetherAndUndoPutsEachBack() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, folders, pages) = try newsFolders(fixture)
+        let browser = await fixture.browser()
+        let library = browser.library, profile = browser.profile
+        let work = folders[0], twin = folders[2], local = Bookmark.Folder("Local")
+        let picked: [LibraryRows.BookmarkRow] = [.folder(news), .page(pages[4], depth: 1), .page(pages[0], depth: 0)]
+
+        library.move(picked + [.folder(work)], into: twin)
+        XCTAssertEqual(profile.bookmarks, pages, "A folder on its way into itself keeps every picked row in place")
+        XCTAssertEqual(profile.folders, folders)
+
+        library.move(picked, into: twin)
+        let moved = twin + news
+        XCTAssertEqual(profile.folders, [work, twin, moved, moved + [local]])
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["news", "twin", "local", "work", "root"])
+        XCTAssertEqual(profile.bookmarks.map(\.path), [moved, twin, moved + [local], twin, twin])
+        try XCTUnwrap(library.notice).perform(library)
+        XCTAssertEqual(profile.bookmarks, pages)
+        XCTAssertEqual(profile.folders, folders)
+
+        library.move(picked, into: twin)
+        let undo = try XCTUnwrap(library.notice)
+        library.toggleBookmark("Later", try XCTUnwrap(URL(string: "https://later.example/")))
+        undo.perform(library)
+        XCTAssertTrue(profile.folders.contains(moved), "Undo keeps to a library nobody has changed since")
+
+        let before = (profile.bookmarks, profile.folders)
+        library.remove([.folder(moved), .page(pages[2], depth: 2)])
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["Later", "work", "root"])
+        XCTAssertEqual(library.notice?.title, "2 folders and 3 bookmarks deleted")
+        try XCTUnwrap(library.notice).perform(library)
+        XCTAssertEqual(profile.bookmarks, before.0)
+        XCTAssertEqual(profile.folders, before.1)
+    }
+
+    func testPickingARowInsideAPickedFolderLeavesTheRestPicked() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (news, folders, _) = try newsFolders(fixture)
+        let browser = await fixture.browser()
+        let list = await browser.profile.libraryRows(.bookmarks, query: "") { _, _, _ in true }
+        let rows = try XCTUnwrap(list)
+        let all = rows.bookmarks()
+        func title(_ row: LibraryRows.BookmarkRow) -> String {
+            switch row {
+            case .folder(let path): LibraryRows.name(of: path)
+            case .page(let page, _): page.title
+            case .nothing: "nothing"
+            }
+        }
+        XCTAssertEqual(all.map(title), ["Work", "Work › News", "twin", "work", "News", "News › Local", "local", "news", "root"])
+
+        var picked = BookmarkSelection()
+        picked.toggle(all[6], in: rows)
+        picked.toggle(all[4], in: rows)
+        XCTAssertEqual(picked.rows(in: rows).map(title), ["News"], "A folder takes in what was picked inside it")
+        XCTAssertEqual(all.filter(picked.contains).map(title), ["News", "News › Local", "local", "news"])
+        picked.toggle(all[6], in: rows)
+        XCTAssertEqual(all.filter(picked.contains).map(title), ["news"])
+        picked.toggle(all[0], in: rows)
+        picked.toggle(all[2], in: rows)
+        XCTAssertEqual(picked.rows(in: rows).map(title), ["work", "news"])
+
+        picked.toggle(all[1], in: rows)
+        let renamed = folders[0] + [Bookmark.Folder("Papers")]
+        picked.follow { $0 == folders[2] ? renamed : $0 }
+        XCTAssertTrue(picked.contains(.folder(renamed)))
+        picked.keep([], [renamed, news])
+        XCTAssertEqual(picked.count, 1, "What was deleted meanwhile is no longer counted")
     }
 
     func testDroppedRowGoesToTheFolderItsGapBelongsTo() throws {
@@ -1721,10 +1794,22 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             (3, 8, ("", nil, 6)), (0, 2, nil), (0, 4, ("", "C", 4)), (0, 8, ("", nil, 6)), (0, 9, nil)
         ]
         for (row, gap, expected) in cases {
-            let place = LibraryRows.place(rows[row], above: gap, in: rows, open: [path("A"), path("C")])
+            let place = LibraryRows.place([rows[row]], above: gap, in: rows, open: [path("A"), path("C")])
             let label = "\(name(rows[row]) ?? "") above row \(gap)"
             XCTAssertEqual(place?.parent, expected.map { path($0.0) }, label)
-            XCTAssertEqual(name(place?.next), expected?.1, label)
+            XCTAssertEqual(name(place?.next.first), expected?.1, label)
+            XCTAssertEqual(place?.line, expected?.2, label)
+        }
+        // Several rows at once: a folder and a bookmark each go ahead of the row of their own kind.
+        let several: [(rows: [Int], gap: Int, place: (String, [String], Int)?)] = [
+            ([6, 7], 1, ("A", ["a1"], 1)), ([6, 7], 8, nil), ([1, 6], 8, ("", [], 8)), ([1, 7], 2, ("A", ["a2"], 2)),
+            ([3, 7], 0, ("", ["A", "x"], 0)), ([3, 7], 7, ("", [], 8)), ([0, 3], 5, ("C", [], 6)), ([0, 3], 4, nil)
+        ]
+        for (picked, gap, expected) in several {
+            let place = LibraryRows.place(picked.map { rows[$0] }, above: gap, in: rows, open: [path("A"), path("C")])
+            let label = "\(picked) above row \(gap)"
+            XCTAssertEqual(place?.parent, expected.map { path($0.0) }, label)
+            XCTAssertEqual(place?.next.compactMap(name), expected?.1, label)
             XCTAssertEqual(place?.line, expected?.2, label)
         }
     }

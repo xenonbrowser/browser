@@ -321,19 +321,19 @@ final class LibraryHostedTests: HostedView {
         library.saveFolder("Papers", under: [], replacing: news)
         try await awaitElement("Papers", in: window)
         XCTAssertNotNil(accessible("Page 1, page1.test", in: window), "A renamed folder stays open")
-        library.removeFolder(renamed + [Bookmark.Folder("Local")])
+        library.remove([.folder(renamed + [Bookmark.Folder("Local")])])
         try await awaitNoElement("Page 1, page1.test", in: window)
         XCTAssertNotNil(accessible("Page 0, page0.test", in: window), "Its parent stays open")
         try await press("Undo removal", in: window)
         try await awaitElement("Page 1, page1.test", in: window)
 
-        library.move(.folder(renamed + [Bookmark.Folder("Local")]), into: [])
+        library.move([.folder(renamed + [Bookmark.Folder("Local")])], into: [])
         try await awaitCondition("The folder shows at the top level") {
             self.accessible("Local", in: window)?.accessibilityFrame.minX
                 == self.accessible("Papers", in: window)?.accessibilityFrame.minX
         }
         XCTAssertNotNil(accessible("Page 1, page1.test", in: window), "A folder stays open when it moves")
-        library.move(.folder([Bookmark.Folder("Local")]), into: renamed)
+        library.move([.folder([Bookmark.Folder("Local")])], into: renamed)
 
         try await press("Papers", in: window)
         try await awaitNoElement("Page 1, page1.test", in: window)
@@ -349,6 +349,39 @@ final class LibraryHostedTests: HostedView {
         try await answer("Save", in: window)
         try await awaitElement("Later", in: window)
         XCTAssertEqual(host.browser.profile.folders.last, [Bookmark.Folder("Empty"), Bookmark.Folder("Later")])
+    }
+
+    func testSelectedBookmarksMoveByButtonDeleteAndOpenTogether() async throws {
+        let (host, window) = try await folders()
+        let profile = host.browser.profile
+        func select(_ rows: String...) async throws {
+            try choose("Select Bookmarks", from: await menu("Bookmark options", in: window))
+            try await awaitElement("Done Selecting", in: window)
+            for row in rows { try await press(row, in: window) }
+            try await awaitElement("\(rows.count) selected", in: window)
+        }
+        try await select("Page 2, page2.test", "Empty")
+        XCTAssertNil(accessible("Actions for News", in: window), "The rows put their own menus away")
+        try await press("Open News", in: window)
+        try await press("Page 0, page0.test", in: window)
+        try await awaitElement("3 selected", in: window)
+        let news = [Bookmark.Folder("News")]
+        try choose("News › Local", from: await menu("Move selected bookmarks", in: window))
+        try await awaitElement("Bookmark options", in: window)
+        let local = news + [Bookmark.Folder("Local")]
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["Page 1", "Page 0", "Page 2"])
+        XCTAssertEqual(Set(profile.bookmarks.map(\.path)), [local])
+        XCTAssertEqual(profile.folders, [news, local, local + [Bookmark.Folder("Empty")]])
+
+        try await select("News")
+        try await press("Delete selected bookmarks", in: window)
+        try await answer("Cancel", in: window) { XCTAssertEqual($0.title, "Delete “News” and its 3 bookmarks?") }
+        try await awaitElement("1 selected", in: window)
+        try choose("Open in New Tabs", from: await menu("More for selected bookmarks", in: window))
+        let tabs = host.browser.tabManager.tabs.suffix(3)
+        XCTAssertEqual(tabs.compactMap { $0.url?.host }, ["page1.test", "page0.test", "page2.test"])
+        XCTAssertEqual(host.browser.tabManager.selectedTab?.id, tabs.first?.id)
+        XCTAssertNil(tabs.last?.loadedWebView, "Only the page on screen loads at once")
     }
 
     func testMoveActionsStepABookmarkIntoAndOutOfAnOpenFolder() async throws {

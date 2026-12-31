@@ -563,6 +563,9 @@
       "XenonTests/BrowserSessionTests/testMovedFolderTakesItsContentsAlongAndStaysMovedAfterRelaunch",
       "XenonTests/BrowserSessionTests/testDroppedRowGoesToTheFolderItsGapBelongsTo",
       "XenonTests/LibraryHostedTests/testMoveActionsStepABookmarkIntoAndOutOfAnOpenFolder",
+      "XenonTests/BrowserSessionTests/testPickedRowsMoveAndDeleteTogetherAndUndoPutsEachBack",
+      "XenonTests/BrowserSessionTests/testPickingARowInsideAPickedFolderLeavesTheRestPicked",
+      "XenonTests/LibraryHostedTests/testSelectedBookmarksMoveByButtonDeleteAndOpenTogether",
       "XenonUITests/LibraryUITests/testDraggedBookmarksChangePlacesAndGoIntoAFolder"
     ],
     "readingUndo": [
