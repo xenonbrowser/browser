@@ -137,10 +137,12 @@ The separate CONTRIBUTOR feature accepts a [signed grant](https://github.com/Mau
 only while opening a live receipt on an eligible distribution channel. An upgrade can authenticate
 the current revision again without replaying its timeline. Preview reports never participate.
 The first earned grant adds Kintsugi to Browser Theme, Start Page backgrounds and App Icon.
-Only a regular tab presents the thank-you. Its palette button opens Settings, where Browser Theme
-and App Icon are independent choices. View fix still opens the first marked change. When there is
-no matching note, the thank-you can appear on its own. Restoring an award silently restores the
-choices. Earning one never selects them or requires a purchase.
+The first award opens a thank-you sheet in regular browsing. Use Theme and Use Icon apply each
+choice separately without closing the sheet. Undo Theme restores the prior theme and start page
+background. Undo Icon restores the previous app icon. Closing the sheet keeps the current choices.
+View fix opens the first unacknowledged marked change.
+An earlier eligible report gets the same sheet even if its fix was already read or had no note.
+The award sends no push and never selects either item. Keychain restores access silently.
 
 The device keeps verified proof separately from My Reports, even after Forget or expiry.
 Only the signed proof goes into the synchronizable Keychain item. A delayed copy is verified
@@ -167,9 +169,9 @@ covers the channel on which the fix is available. Notifications contain no rewar
 Provide Review with the approved channel, a controlled reproducible issue and the two builds
 that straddle its fix. In the first build, use Send Feedback with Follow Report on, then confirm
 the submission in My Reports. Publish the fix through the normal verified feed. Install the
-qualifying update on that device and refresh My Reports. Return to a regular tab and open
-Settings from the thank-you. Choose Kintsugi in Browser Theme, check a private start page,
-then choose it independently in App Icon. Reopen the app and verify there is no second reveal.
+qualifying update on that device and refresh My Reports. Return to a regular tab. In the thank-you,
+try Use Theme and Use Icon, then undo each separately. Keep one choice, close the sheet and
+check a private start page. Reopen the app and verify there is no second reveal.
 On a clean device without the proof, neither choice should appear. Supply a recording of this
 sequence if the older build is unavailable. Never supply a grant, receipt, or test switch.
 

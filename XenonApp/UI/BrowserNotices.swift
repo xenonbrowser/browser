@@ -10,9 +10,6 @@ struct BrowserNotices: View {
     @Environment(\.showSheet) private var showSheet
     @Environment(\.openReportedFix) private var openReportedFix
     @State private var reportedFix: String?
-    #if XENON_FEATURE_CONTRIBUTOR
-    @State private var showingCredit = false
-    #endif
     @Environment(\.openDownload) private var openDownload
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
@@ -92,65 +89,27 @@ struct BrowserNotices: View {
     @ViewBuilder private func fixNotice(_ reports: FeedbackReports, open: @escaping (UUID) -> Void) -> some View {
         let current = reportedFix.flatMap { reports.report(forFix: $0) == nil ? nil : $0 }
         let note = current ?? reports.nextFix
-        let item = note.flatMap { reports.report(forFix: $0) }
-        #if XENON_FEATURE_CONTRIBUTOR
-        let reward = showingCredit || reports.contributorReveal
-        #else
-        let reward = false
-        #endif
-        if item != nil || reward {
+        if let note, let item = reports.report(forFix: note) {
             let dismiss: @MainActor () -> Void = {
                 if reportedFix == note { reportedFix = nil }
-                #if XENON_FEATURE_CONTRIBUTOR
-                showingCredit = false
-                #endif
             }
             let message = "You helped make Xenon better"
             let action = "View fix"
-            #if XENON_FEATURE_CONTRIBUTOR
-            let detail = "Kintsugi is yours. Find it in Browser Theme and App Icon."
-            let choose = "Choose Kintsugi"
-            let announcement = reward ? message + ". " + detail : message
-            let actions = reward ? (item == nil ? choose : choose + ", " + action) : action
-            #else
-            let announcement = message
-            let actions = action
-            #endif
-            NoticePill(symbol: "checkmark.bubble.fill", trigger: item?.id, dismiss: dismiss) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(message)
-                    #if XENON_FEATURE_CONTRIBUTOR
-                    if reward { Text(detail).font(.footnote) }
-                    #endif
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, reward ? 10 : 0)
-                #if XENON_FEATURE_CONTRIBUTOR
-                if reward {
-                    BrowserControl(title: choose, symbol: "paintpalette") {
-                        dismiss()
-                        openSettings(nil)
-                    }
-                }
-                #endif
-                if let item {
-                    BrowserControl(title: action, symbol: "doc.text.magnifyingglass") {
-                        dismiss()
-                        open(item.id)
-                    }
+            NoticePill(symbol: "checkmark.bubble.fill", trigger: item.id, dismiss: dismiss) {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                BrowserControl(title: action, symbol: "doc.text.magnifyingglass") {
+                    dismiss()
+                    open(item.id)
                 }
                 BrowserControl(dismissing: "Dismiss fix", action: dismiss)
             }
             .onAppear {
-                if let note, reports.nextFix == note {
+                if reports.nextFix == note {
                     reports.acknowledgeFixes()
                     reportedFix = note
                 }
-                #if XENON_FEATURE_CONTRIBUTOR
-                if reports.acknowledgeContributor() != nil { showingCredit = true }
-                #endif
             }
-            .noticeLifetime(nil, id: [note, reward ? actions : nil], says: announcement, action: actions)
+            .noticeLifetime(nil, id: note, says: message, action: action, dismiss: dismiss)
         }
     }
 

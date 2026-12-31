@@ -13,6 +13,10 @@ final class UpdateNotices {
     let replayHighlights: [ReleaseNotes.Highlight]
     private(set) var highlights: [ReleaseNotes.Highlight]
     var highlightWindow: ObjectIdentifier?
+    #if XENON_FEATURE_CONTRIBUTOR
+    /// Reserve a single presentation across windows without consuming an unseen award.
+    var contributorWindow: ObjectIdentifier?
+    #endif
     @ObservationIgnored private var highlightHistory: ReleaseNotes.HighlightHistory
 
     private func saveHighlights() {
