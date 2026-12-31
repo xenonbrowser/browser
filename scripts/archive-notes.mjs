@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, git as sourceGit } from "./lib/cli.mjs";
@@ -173,13 +173,27 @@ export function publicationRecord(archive) {
 }
 
 export function encodeReceipt(archive) {
-  return deflateRawSync(JSON.stringify(archive)).toString("base64");
+  // Only this job can read the private draft. Verify it before dropping the
+  // rendering inputs. Keep proof.inputs bound to the full receipt for record.
+  verifyInputs(archive);
+  const { identity, current, releases, renderer, pages, whatsNew, features, snapshot, edition, proof } = archive;
+  const signing = {
+    identity, renderer, pages, whatsNew, features, snapshot, edition, proof,
+    current: { version: current.version, store: current.store },
+    releases: releases.map(({ tag_name }) => ({ tag_name })),
+  };
+  const digest = hash("sha256", JSON.stringify(signing));
+  return brotliCompressSync(JSON.stringify({ signing, digest }), {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+  }).toString("base64");
 }
 
 export function decodeReceipt(encoded, identity) {
-  const archive = JSON.parse(inflateRawSync(Buffer.from(encoded, "base64"), { maxOutputLength: 16 * 1024 * 1024 }));
-  verifyInputs(archive, uploadIdentity(identity));
-  return archive;
+  const { signing, digest } = JSON.parse(brotliDecompressSync(Buffer.from(encoded, "base64"), { maxOutputLength: 16 * 1024 * 1024 }));
+  if (digest !== hash("sha256", JSON.stringify(signing)) || !isDeepStrictEqual(signing.identity, uploadIdentity(identity))) {
+    throw new Error("Conflicting signing receipt inputs");
+  }
+  return signing;
 }
 
 // The design package is not in Git. Restore the release the renderer pinned, by npm version or, since XEN-92, by its
