@@ -1,4 +1,16 @@
 extension SettingsPage {
+    private static var feedbackControls: [Item] {
+        var items: [Item] = [
+            (Control.sendFeedback, ["report a problem", "bug", "idea"]),
+            (Control.myReports, ["status"]),
+            (Control.alwaysFollowReports, [])
+        ]
+        #if XENON_FEATURE_REPORT_SYNC
+        items.append((Control.syncFeedback, ["restore reports", "devices", "keychain"]))
+        #endif
+        return items
+    }
+
     static let xenon = Group(title: "Xenon", entries: [
         Entry(.notifications, "Notifications", "bell", controls: [
             (NoticeKind.durationTitle, ["timeout", "seconds", "alerts"])
@@ -9,11 +21,7 @@ extension SettingsPage {
             (Control.backgroundPush, ["feedback"])
         ] +
             ReportNotice.choices.map { ($0.title, ["report notifications", "feedback"]) }),
-        Entry(.feedback, "Feedback", "bubble.left.and.bubble.right", controls: [
-            (Control.sendFeedback, ["report a problem", "bug", "idea"]),
-            (Control.myReports, ["status"]),
-            (Control.alwaysFollowReports, [])
-        ]),
+        Entry(.feedback, "Feedback", "bubble.left.and.bubble.right", controls: feedbackControls),
         Entry(.troubleshooting, "Troubleshooting", "stethoscope", parent: .feedback,
               aliases: ["crashes", "page failures", "offline", "connection", Control.reportProblem]),
         Entry(.support, "Support Xenon", "heart", aliases: ["supporter", "tip", "subscription", "restore purchases"]),

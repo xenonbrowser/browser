@@ -330,6 +330,7 @@ actor TestZone: PrivateZone {
     var writes = 0
     var reads = 0
     var failure: CloudFailure?
+    var failSave = false
     var owner: String?
 
     func account() throws -> String {
@@ -350,6 +351,10 @@ actor TestZone: PrivateZone {
     }
 
     func save(_ entry: CloudEntry, in zone: String) throws -> CloudEntry {
+        if failSave {
+            failSave = false
+            throw CloudFailure.unavailable
+        }
         guard zone == owner, entry.version == (records[entry.name]?.version ?? Data()) else {
             throw CloudFailure.conflict
         }
@@ -362,6 +367,50 @@ actor TestZone: PrivateZone {
 }
 
 extension FeedbackTests {
+    @MainActor
+    func testRestoredFollowGetsLiveUpdatesAndRespectsBothForgetScopes() async throws {
+        let zone = TestZone()
+        let keys = InMemoryFeedbackReceiptStore()
+        let publisher = TestPublisher()
+        let alerts = TestAlerts()
+        try await following([negotiate] + registration + [accepted], publisher: publisher) { feed, _, launch in
+            let original = await launch()
+            try await followSiteReport(original)
+            let a = try XCTUnwrap(original.reports)
+            let requests = follows(feed)
+            feed.append([try publisher.page(1, ["ticketCreated", "resolved"], for: requests)])
+            await a.refresh()
+            try await a.synchronizeReports(using: zone, keys: keys, enable: true)
+            try await following([], publisher: publisher, alerts: alerts) { other, vault, restore in
+                let second = await restore()
+                let b = try XCTUnwrap(second.reports)
+                try await b.synchronizeReports(using: zone, keys: keys, enable: true)
+                XCTAssertEqual(b.archived.count, 1)
+                XCTAssertTrue(alerts.added.isEmpty)
+                other.append([try publisher.page(2, ["ticketCreated", "resolved", "inProgress"], for: requests)])
+                await b.refresh()
+                XCTAssertEqual(b.active.first?.history.last?.stage, .inProgress)
+                XCTAssertEqual(alerts.added.count, 1)
+                try await b.synchronizeReports(using: zone, keys: keys)
+                try await a.synchronizeReports(using: zone, keys: keys)
+                XCTAssertEqual(a.active.first?.history.last?.stage, .inProgress)
+                try await b.disableReportSync()
+                await other.forgetLast(try XCTUnwrap(b.active.first), in: b)
+                XCTAssertTrue(other.requests.allSatisfy { $0.httpMethod == "GET" })
+                let reopened = await restore()
+                let detached = try XCTUnwrap(reopened.reports)
+                try await detached.synchronizeReports(using: zone, keys: keys, enable: true)
+                XCTAssertTrue(detached.items.isEmpty, "A locally forgotten report returned on rejoining iCloud")
+                XCTAssertTrue(vault.accounts.isEmpty)
+                await feed.forgetLast(try XCTUnwrap(a.active.first), in: a)
+                try await a.synchronizeReports(using: zone, keys: keys)
+                try await detached.synchronizeReports(using: zone, keys: keys)
+                XCTAssertTrue(detached.items.isEmpty)
+                XCTAssertEqual(feed.requests.filter { $0.url?.lastPathComponent == "revoke" }.count, 1)
+            }
+        }
+    }
+
     @MainActor
     func testReportCloudRestoresOnlyAfterConsent() async throws {
         let zone = TestZone()
@@ -404,6 +453,7 @@ extension FeedbackTests {
 }
 
 extension TestZone {
+    func interruptUpload() { failSave = true }
     func switchTo(_ id: String) { user = id }
     func failNext(_ error: CloudFailure) { failure = error }
     func replay(_ entry: CloudEntry) throws {
@@ -415,6 +465,64 @@ extension TestZone {
 
 extension FeedbackTests {
     @MainActor
+    func testFailedDisableDoesNotOfferAnotherTransfer() async throws {
+        let disk = ReportFiles(directory: makeTemporaryDirectory())
+        try await following([], directory: disk.directory) { _, _, launch in
+            let store = await launch()
+            let reports = try XCTUnwrap(store.reports)
+            try await reports.synchronizeReports(using: TestZone(), keys: InMemoryFeedbackReceiptStore(), enable: true)
+            let backup = disk.directory.appending(path: "before")
+            try FileManager.default.moveItem(at: disk.history, to: backup)
+            try FileManager.default.createDirectory(at: disk.history, withIntermediateDirectories: false)
+            do {
+                try await reports.disableReportSync()
+                XCTFail("The preference could not be written")
+            } catch is CocoaError {}
+            XCTAssertTrue(reports.syncsFeedback)
+            XCTAssertNil(reports.syncFailure, "A failed opt-out must not offer Retry Feedback Sync")
+            XCTAssertTrue(reports.disableSyncFailed)
+            XCTAssertNil(reports.requestReportSync(), "Do not resume automatically after an unsuccessful opt-out")
+            try FileManager.default.removeItem(at: disk.history)
+            try FileManager.default.moveItem(at: backup, to: disk.history)
+            try await reports.disableReportSync()
+            XCTAssertFalse(reports.syncsFeedback)
+            XCTAssertFalse(reports.disableSyncFailed)
+        }
+    }
+
+    @MainActor
+    func testReportSyncRetryChecksReaderInstalledBeforeFailure() async throws {
+        let zone = TestZone()
+        let keys = InMemoryFeedbackReceiptStore()
+        try await following([negotiate] + registration + [accepted]) { _, _, launch in
+            let original = await launch()
+            try await followSiteReport(original)
+            let source = try XCTUnwrap(original.reports)
+            try await source.synchronizeReports(using: zone, keys: keys, enable: true)
+            for upload in [false, true] {
+                try await following([try TestPublisher().page(1, [], for: [])]) { feed, local, restore in
+                    let second = await restore()
+                    let reports = try XCTUnwrap(second.reports)
+                    if upload { await zone.interruptUpload() }
+                    else { local.unreadable = { $0.hasPrefix("revoke.") } }
+                    do {
+                        try await reports.synchronizeReports(using: zone, keys: keys, enable: true, rotate: upload)
+                        XCTFail("Expected an interruption after restoring the reader")
+                    } catch CloudFailure.unavailable where upload {
+                    } catch FeedbackRefusal.unavailable where !upload {}
+                    XCTAssertTrue(local.accounts.contains { $0.hasPrefix("reader.") })
+                    local.unreadable = nil
+                    reports.reportCloud = (zone, keys)
+                    _ = await reports.requestReportSync()?.value
+                    XCTAssertNil(reports.syncFailure)
+                    XCTAssertTrue(feed.requests.contains { $0.url?.deletingLastPathComponent().lastPathComponent == "buckets" },
+                                  "Retry missed the restored reader after \(upload ? "upload" : "revocation") failed")
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testReportCloudRetriesAfterRestartWithoutCrossingAccounts() async throws {
         let zone = TestZone()
         let keys = InMemoryFeedbackReceiptStore()
@@ -423,25 +531,25 @@ extension FeedbackTests {
             try await followSiteReport(first)
             let reports = try XCTUnwrap(first.reports)
             await zone.failNext(.unavailable)
-            do {
-                try await reports.synchronizeReports(using: zone, keys: keys, enable: true)
-                XCTFail("Offline pass must remain retriable")
-            } catch CloudFailure.unavailable {}
+            reports.reportCloud = (zone, keys)
+            _ = await reports.requestReportSync(enable: true)?.value
+            XCTAssertEqual(reports.syncFailure, .unavailable)
+            XCTAssertTrue(reports.syncsFeedback)
             let restarted = await launch()
             let retry = try XCTUnwrap(restarted.reports)
+            retry.reportCloud = (zone, keys)
             XCTAssertEqual(retry.items.count, 1)
             for account in ["", "second"] {
                 await zone.switchTo(account)
-                do {
-                    try await retry.synchronizeReports(using: zone, keys: keys)
-                    XCTFail("Followed reports must remain bound to the original account")
-                } catch CloudFailure.changed {} catch CloudFailure.unavailable {}
+                _ = await retry.requestReportSync()?.value
+                XCTAssertEqual(retry.syncFailure, account.isEmpty ? .unavailable : .changed)
             }
             let attempts = await zone.reads
             XCTAssertEqual(attempts, 1)
             XCTAssertTrue(keys.accounts.isEmpty)
             await zone.switchTo("first")
-            try await retry.synchronizeReports(using: zone, keys: keys, enable: true)
+            _ = await retry.requestReportSync()?.value
+            XCTAssertNil(retry.syncFailure)
             let saved = await zone.records
             XCTAssertEqual(saved.count, 1)
             await zone.switchTo("second")
@@ -465,7 +573,7 @@ extension FeedbackTests {
             try await a.synchronizeReports(using: zone, keys: keys, enable: true)
             let saved = await zone.records
             let entry = try XCTUnwrap(saved.values.first)
-            try await following([]) { _, local, restore in
+            try await following([]) { feed, local, restore in
                 let second = await restore()
                 let b = try XCTUnwrap(second.reports)
                 let arriving = InMemoryFeedbackReceiptStore()
@@ -485,7 +593,9 @@ extension FeedbackTests {
                 } catch CloudFailure.invalid {}
                 XCTAssertTrue(b.items.isEmpty)
                 try await zone.replay(entry)
-                try await b.synchronizeReports(using: zone, keys: arriving)
+                b.reportCloud = (zone, arriving)
+                _ = await b.requestReportSync()?.value
+                XCTAssertEqual(b.syncFailure, .missingKey)
                 XCTAssertEqual(b.items.map(\.transferRecord), a.items.map(\.transferRecord))
                 XCTAssertTrue(local.accounts.isEmpty)
                 let relaunched = await restore()
@@ -496,7 +606,12 @@ extension FeedbackTests {
                     XCTFail("Locked Keychain must pause transfer")
                 } catch FeedbackRefusal.unavailable {}
                 keys.unreadable = nil
-                try await retry.synchronizeReports(using: zone, keys: keys)
+                feed.append([try TestPublisher().page(1, [], for: [])])
+                retry.reportCloud = (zone, keys)
+                _ = await retry.requestReportSync()?.value
+                XCTAssertNil(retry.syncFailure)
+                XCTAssertTrue(feed.requests.contains { $0.url?.deletingLastPathComponent().lastPathComponent == "buckets" },
+                              "A delayed reader should resume publisher checks on arrival")
                 XCTAssertEqual(local.accounts.count, 2)
                 let writes = await zone.writes
                 XCTAssertEqual(writes, 3, "Retries must not replace the original ciphertext")

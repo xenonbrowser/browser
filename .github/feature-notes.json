@@ -1,3 +1,4 @@
 [
+  {"sourceId":"feedback.icloud","featureId":"report_sync","testing":"Turn on Sync Feedback with iCloud in Settings → Feedback to follow your reports on another iPhone or iPad.","approved":false},
   {"sourceId":"stats.icloud","featureId":"report_sync","summary":"Browsing Stats now combine across your devices by default. Turn off Sync Stats with iCloud in History & Website Data to keep them local.","approved":true}
 ]

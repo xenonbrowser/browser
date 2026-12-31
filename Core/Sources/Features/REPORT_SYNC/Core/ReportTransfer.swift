@@ -143,10 +143,13 @@ extension ReportArchive {
             return
         }
 
+        // Shared IDs outlive removal of a detached copy. With no local row
+        // and no global tombstone, this installation alone chose Forget.
+        let index = state.items.firstIndex { $0.id == id }
+        if index == nil, sync.shared.contains(id) { return }
         guard case .followed(let snapshot) = record.content, !state.revoking.contains(id) else {
             throw FeedbackRefusal.conflict
         }
-        let index = state.items.firstIndex { $0.id == id }
         var item = index.map { state.items[$0] } ?? FollowedReport.restoring(id, from: snapshot)
         try item.merge(snapshot)
         if let index {
@@ -161,7 +164,11 @@ extension ReportArchive {
             _ = try save(state)
         }
         if let key = transfer.reader {
+            let restored = try capability("reader", id) == nil
             try install(Capability(privateKey: key, secret: nil), purpose: "reader", id: id)
+            // A later capability or upload can fail after the reader is
+            // usable. Only a feed pass that picked it up clears this work.
+            if restored { publisherCheckPending = true }
         }
         if let secret = transfer.revocation {
             try install(Capability(privateKey: nil, secret: secret), purpose: "revoke", id: id)

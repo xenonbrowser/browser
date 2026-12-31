@@ -100,16 +100,9 @@ extension PrivateCloudKit {
 }
 
 extension FeedbackReports {
-    /// Only an explicit choice passes enable. A foreground/retry pass cannot
-    /// enroll an installation. No startup work or push subscription.
-    public func synchronizeReports(enable: Bool = false, rotate: Bool = false) async throws {
-        guard let cloud = PrivateCloudKit.configured else { throw CloudFailure.unavailable }
-        do {
-            try await synchronizeReports(using: cloud, keys: CloudKeychain(),
-                                         enable: enable, rotate: rotate)
-        } catch let error as CloudFailure { throw error }
-        catch { throw CloudFailure.unavailable }
-    }
+    public static var accountChanged: Notification.Name { .CKAccountChanged }
 
-    public func disableReportSync() async throws { try await setReportSync(false) }
+    public func configureReportSync() {
+        if let cloud = PrivateCloudKit.configured { reportCloud = (cloud, CloudKeychain()) }
+    }
 }

@@ -270,6 +270,29 @@ final class FeedbackHostedTests: HostedView {
         XCTAssertNil(tabs.selectedTab)
     }
 
+    #if XENON_FEATURE_REPORT_SYNC
+    func testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable() async throws {
+        let host = try await browser()
+        let variant = UIDevice.current.userInterfaceIdiom == .phone ? HostedVariant(style: .dark, textSize: .extraExtraLarge) : portrait
+        let window = try host.mount(.settings(.feedback), variant: variant)
+        try await toggle("Always Follow Reports", isOn: false, in: window, acting: true)
+        try await commitDisplay(of: window)
+        let title = "Sync Feedback with iCloud"
+        _ = try XCTUnwrap(accessible(title, in: window), "Missing opt-in in Feedback settings")
+        try await flip(title, from: false, in: window, asksFirst: true)
+        try await answer("Cancel", in: window) { alert in
+            XCTAssertTrue(alert.message?.contains("iCloud Keychain") == true)
+            XCTAssertTrue(alert.message?.contains("receipts") == true)
+        }
+        try await flip(title, from: false, in: window, asksFirst: true)
+        try await answer("Turn On", in: window)
+        try await awaitElement("iCloud is unavailable in this build. Reports stay on this device.", in: window)
+        try await toggle(title, isOn: false, in: window)
+        try await flip("Always Follow Reports", from: false, in: window)
+        try await toggle(title, isOn: false, in: window)
+    }
+    #endif
+
     func testAlwaysFollowHelpFitsBesideOtherInfoButtons() async throws {
         let host = try await browser()
         let window = try host.mount(.settings(.feedback), variant: portrait)

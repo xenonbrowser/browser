@@ -2,18 +2,81 @@ import FeedbackIntakeClient
 import SwiftUI
 import XenonCore
 
+#if XENON_FEATURE_REPORT_SYNC
+@MainActor
+extension FeedbackReports {
+    var followLocation: String {
+        syncsFeedback ? "Following this report. iCloud sync is on." : "Following on this device."
+    }
+
+    private var recovery: String {
+        switch syncFailure {
+        case .changed:
+            "Sync paused. Return to the original iCloud account to resume."
+        case .missingKey:
+            "Waiting for keys or receipts. Unlock this device and check iCloud Keychain on both devices."
+        case .invalid:
+            "Xenon couldn’t verify the iCloud copy. Keep your local reports and check for an app update."
+        case .expired, .conflict:
+            "Reports changed in iCloud. Retry to get the latest copy."
+        default:
+            syncsFeedback
+                ? "Sync paused. Check your connection, iCloud storage and iCloud Keychain."
+                : "Couldn’t turn on sync. Check your iCloud account and iCloud Keychain, then turn it on again."
+        }
+    }
+
+    @ViewBuilder var syncNotice: some View {
+        if disableSyncFailed {
+            Text("Couldn’t turn off sync. Sync is still on. Unlock this device and try turning it off again in Feedback settings.")
+        } else if syncingFeedback {
+            ProgressView("Syncing reports")
+        } else if syncFailure != nil {
+            if !hasReportCloud {
+                Text("iCloud is unavailable in this build. Reports stay on this device.")
+            } else {
+                HStack {
+                    Text(recovery)
+                    if syncsFeedback {
+                        Spacer()
+                        BrowserControl(title: "Retry Feedback Sync", symbol: "arrow.clockwise", feedback: .silent) {
+                            self.requestReportSync()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+#endif
+
 struct MyReportsView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     @Environment(BrowserStore.self) private var browser
     @Environment(\.dismiss) private var dismiss
-    @State private var forgetting: FollowedReport?
+    @State private var forgetting: (item: FollowedReport, everywhere: Bool)?
     @State private var savingMute: UUID?
     let reports: FeedbackReports
     var reportID: UUID? = nil
     /// Lists only the opened reports that are done here. The main list links here, so it never grows with them.
     var showsArchive = false
+
+    private var everywhere: Bool {
+        #if XENON_FEATURE_REPORT_SYNC
+        reports.syncsFeedback
+        #else
+        false
+        #endif
+    }
+
+    private var forgetTitle: String {
+        #if XENON_FEATURE_REPORT_SYNC
+        if everywhere { return "Forget Everywhere" }
+        #endif
+        return "Forget Report"
+    }
 
     private var title: String {
         if reportID != nil { return "Report Details" }
@@ -27,6 +90,9 @@ struct MyReportsView: View {
     var body: some View {
         Form {
             if phase == .active, browser.canShowReports {
+                #if XENON_FEATURE_REPORT_SYNC
+                if reports.syncsFeedback { reports.syncNotice }
+                #endif
                 if reports.unavailable {
                     Label("Can’t refresh reports. Showing the last saved status.", systemImage: "exclamationmark.triangle")
                 }
@@ -47,9 +113,9 @@ struct MyReportsView: View {
         .task(id: current) { if let current { await reports.markViewed(current) } }
         .refreshable { await reports.refresh() }
         .toolbar {
-            if let current {
+            if let current, browser.canShowReports {
                 ToolbarItem(placement: .topBarTrailing) {
-                    BrowserControl(confirming: "Forget Report") { forgetting = current }
+                    BrowserControl(confirming: forgetTitle) { forgetting = (current, everywhere) }
                         .foregroundStyle(.red)
                 }
             }
@@ -72,14 +138,23 @@ struct MyReportsView: View {
         }
         .confirmationDialog("Forget this report?", isPresented: Binding(
             get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }
-        ), titleVisibility: .visible, presenting: forgetting) { item in
-            Button("Forget Report", role: .destructive) {
+        ), titleVisibility: .visible, presenting: forgetting) { choice in
+            Button(forgetTitle, role: .destructive) {
+                guard browser.canShowReports, everywhere == choice.everywhere else { return }
                 Task {
-                    if await reports.forget(item) { browser.haptics.play(.discard) }
+                    if await reports.forget(choice.item, everywhere: choice.everywhere) { browser.haptics.play(.discard) }
                 }
             }
-        } message: { _ in
+        } message: { choice in
+            #if XENON_FEATURE_REPORT_SYNC
+            if choice.everywhere {
+                Text("Remove the saved report from iCloud and all syncing devices and stop updates. Keep sync on until deletion finishes. Support keeps your submission. You keep earned rewards.")
+            } else {
+                Text("Remove this copy and stop updates here. Copies in iCloud and on other devices stay. Support keeps your submission. You keep earned rewards.")
+            }
+            #else
             Text("This removes your saved message and history and stops updates on this device. It won’t delete the submitted report.")
+            #endif
         }
     }
 
@@ -102,7 +177,13 @@ struct MyReportsView: View {
                 Section {
                     rows(shown)
                 } footer: {
+                    #if XENON_FEATURE_REPORT_SYNC
+                    Text(reports.syncsFeedback
+                         ? "To restore these reports, turn on Sync Feedback with iCloud on another device with the same account and iCloud Keychain."
+                         : "Sync is off on this device. Without a synced copy, losing this device means losing access to updates.")
+                    #else
                     Text("Only this device can check these reports. If you lose it, you lose access to updates.")
+                    #endif
                 }
             }
             if !showsArchive, !reports.archived.isEmpty {
@@ -146,7 +227,7 @@ struct MyReportsView: View {
             .listRowBackground(UpdatedRowBackground(reports: reports, id: item.id))
             .accessibilityValue(item.hasUpdate ? "Updated" : "")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Forget Report", systemImage: "trash") { forgetting = item }
+                Button(forgetTitle, systemImage: "trash") { forgetting = (item, everywhere) }
                     .tint(.red)
                 Button(item.isMuted ? "Unmute" : "Mute",
                        systemImage: item.isMuted ? "bell" : "bell.slash") {
