@@ -77,14 +77,17 @@ public final class BrowsingTotals: @unchecked Sendable {
 
     public init(directory: URL) { self.directory = directory }
 
+    private static func dayKey(_ date: DateComponents) -> String {
+        String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
+    }
+
     public func add(_ event: Event, at date: Date = Date(), in zone: TimeZone = .current) {
         queue.async { [self] in
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = zone
             let now = calendar.dateComponents([.year, .month, .day, .hour], from: date)
-            let month = String(format: "%04d-%02d", now.year ?? 0, now.month ?? 0)
-            guard open(month) else { return }
-            let day = month + String(format: "-%02d", now.day ?? 0)
+            let day = Self.dayKey(now)
+            guard open(String(day.prefix(7))) else { return }
             current?.days[day, default: Day(first: date, last: date)].add(event, at: date, hour: now.hour ?? 0)
             current?.saved = false
             // Time and scrolling arrive every few seconds. They wait for the next other count, or for `finish()`.
@@ -136,31 +139,117 @@ public final class BrowsingTotals: @unchecked Sendable {
         public fileprivate(set) var popUpsBlocked = 0
     }
 
+    // On the totals queue, include pending changes once, even if enumeration uses relative URLs.
+    private func forEachDay(since start: String? = nil, _ visit: (String, Day) -> Void) {
+        func include(_ month: Month) {
+            for (key, day) in month where start.map({ key >= $0 }) ?? true { visit(key, day) }
+        }
+        if let current { include(current.days) }
+        let currentPath = current?.file.standardizedFileURL.path
+        for file in months() where file.standardizedFileURL.path != currentPath {
+            if let start, file.lastPathComponent.prefix(7) < start.prefix(7) { continue }
+            if let days = try? read(file) { include(days) }
+        }
+    }
+
     public func summary() async -> Summary {
         await withCheckedContinuation { done in
             queue.async { [self] in
                 var summary = Summary()
                 var dates = Set<String>()
-                // A backup can contain multiple recorders for the same day. Count the day once.
-                func include(_ month: Month) {
-                    for (date, day) in month {
-                        dates.insert(date)
-                        summary.first = min(summary.first ?? day.first, day.first)
-                        summary.pages += day.counts["pages", default: 0]
-                        summary.tabs += day.counts["tabs", default: 0]
-                        summary.popUpsBlocked += day.counts[Tally.popUpsBlocked.rawValue, default: 0]
-                    }
-                }
-                if let current { include(current.days) }
-                // Enumeration may return a relative URL for the same file we opened by absolute URL.
-                let currentPath = current?.file.standardizedFileURL.path
-                for file in months() where file.standardizedFileURL.path != currentPath {
-                    if let days = try? read(file) { include(days) }
+                forEachDay { date, day in
+                    dates.insert(date)
+                    summary.first = min(summary.first ?? day.first, day.first)
+                    summary.pages += day.counts["pages", default: 0]
+                    summary.tabs += day.counts["tabs", default: 0]
+                    summary.popUpsBlocked += day.counts[Tally.popUpsBlocked.rawValue, default: 0]
                 }
                 summary.days = dates.count
                 done.resume(returning: summary)
             }
         }
+    }
+
+    /// Troubleshooting gets only observations about failures, never the underlying record.
+    public enum Finding: Hashable, Sendable {
+        case moreFailuresSinceUpdate
+        case failures(PageErrorKind?, Int)
+    }
+
+    private static let minimumPagesPerVersion = 20
+
+    private struct Failures {
+        var pages = 0
+        var reasons: [PageErrorKind: Int] = [:]
+        var count: Int { reasons.values.reduce(0, +) }
+        // A failed navigation does not retain its visit.
+        var share: Double { Double(count) / max(1, Double(pages) + Double(count)) }
+
+        mutating func include(_ day: Day) {
+            pages += day.counts["pages", default: 0]
+            for kind in PageErrorKind.allCases {
+                reasons[kind, default: 0] += day.counts["failed.\(kind.rawValue)", default: 0]
+            }
+        }
+    }
+
+    public func findings(version: String, at date: Date = Date(), in zone: TimeZone = .current) async -> [Finding] {
+        await withCheckedContinuation { done in
+            queue.async { [self] in
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = zone
+                func key(daysAgo: Int) -> String {
+                    let day = calendar.date(byAdding: .day, value: -daysAgo, to: date) ?? date
+                    return Self.dayKey(calendar.dateComponents([.year, .month, .day], from: day))
+                }
+                let today = key(daysAgo: 0), week = key(daysAgo: 6)
+                var recent = Failures()
+                var days: [String: [Day]] = [:]
+                forEachDay(since: key(daysAgo: 13)) { key, day in
+                    guard key <= today else { return }
+                    if key >= week { recent.include(day) }
+                    days[key, default: []].append(day)
+                }
+                done.resume(returning: Self.findings(recent, days: days, version: version))
+            }
+        }
+    }
+
+    private static func findings(_ recent: Failures, days: [String: [Day]], version: String) -> [Finding] {
+        // Suppress isolated errors and ordinary noise in a busy week.
+        guard recent.count >= 3, recent.share >= 0.05 else { return [] }
+        var result: [Finding] = []
+        if !version.isEmpty, roseAfterUpdate(days, version: version) { result.append(.moreFailuresSinceUpdate) }
+        let repeated = PageErrorKind.allCases.filter { recent.reasons[$0, default: 0] >= 2 }
+            .sorted { recent.reasons[$0, default: 0] > recent.reasons[$1, default: 0] }
+        if repeated.isEmpty { result.append(.failures(nil, recent.count)) }
+        for reason in repeated.prefix(2) {
+            result.append(.failures(reason, recent.reasons[reason, default: 0]))
+        }
+        return result
+    }
+
+    /// Compare only the two latest runs of a single known version. An update day can belong to both.
+    private static func roseAfterUpdate(_ days: [String: [Day]], version: String) -> Bool {
+        var before = Failures(), after = Failures()
+        var previous: String?
+        let current = "version." + version
+        for key in days.keys.sorted(by: >) {
+            let records = days[key, default: []]
+            let versions = records.map { $0.counts.keys.filter { $0.hasPrefix("version.") } }
+            guard let name = versions.first?.first, name != "version.",
+                  versions.allSatisfy({ $0 == [name] }) else { continue }
+            if name == current && previous == nil {
+                for day in records { after.include(day) }
+            } else {
+                guard name.compare(current, options: .numeric) == .orderedAscending,
+                      previous == nil || previous == name else { break }
+                previous = name
+                for day in records { before.include(day) }
+            }
+        }
+        return before.pages >= minimumPagesPerVersion && after.pages >= minimumPagesPerVersion
+            && after.count >= 3 && after.share >= before.share + 0.05 && after.share >= before.share * 2
     }
 
     /// Saves what has been counted and waits for everything asked for before.

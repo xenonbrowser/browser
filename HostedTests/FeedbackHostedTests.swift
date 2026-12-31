@@ -420,6 +420,35 @@ final class FeedbackHostedTests: HostedView {
         XCTAssertTrue(try XCTUnwrap(host.feedback.reports).items.isEmpty)
     }
 
+    func testTroubleshootingShowsLocalCrashesWithoutFillingInTheReport() async throws {
+        let host = try await browser(following: false)
+        let profile = host.browser.profile
+        profile.count(.page(host: "example.org"))
+        for _ in 0..<3 { profile.count(.pageFailed(.crashed)) }
+        let window = try await feedbackSettings(host)
+        let sheet = try frontView(in: window)
+        try await settledElement("Send Feedback", in: sheet)
+        let link = try XCTUnwrap(accessible("Troubleshooting", in: sheet), "Missing Troubleshooting in Feedback")
+        let held = expectation(description: "Stats queue held")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        profile.forgetTotals { site in
+            guard site == "example.org" else { return false }
+            held.fulfill()
+            if !Self.signalled(release) { XCTFail("Settings waited on stats storage") }
+            return false
+        }
+        await fulfillment(of: [held], timeout: 15)
+        XCTAssertTrue(HostedAccessibility.activate(link))
+        try await control("Report a Problem", in: sheet)
+        release.signal()
+        try await awaitElement("Pages crashed 3 times in the past 7 days.", in: window)
+        try await press("Report a Problem", in: window)
+        try await navigationBar("Report a Problem", in: window)
+        XCTAssertTrue(host.feedback.draft.notes.isEmpty)
+        XCTAssertTrue(host.feedback.draft.images.isEmpty)
+    }
+
     func testFeedbackPageLeadsWithSendFeedbackWithoutFollowing() async throws {
         let host = try await browser(following: false)
         let window = try host.mount(.browser, variant: portrait)

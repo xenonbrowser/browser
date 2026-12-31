@@ -62,7 +62,9 @@ extension SettingsView {
         case .openLinks: OpenLinksSettings(fromPrivate: fromPrivate)
         case .reading: ReadingSettings()
         case .support: SupportSettings()
-        case .feedback: FeedbackSettings(reports: reports, onSendFeedback: onSendFeedback)
+        case .feedback, .troubleshooting:
+            FeedbackSettings(page: page, fromPrivate: fromPrivate, reports: reports, onSendFeedback: onSendFeedback)
+                .id(browser.profile.id).id(browser.profile.totalsRevision)
         case .reportNotifications:
             if reports?.visible == true { ReportNotificationSettings() }
         case .about:

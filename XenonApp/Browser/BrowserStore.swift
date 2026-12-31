@@ -122,7 +122,10 @@ final class BrowserStore {
 
         func setCountsTotals(_ enabled: Bool) {
             setFlag(enabled, Self.totalsKey)
-            if !enabled { totals.eraseAll() }
+            if !enabled {
+                totalsRevision += 1
+                totals.eraseAll()
+            }
         }
 
         /// Clearing history takes the names of the sites with it and leaves the counts.
@@ -132,11 +135,22 @@ final class BrowserStore {
 
         func saveTotals() async { await totals.finish() }
 
-        func browsingSummary() async -> BrowsingTotals.Summary? {
+        private(set) var totalsRevision = 0
+
+        private func readTotals<Value: Sendable>(_ read: (BrowsingTotals) async -> Value) async -> Value? {
             guard !disposed, countsTotals else { return nil }
-            let summary = await totals.summary()
-            guard !disposed, countsTotals, !Task.isCancelled else { return nil }
-            return summary
+            let revision = totalsRevision
+            let result = await read(totals)
+            guard !disposed, countsTotals, revision == totalsRevision, !Task.isCancelled else { return nil }
+            return result
+        }
+
+        func browsingSummary() async -> BrowsingTotals.Summary? {
+            await readTotals { await $0.summary() }
+        }
+
+        func browsingFindings() async -> [BrowsingTotals.Finding]? {
+            await readTotals { await $0.findings(version: BrowserStore.version) }
         }
 
         @ObservationIgnored private var timing: Task<Void, Never>?

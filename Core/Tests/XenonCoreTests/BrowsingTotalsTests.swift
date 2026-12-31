@@ -21,6 +21,51 @@ struct BrowsingTotalsTests {
         }
     }
 
+    @Test func troubleshootingGroupsOnlyRecentRepeatedFailures() async throws {
+        let totals = BrowsingTotals(directory: directory)
+        let today = try moment("2027-02-01T15:00:00Z")
+        let lastMonth = try moment("2027-01-26T15:00:00Z")
+        let stale = try moment("2027-01-25T15:00:00Z")
+        func count(_ event: BrowsingTotals.Event, on date: Date) { totals.add(event, at: date, in: zone) }
+        func findings() async -> [BrowsingTotals.Finding] {
+            await totals.findings(version: "2", at: today, in: zone)
+        }
+        #expect(await findings().isEmpty)
+        for _ in 0..<5 { count(.pageFailed(.crashed), on: stale) }
+        count(.page(host: "example.org", 40), on: lastMonth)
+        count(.search(engine: "Example"), on: today)
+        #expect(await findings().isEmpty)
+        count(.pageFailed(.offline), on: lastMonth)
+        count(.pageFailed(.timedOut), on: today)
+        count(.pageFailed(.offline), on: today)
+        for _ in 0..<3 { count(.pageFailed(.crashed), on: today) }
+        #expect(await findings() == [.failures(.crashed, 3), .failures(.offline, 2)])
+        count(.page(host: "example.org", 1_000), on: today)
+        #expect(await findings().isEmpty, "A handful of failures among many visits is not a pattern")
+    }
+
+    @Test(arguments: [(20, 20, 0, true), (19, 20, 0, false), (20, 19, 0, false), (20, 40, 2, false)])
+    func troubleshootingComparesRatesOnlyWithEnoughPages(before: Int, after: Int, earlierFailures: Int,
+                                                        expectsRise: Bool) async throws {
+        let totals = BrowsingTotals(directory: directory)
+        let first = try moment("2027-01-31T15:00:00Z")
+        let change = try moment("2027-02-01T15:00:00Z")
+        let today = try moment("2027-02-02T15:00:00Z")
+        func record(_ version: String, pages: Int, failures: Int, on date: Date) {
+            totals.add(.version(version), at: date, in: zone)
+            totals.add(.page(host: "example.org", pages), at: date, in: zone)
+            for _ in 0..<failures { totals.add(.pageFailed(.offline), at: date, in: zone) }
+        }
+        record("1", pages: before, failures: earlierFailures, on: first)
+        // The update day cannot supply missing pages to either version.
+        record("1", pages: 10, failures: 0, on: change)
+        record("2", pages: 10, failures: 0, on: change)
+        record("2", pages: after, failures: 4, on: today)
+        let findings = await totals.findings(version: "2", at: today, in: zone)
+        #expect(findings.contains(.moreFailuresSinceUpdate) == expectsRise)
+        #expect(findings.last == .failures(.offline, 4 + earlierFailures))
+    }
+
     @Test func eachDayKeepsItsOwnCountsAcrossLaunches() async throws {
         // Late evening in New York is already the next month in UTC.
         let evening = try moment("2027-02-01T03:30:00Z"), morning = try moment("2027-02-01T14:00:00Z")
