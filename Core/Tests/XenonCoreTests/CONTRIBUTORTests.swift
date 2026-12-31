@@ -20,6 +20,7 @@ private final class AwardDevice: @unchecked Sendable {
     let local = InMemoryFeedbackReceiptStore()
     var cloud = InMemoryFeedbackReceiptStore()
     var account = Data("first".utf8)
+    var refuseLocal = false
     var refuseCloud = false
 
     func publisher(_ signer: AwardPublisher) -> TestPublisher {
@@ -29,7 +30,7 @@ private final class AwardDevice: @unchecked Sendable {
             return try (sync ? self.cloud : self.local).read(slot)
         }, write: { sync, slot, value in
             XCTAssertFalse(Thread.isMainThread)
-            if sync && self.refuseCloud { throw FeedbackRefusal.unavailable }
+            if sync ? self.refuseCloud : self.refuseLocal { throw FeedbackRefusal.unavailable }
             let store = sync ? self.cloud : self.local
             try store.remove(slot)
             try store.insertIfAbsent(value, for: slot)
@@ -103,21 +104,59 @@ extension FeedbackTests {
         let signer = AwardPublisher()
         let first = AwardDevice()
         let publisher = first.publisher(signer)
+        let alerts = TestAlerts()
         let install = TestInstall()
         install.build = .init(version: "1.10.0", number: "9", channel: .testflight)
-        try await following([negotiate] + registration + [accepted], publisher: publisher, install: install) { transport, _, launch in
+        try await following([negotiate] + registration + [accepted], publisher: publisher,
+                            alerts: alerts, install: install) { transport, _, launch in
             let store = await launch()
             try await followSiteReport(store)
             let reports = try XCTUnwrap(store.reports)
-            let page = try publisher.page(1, ["available"], for: follows(transport)) { try signer.proof($0) }
-            transport.append([page])
+            let requests = follows(transport)
+            // Only the signed award changes across reseals, not the report's milestones.
+            let events = ["available+store"]
+            transport.append([try publisher.page(2, events, for: requests) { try signer.proof($0) }])
             await reports.refresh()
-            let report = try XCTUnwrap(reports.items.first)
-            XCTAssertEqual(reports.status(of: report)?.stage, .available)
-            await transport.forgetLast(report, in: reports)
-            XCTAssertTrue(reports.isContributor, "A live authenticated award must survive Forget")
+            let slot = "testflight"
+            let original = try XCTUnwrap(first.local.read(slot))
+            let published = try XCTUnwrap(first.cloud.read(slot))
+            let restart = await launch()
+            let inbox = try XCTUnwrap(restart.reports)
+            XCTAssertTrue(inbox.isContributor)
+            let report = try XCTUnwrap(inbox.items.first)
+            XCTAssertEqual(inbox.status(of: report)?.stage, .available)
+
+            func expansion(_ revision: UInt32) throws -> (Data, Int, [String: String]) {
+                try publisher.page(revision, events, for: requests) {
+                    try signer.proof($0, channels: "testflight,store")
+                }
+            }
+            transport.append([try expansion(1), try expansion(3), try expansion(3), try expansion(4),
+                              try publisher.page(5, events, for: requests) { try signer.proof($0) }])
+            await inbox.refresh()
+            XCTAssertEqual(try first.local.read(slot), original, "A stale expansion cannot add coverage")
+            first.refuseLocal = true
+            await inbox.refresh()
+            first.refuseLocal = false
+            XCTAssertEqual(try first.local.read(slot), original)
+            XCTAssertEqual(try first.cloud.read(slot), published)
+            first.refuseCloud = true
+            await inbox.refresh()
+            XCTAssertNotEqual(try first.local.read(slot), original, "Retry the current revision after a failed local write")
+            XCTAssertEqual(try first.cloud.read(slot), published)
+            first.refuseCloud = false
+            await inbox.load()
+            XCTAssertNotEqual(try first.cloud.read(slot), published, "Retry the broader proof over a narrower cloud copy")
+            await inbox.refresh()
+            await inbox.refresh()
+            XCTAssertEqual(alerts.added.count, 1)
+            await transport.forgetLast(report, in: inbox)
+            XCTAssertTrue(inbox.isContributor, "A live authenticated award must survive Forget")
+            install.build = .init(version: "1.10.0", number: "12", channel: .store)
+            first.cloud.unreadable = { _ in true }
             let restored = await launch()
-            XCTAssertEqual(restored.reports?.isContributor, true)
+            XCTAssertEqual(restored.reports?.isContributor, true, "Store must restore offline after expansion and Forget")
+            first.cloud.unreadable = nil
         }
         let second = AwardDevice()
         second.cloud = first.cloud
