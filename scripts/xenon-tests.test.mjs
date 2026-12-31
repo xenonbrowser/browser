@@ -1686,7 +1686,7 @@ test("a wait for animations that never end is named apart from the launch and a 
   assert.deepEqual(stages(step(0, "Set Up"), open(1, 62), step(70, "Tap Button")), { launch: 69, idle: 0 });
 });
 
-for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped", "hung", "silent"]) {
+for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped", "hung", "silent", "wedged", "still wedged", "wedged and incomplete"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -1720,8 +1720,11 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
         return;
       }
       const attempt = ${JSON.stringify(startupOutcomes)}.includes(process.env.OUTCOME) ? launch - 1 : launch;
-      const failing = attempt < 3 || process.env.OUTCOME === "persistent";
-      const methods = attempt === 1 ? ["ok", "slow", "untimed", "one", "two"] : attempt === 2 || process.env.OUTCOME === "hung" ? ["one", "two"] : ["two"];
+      // SpringBoard stays hung until the simulator restarts, and the tests then fail in it.
+      const wedged = process.env.OUTCOME === "still wedged" || process.env.OUTCOME.startsWith("wedged") && !fs.existsSync("restarts");
+      const failing = attempt < 3 || process.env.OUTCOME === "persistent" || wedged;
+      const methods = attempt === 1 ? ["ok", "slow", "untimed", "one", "two"] : process.env.OUTCOME === "wedged and incomplete" ? ["one"]
+        : attempt === 2 || process.env.OUTCOME === "hung" ? ["one", "two"] : ["two"];
       let testNodes = methods.map(name => {
         const failed = name === "two" && failing || name === "one" && attempt === 1;
         return {
@@ -1756,8 +1759,21 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
           ? { nodeType: "Test Plan", name: "Xenon", children: [{ nodeType: "UI test bundle", name: "XenonUITests", children: [systemFailure] }] }
           : systemFailure);
       }
-      fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
-      process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
+      const report = () => fs.writeFileSync(bundle + "/report",
+        JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
+      const missed = app => console.log("    t =     9.60s     Wait for " + app + " to idle\\nAn app logs between them\\n"
+        + "    t =    69.67s App animations complete notification not received, will attempt to continue.");
+      // Xenon's own waits, or a single one on SpringBoard, end no run.
+      for (const app of ["com.apple.springboard", "dev.kil.xenon", "dev.kil.xenon"]) missed(app);
+      if (wedged) {
+        // xcodebuild saves the results so far when it is interrupted, and otherwise runs on to the end.
+        const end = status => { report(); process.exit(status); };
+        process.on("SIGINT", () => end(75));
+        setTimeout(() => end(65), 10_000);
+        return missed("com.apple.springboard");
+      }
+      report();
+      process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing && process.env.OUTCOME !== "wedged and incomplete" ? 65 : 0;
     `);
     // XCTest's launch takes 20 s of "ok" and 10 s of "slow", from opening the app to the test's first step. The log of
     // "untimed" has no step times.
@@ -1800,10 +1816,12 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
         TEST_RUNNER_XENON_COLD: undefined, RECORD_COVERAGE: undefined,
         NODE_OPTIONS: "--require " + join(cwd, "clock.cjs"),
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
-    const recovered = ["recovered", ...startupOutcomes].includes(outcome);
+    const recovered = ["recovered", "wedged", ...startupOutcomes].includes(outcome);
     if (recovered || outcome === "skipped") run();
     else if (outcome === "hung") assert.match(run().toString(), /^last progress$/m);
     else if (outcome === "silent") assert.throws(run, /xcodebuild printed nothing for 180 s/);
+    else if (outcome === "still wedged") assert.throws(run, /Error: SpringBoard's animations stopped ending on id=leased/);
+    else if (outcome === "wedged and incomplete") assert.throws(run, /No test executed for XenonUITests\/Forms\/two/);
     else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
     else if (outcome === "unrelated") assert.throws(run, /signal abrt\./);
     else assert.throws(run, /Check .*tests\.xcresult/);
@@ -1815,9 +1833,15 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     if (outcome === "stalled") expected.length = 2;
     // A silent attempt spends one of the two retries on the same methods.
     if (outcome === "hung") expected[2] = expected[1];
-    if (outcome === "silent") expected.fill(expected[0]);
+    if (outcome === "silent" || outcome === "still wedged") expected.fill(expected[0]);
+    if (outcome.startsWith("wedged")) expected[1] = expected[0];
+    if (outcome === "wedged and incomplete") expected.length = 2;
     if (["infrastructure", "partial", "unrelated"].includes(outcome)) expected.length = 1;
     assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
+    // Only the tests that passed before SpringBoard hung are left out, not the ones it failed.
+    const passed = ["ok", "slow", "untimed"], skips = { wedged: [[], passed, []], "wedged and incomplete": [[], passed], "still wedged": [[], passed, [...passed, "one"]] };
+    assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-skip-testing:")).map(arg => arg.split("/").at(-1))),
+      skips[outcome] ?? expected.map(() => []));
     for (const args of calls) {
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
       assert.match(args.join(" "),
@@ -1826,10 +1850,10 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     }
     const restarts = join(cwd, "restarts");
     assert.equal(existsSync(restarts) ? readFileSync(restarts, "utf8") : "",
-      "shutdown leased\nbootstatus leased -b\n".repeat({ hung: 1, silent: 2 }[outcome] ?? 0));
+      "shutdown leased\nbootstatus leased -b\n".repeat({ hung: 1, silent: 2, wedged: 1, "wedged and incomplete": 1, "still wedged": 2 }[outcome] ?? 0));
     const { complete, findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
     // A release trusts only the failure list of a shard that ran everything it was given.
-    assert.equal(complete, !["stalled", "partial", "unrelated", "silent"].includes(outcome));
+    assert.equal(complete, !["stalled", "partial", "unrelated", "silent", "still wedged"].includes(outcome));
     if (!complete) return;
     const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
     // The budget measures the test's own stages. XCTest's launch is as long for the system Settings app (XEN-337).
@@ -1843,7 +1867,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.equal(entry("untimed").slow, true);
     assert.equal(entry("two").flaky, recovered || outcome === "hung");
     assert.deepEqual(entry("two").attempts.map(a => a.result),
-      outcome === "infrastructure" ? ["Failed"] : outcome === "hung" ? ["Failed", "Passed"]
+      ["infrastructure", "wedged and incomplete"].includes(outcome) ? ["Failed"] : outcome === "hung" ? ["Failed", "Passed"]
         : ["Failed", "Failed", recovered ? "Passed" : outcome === "skipped" ? "Skipped" : "Failed"]);
     // XCTest's own launch failed before any app or test stage ran (XEN-319). An app failure keeps no stage.
     assert.equal(entry("one").attempts[0].stage, "XCTest launch");
