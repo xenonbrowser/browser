@@ -210,6 +210,37 @@ final class SessionAppearanceTests: BrowserSessionTestCase {
         try await checkBand(at: 26, blue: 143)
     }
 
+    func testTurningOnDarkPageKeepsAnUnchangedBandColour() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="white">
+            <style>body{margin:0;background:white;height:250vh}aside{height:25px;background:black}</style>
+            <aside></aside><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        let window = try showing(view, style: .light)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        try await waitForSettledBackground(of: view)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b], [0, 0, 0])
+        // Turning Dark Page on while a black banner already covers the top edge leaves the edges unchanged,
+        // so lifting the theme-change cover must preserve the banner's band colour instead of clearing it.
+        tab.toggleDarkPage()
+        try await waitForUncoveredPage(view)
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b], [0, 0, 0], "Lifting the Dark Page cover must not clear an unchanged band colour")
+    }
+
     func testStatusBandTakesTheColourInsideATransparentShadowHost() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -231,7 +262,7 @@ final class SessionAppearanceTests: BrowserSessionTestCase {
         let page = try local.url()
         guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         guard try await underHostCeiling("The page did not report its settled edges", {
-            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            try await self.waitForSettledBackground(of: view)
         }) != nil else { return }
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
         XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
@@ -377,7 +408,7 @@ final class SessionAppearanceTests: BrowserSessionTestCase {
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
         func floor() async throws -> UIColor? {
-            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            try await waitForSettledBackground(of: view)
             return tab.floorColour
         }
         for (path, isDark) in [("/", false), ("/style", true), ("/meta", true), ("/gradient", false)] {

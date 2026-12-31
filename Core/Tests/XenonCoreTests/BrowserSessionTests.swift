@@ -31,6 +31,19 @@ class BrowserSessionTestCase: XCTestCase {
         }
     }
 
+    /// Waits until any reload or live-theme cover has lifted so edge reports reach the tab directly.
+    @MainActor func waitForUncoveredPage(_ view: WKWebView) async throws {
+        try await rendered("Page cover lifted", timeout: 5) {
+            view.superview == nil || view.superview?.subviews.last === view
+        }
+    }
+
+    /// Waits for any held page cover to lift and for `PageEdges` to report the settled edges to the tab.
+    @MainActor func waitForSettledBackground(of view: WKWebView) async throws {
+        try await waitForUncoveredPage(view)
+        _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+    }
+
     func waitForPageOutput(in root: UIViewController) async throws {
         try await rendered("Page output presented") {
             guard let output = root.presentedViewController else { return false }

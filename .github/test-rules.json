@@ -914,6 +914,12 @@
         "#expect\\([^\\n]*[!=]=[^\\n]*\\bBrowserStore\\.Entry\\("
       ],
       "message": "test-audit vacuous: BrowserStore.Entry carries a fresh random UUID in Equatable so SwiftUI observes repeated requests for the same URL. Compare url, incoming and id explicitly instead of asserting equality against a newly constructed Entry."
+    },
+    "snapshot-settled-background-cover": {
+      "paths": ["Core/Tests"],
+      "excludePaths": ["Core/Tests/XenonCoreTests/BrowserSessionTests.swift"],
+      "patterns": ["callAsyncJavaScript\\(\"await __xenonSettledBackground\\(\\)\""],
+      "message": "test-audit snapshot: wait with waitForSettledBackground(of:) so any live-theme or reload cover lifts before reading tab.bandColour or tab.floorColour."
     }
   }
 }
