@@ -171,9 +171,15 @@ final class FeedbackHostedTests: HostedView {
         try await awaitCondition("Kintsugi saved") { ThemeCollection.saved(in: host.defaults).rawValue == "Kintsugi" }
     }
 
-    func testEarnedContributorOpensBothChoices() async throws {
+    private func earnedContributor(previouslySeen: Bool) async throws -> HostedBrowser {
         let host = try await reports()
         let inbox = try XCTUnwrap(host.feedback.reports)
+        if previouslySeen {
+            await inbox.refresh()
+            _ = try XCTUnwrap(inbox.nextFix)
+            await inbox.acknowledgeFixes()?.value
+            XCTAssertNil(inbox.nextFix)
+        }
         let signer = AwardPublisher(), device = AwardDevice()
         let vault = try XCTUnwrap(device.publisher(signer).vault)
         let grant = try XCTUnwrap(FeedbackContributorGrant(restoring: signer.proof(Data("first".utf8)), pins: signer.pins))
@@ -181,16 +187,74 @@ final class FeedbackHostedTests: HostedView {
         inbox.contributorVault = vault
         await inbox.refresh()
         XCTAssertTrue(inbox.isContributor)
-        let window = try host.mount(.browser, variant: .init(size: HostedSize.padPortrait, style: .dark))
-        try await awaitElement("View fix", in: window)
-        let reward = try XCTUnwrap(accessible("Choose Kintsugi", in: window), "First earned fix must include the reward")
-        XCTAssertTrue(HostedAccessibility.activate(reward))
-        try await openSettingsRow("App Icon", in: window)
-        try await settledElement("Aurora", in: window)
-        let choice = try await requireElementScrolling("Kintsugi", in: window, atRest: true)
-        XCTAssertFalse(choice.accessibilityTraits.contains(.selected))
-        XCTAssertNotEqual(choice.accessibilityValue, "Locked")
+        return host
+    }
+
+    private func contributorUnlock(previouslySeen: Bool) async throws -> (HostedBrowser, UIWindow) {
+        let host = try await earnedContributor(previouslySeen: previouslySeen)
+        if previouslySeen {
+            XCTAssertTrue(host.support.unlockAppearance(for: try XCTUnwrap(URL(string: "https://t3.codes"))))
+            ThemeCollection.t3.apply(in: host.defaults)
+            host.defaults.set(ThemeCollection.standard.rawValue, forKey: ThemeCollection.groundKey)
+        } else {
+            let catalog = await AppIconCatalog.loadBundled()
+            let nebula = try XCTUnwrap(catalog.icons.first { $0.id == "NebulaIcon" })
+            try await host.support.choose(nebula, from: catalog)
+        }
+        let window = try host.mount(.browser, variant: previouslySeen ? .init() : .init(size: HostedSize.padPortrait, style: .dark))
+        try await settledElement("Choose Kintsugi", in: window)
+        _ = try XCTUnwrap(accessible("Close Kintsugi", in: window), "Keep the unlock screen open until dismissed")
+        XCTAssertEqual(accessible("View fix", in: window) == nil, previouslySeen)
+        return (host, window)
+    }
+
+    func testEarlierContributorCanUndoThemeAfterReadingTheFix() async throws {
+        let (host, window) = try await contributorUnlock(previouslySeen: true)
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .t3)
+        _ = try XCTUnwrap(accessible("Use Theme", in: window), "Offer to apply the theme in place")
+        try await press("Use Theme", in: window)
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .kintsugi)
+        XCTAssertNil(host.defaults.string(forKey: ThemeCollection.groundKey))
+        try await press("Undo Theme", in: window)
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .t3)
+        XCTAssertEqual(host.defaults.string(forKey: ThemeCollection.groundKey), ThemeCollection.standard.rawValue)
+        XCTAssertNil(host.support.installedIconName)
+        try await press("Use Theme", in: window)
+        try await press("Close Kintsugi", in: window)
+        try await awaitNoElement("Close Kintsugi", in: window)
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .kintsugi)
+    }
+
+    func testEarnedContributorTogglesIconIndependently() async throws {
+        let (host, window) = try await contributorUnlock(previouslySeen: false)
+        XCTAssertEqual(host.support.installedIconName, "NebulaIcon")
+        _ = try XCTUnwrap(accessible("Use Icon", in: window), "Offer to apply the icon in place")
+        try await press("Use Icon", in: window)
+        try await awaitElement("Undo Icon", in: window)
+        XCTAssertEqual(host.support.installedIconName, "KintsugiIcon")
         XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .standard)
+        try await press("Use Theme", in: window)
+        try await press("Undo Icon", in: window)
+        try await awaitElement("Use Icon", in: window)
+        XCTAssertEqual(host.support.installedIconName, "NebulaIcon")
+        XCTAssertEqual(ThemeCollection.saved(in: host.defaults), .kintsugi)
+        try await awaitElement("Undo Theme", in: window)
+    }
+
+    func testContributorWaitsForARegularTabAndOpensTheFixOnce() async throws {
+        let host = try await earnedContributor(previouslySeen: false)
+        let tabs = host.browser.tabManager
+        let regular = try XCTUnwrap(tabs.selectedTab)
+        tabs.newTab(isPrivate: true).wantsAddressFocus = false
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.duoInner))
+        try await settledElement("Private Browsing", in: window)
+        XCTAssertNil(accessible("Choose Kintsugi", in: window))
+        tabs.select(regular)
+        try await settledElement("Close Kintsugi", in: window)
+        try await viewFix(host, in: window, count: 1, first: "Tabs reopen in the right order.")
+        try await awaitNoElement("Close Kintsugi", in: window)
+        await host.feedback.reports?.refresh()
+        XCTAssertEqual(host.feedback.reports?.contributorReveal, false)
     }
     #endif
 

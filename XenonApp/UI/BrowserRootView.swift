@@ -392,6 +392,21 @@ struct BrowserRootView: View {
                 FeedbackTip()
                     .sheetSurface(palette)
                     .presentationDetents([.height(420), .large])
+            #if XENON_FEATURE_CONTRIBUTOR
+            case .contributor:
+                if browser.canShowReports, let reports = reportInbox {
+                    ContributorUnlock(fix: presentation.reportID.flatMap { id in
+                        reports.fix(for: id) == nil ? nil : { browser.requestedReportFix = id }
+                    })
+                    .browserPalette(.kintsugi)
+                    .presentationDetents([.height(520), .large])
+                    .onAppear {
+                        guard sheet?.id == presentation.id, browser.canShowReports else { return }
+                        reports.acknowledgeContributor()
+                        if presentation.reportID != nil { reports.acknowledgeFixes() }
+                    }
+                }
+            #endif
             case .feedback, .crashReport:
                 if let feedbackStore {
                     FeedbackModalView(store: feedbackStore, tab: tab,
@@ -455,15 +470,46 @@ struct BrowserRootView: View {
     /// Whether the pages are out of reach, under a presentation or the tab overview.
     private var pagesCovered: Bool { showsTabOverview || presentsOverPages }
 
+    private var canPresentReportUpdate: Bool {
+        refreshReports && !pagesCovered && pendingReport == nil && browser.profile.updates.highlights.isEmpty
+    }
+
     private var openReportedFix: ((UUID) -> Void)? {
-        guard refreshReports, !pagesCovered, pendingReport == nil,
-              browser.profile.updates.highlights.isEmpty, let tab = browser.tabManager.selectedTab else { return nil }
+        #if XENON_FEATURE_CONTRIBUTOR
+        if reportInbox?.contributorReveal == true { return nil }
+        #endif
+        guard canPresentReportUpdate, let tab = browser.tabManager.selectedTab else { return nil }
         return { id in
             guard refreshReports, browser.tabManager.selectedTab === tab,
                   reportInbox?.fix(for: id) != nil else { return }
             browser.requestedReportFix = id
         }
     }
+
+    #if XENON_FEATURE_CONTRIBUTOR
+    private var contributorTab: UUID? {
+        guard hasWindow, canPresentReportUpdate, reportInbox?.contributorReveal == true,
+              browser.profile.updates.contributorWindow == nil, browser.pendingEntry == nil,
+              !browser.retired, !browser.isBackgrounded, browser.profilePrompt == nil,
+              !editingToolbar, !pageControls.values.contains(where: \.editingAddress) else { return nil }
+        return browser.tabManager.selectedTabID
+    }
+
+    private func showContributor(on id: UUID?) {
+        guard let id, contributorTab == id, let tab = browser.tabManager.selectedTab,
+              let reports = reportInbox else { return }
+        browser.profile.updates.contributorWindow = ObjectIdentifier(browser)
+        // An earlier fix may have been read already. Its award still gets the same welcome.
+        let fix = reports.nextFix.flatMap { reports.report(forFix: $0)?.id }
+        sheet = .init(destination: .contributor, tab: tab, reportID: fix)
+    }
+
+    private func releaseContributorWindow() {
+        if browser.profile.updates.contributorWindow == ObjectIdentifier(browser) {
+            browser.profile.updates.contributorWindow = nil
+        }
+    }
+    #endif
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
@@ -473,6 +519,9 @@ struct BrowserRootView: View {
 
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
+        #if XENON_FEATURE_CONTRIBUTOR
+        if reportInbox?.contributorReveal == true { return nil }
+        #endif
         guard browser.profile.updates.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.tabManager.startPageReady,
               !browser.profile.needsWalkthrough, !pagesCovered,
               let id = browser.tabManager.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
@@ -592,6 +641,16 @@ struct BrowserRootView: View {
                             sheet = .init(destination: .feedbackIntro, tab: tab)
                         }
                     }
+                    #if XENON_FEATURE_CONTRIBUTOR
+                    .onChange(of: contributorTab, initial: true) { _, id in showContributor(on: id) }
+                    .onChange(of: browser.canShowReports) { _, allowed in
+                        if !allowed, sheet?.destination == .contributor { sheet = nil }
+                    }
+                    .onChange(of: sheet?.destination) { before, after in
+                        if before == .contributor, after != .contributor { releaseContributorWindow() }
+                    }
+                    .onDisappear { releaseContributorWindow() }
+                    #endif
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
@@ -1053,6 +1112,9 @@ enum BrowserSheet: String, Identifiable {
     }
 
     case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, report, tabs, startPage, feedback, crashReport, feedbackIntro, highlights
+    #if XENON_FEATURE_CONTRIBUTOR
+    case contributor
+    #endif
     var id: Self { self }
 }
 
