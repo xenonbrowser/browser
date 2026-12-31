@@ -1141,6 +1141,8 @@ public final class FeedbackReports {
         apply(result.state)
         #if XENON_FEATURE_CONTRIBUTOR
         await restoreContributor()
+        // The last waiter may have left and another pass may now own the warning and deadline.
+        guard !Task.isCancelled else { return false }
         #endif
         // Another report's unreadable receipt keeps the warning without hiding this pass's matches.
         feedUnavailable = result.partial
