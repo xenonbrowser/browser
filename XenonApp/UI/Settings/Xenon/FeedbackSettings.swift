@@ -6,6 +6,10 @@ struct FeedbackSettings: View {
     @Environment(\.browserTheme) private var theme
     @State private var findings: [BrowsingTotals.Finding]?
     @State private var expanded: String?
+    #if XENON_FEATURE_REPORT_SYNC
+    @State private var confirmSync = false
+    @State private var stopSync = false
+    #endif
     let page: SettingsPage
     let fromPrivate: Bool
     let reports: FeedbackReports?
@@ -78,7 +82,7 @@ struct FeedbackSettings: View {
                 if let onSendFeedback { sendFeedback(SettingsPage.Control.sendFeedback) { onSendFeedback(nil) } }
                 SettingsPage.feedback.childLinks
             }
-            if let reports, reports.visible {
+            if let reports, reports.visible, !fromPrivate, browser.canShowReports {
                 Section {
                     NavigationLink {
                         MyReportsView(reports: reports)
@@ -91,7 +95,7 @@ struct FeedbackSettings: View {
                 Section {
                     settingToggle(SettingsPage.Control.alwaysFollowReports, isOn: Binding(get: { reports.always }, set: { enabled in
                         Task { await reports.setAlways(enabled) }
-                    }), "Keep future messages and status on this device. Turning this off keeps reports you already follow.")
+                    }), "Follow future reports without asking on this device. Turning this off keeps reports you already follow.")
                     .disabled(!reports.loaded || !reports.canEnroll)
                     if reports.preferenceSaveFailed {
                         Text("Couldn’t save Always Follow Reports. Try again.").foregroundStyle(.red)
@@ -102,10 +106,53 @@ struct FeedbackSettings: View {
                     }
                     SettingsPage.notifications.childLinks
                 }
+                #if XENON_FEATURE_REPORT_SYNC
+                reportSync(reports)
+                #endif
             }
         }
         .task { await reports?.load() }
     }
+
+    #if XENON_FEATURE_REPORT_SYNC
+    private func reportSync(_ reports: FeedbackReports) -> some View {
+        Section {
+            settingToggle(SettingsPage.Control.syncFeedback, isOn: Binding {
+                reports.syncsFeedback
+            } set: { on in
+                if on { confirmSync = true } else { stopSync = true }
+            }, "Restore My Reports on another iPhone or iPad with the same iCloud account and iCloud Keychain. Turn this on separately on each device.")
+            .disabled(!reports.loaded || (!reports.syncsFeedback && reports.syncingFeedback))
+            .onReceive(NotificationCenter.default.publisher(for: FeedbackReports.accountChanged)) { _ in
+                confirmSync = false
+            }
+            .alert("Sync Feedback with iCloud?", isPresented: $confirmSync) {
+                Button("Turn On") {
+                    guard browser.canShowReports else { return }
+                    Task {
+                        if await reports.requestReportSync(enable: true)?.value == true { browser.haptics.play(.tap) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Xenon encrypts messages, shared site names and history for all past and future reports you follow, including archived ones, before saving them to this iCloud account. Keys and receipts require iCloud Keychain. Sync skips attachments, diagnostics and private browsing. Alert settings stay on this device.")
+            }
+            .confirmationDialog("Stop syncing on this device?", isPresented: $stopSync, titleVisibility: .visible) {
+                Button("Turn Off on This Device") {
+                    Task {
+                        do {
+                            try await reports.disableReportSync()
+                            browser.haptics.play(.tap)
+                        } catch { return }
+                    }
+                }
+            } message: {
+                Text("Your reports stay here and in iCloud. Other devices keep syncing. Pending changes will wait until you turn sync back on.")
+            }
+            reports.syncNotice
+        }
+    }
+    #endif
 
     /// Dismisses Settings and opens the full-screen feedback composer, from a row styled like the page rows.
     private func sendFeedback(_ title: String, _ open: @escaping () -> Void) -> some View {

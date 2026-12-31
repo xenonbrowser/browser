@@ -297,6 +297,12 @@ struct FeedbackComposerView: View {
                 } header: {
                     Text("Want to follow this report?")
                         .textCase(nil).font(.title2.bold()).foregroundStyle(theme.ink)
+                } footer: {
+                    #if XENON_FEATURE_REPORT_SYNC
+                    if proposal != .never, let reports = store.reports {
+                        Text(reports.syncsFeedback ? "This report will sync with iCloud." : "This report will stay in My Reports on this device.")
+                    }
+                    #endif
                 }
                 Section {
                     Button {
@@ -355,7 +361,11 @@ struct FeedbackComposerView: View {
                 }
             }
             if FeedbackConfiguration.shared.preview {
+                #if XENON_FEATURE_REPORT_SYNC
+                Text("Preview only. Reports aren’t sent to support.").foregroundStyle(.secondary)
+                #else
                 Text("Preview only. Reports stay on this device.").foregroundStyle(.secondary)
+                #endif
             }
             messageSection
             if isPageMode { pageSection }
@@ -732,7 +742,11 @@ struct FeedbackComposerView: View {
                     if store.receiptUnavailable {
                         Text("Reopen feedback and retry to finish saving your receipt.")
                     } else if store.followingConfirmation, let reports = store.reports {
+                        #if XENON_FEATURE_REPORT_SYNC
+                        Text(reports.followLocation)
+                        #else
                         Text("Following on this device.")
+                        #endif
                         NavigationLink(SettingsPage.Control.myReports) { MyReportsView(reports: reports) }
                         SystemAlertToggle(reports: true)
                             .frame(maxWidth: 320)

@@ -40,24 +40,27 @@ extension EncryptedCloudStore {
     }
 
     func reconcile(_ reports: FeedbackReports, archive: ReportArchive, scope: String,
-                   consent: UUID, rotate: Bool) async throws {
+                   consent: UUID, rotate: Bool) async throws -> (restored: Bool, waiting: Bool) {
         let remote = try await pull(scope: scope) { try await archive.requireConsent(consent) }
         var received = [UUID: ReportTransfer.Snapshot]()
+        var restored = false
         for (name, value) in remote {
             try await check()
             let item = try transfer(value, named: name)
-            try await reports.receive(item)
+            if try await reports.receive(item) { restored = true }
             if case .followed(let snapshot) = item.record.content { received[item.record.id] = snapshot }
         }
         let local = try await archive.transfers()
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         var values = [String: Value]()
+        var waiting = false
         for transfer in local {
             let record = transfer.record
             let name = name(record.id)
             switch record.content {
             case .followed(let local):
+                if transfer.reader == nil || transfer.revocation == nil { waiting = true }
                 // Two devices can observe the same publisher event at different
                 // times. Keep local dates for expiry without bouncing that row
                 // between writers. Still fill gaps in an earlier archive.
@@ -76,5 +79,6 @@ extension EncryptedCloudStore {
             try await check()
             try publishCapabilities(transfer, named: name(transfer.record.id))
         }
+        return (restored, waiting)
     }
 }

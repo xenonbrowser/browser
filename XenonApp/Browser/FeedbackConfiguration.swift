@@ -87,6 +87,9 @@ struct FeedbackConfiguration {
                                       loadBuild: { await Self.runningBuild() },
                                       loadNotes: { [preview] in await Self.installedNotes(preview: preview, build: $0) },
                                       presentable: Self.presentable, alerts: SystemReportAlerts())
+            #if XENON_FEATURE_REPORT_SYNC
+            reports?.configureReportSync()
+            #endif
         } else {
             reports = nil
         }

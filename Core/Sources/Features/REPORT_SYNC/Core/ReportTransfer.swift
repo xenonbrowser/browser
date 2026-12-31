@@ -117,7 +117,8 @@ extension ReportArchive {
     /// Replay a record as its capabilities arrive. Publish the row before
     /// installing either secret, so a failed history write leaves no orphan
     /// credentials. A retry completes either half without resetting a choice.
-    func receive(_ transfer: ReportTransfer) throws {
+    /// True only when a reader becomes usable on this installation.
+    func receive(_ transfer: ReportTransfer) throws -> Bool {
         var state = try transferable()
         guard var sync = state.reportSync, sync.enabled else { throw FeedbackRefusal.unavailable }
         let record = transfer.record
@@ -140,13 +141,16 @@ extension ReportArchive {
             } else if let secret = transfer.revocation {
                 try install(Capability(privateKey: nil, secret: secret), purpose: "revoke", id: id)
             }
-            return
+            return false
         }
 
+        // Shared IDs outlive removal of a detached copy. With no local row
+        // and no global tombstone, this installation alone chose Forget.
+        let index = state.items.firstIndex { $0.id == id }
+        if index == nil, sync.shared.contains(id) { return false }
         guard case .followed(let snapshot) = record.content, !state.revoking.contains(id) else {
             throw FeedbackRefusal.conflict
         }
-        let index = state.items.firstIndex { $0.id == id }
         var item = index.map { state.items[$0] } ?? FollowedReport.restoring(id, from: snapshot)
         try item.merge(snapshot)
         if let index {
@@ -160,11 +164,14 @@ extension ReportArchive {
             state.items.insert(item, at: state.items.firstIndex { $0.date < item.date } ?? state.items.endIndex)
             _ = try save(state)
         }
+        var restored = false
         if let key = transfer.reader {
+            restored = try capability("reader", id) == nil
             try install(Capability(privateKey: key, secret: nil), purpose: "reader", id: id)
         }
         if let secret = transfer.revocation {
             try install(Capability(privateKey: nil, secret: secret), purpose: "revoke", id: id)
         }
+        return restored
     }
 }

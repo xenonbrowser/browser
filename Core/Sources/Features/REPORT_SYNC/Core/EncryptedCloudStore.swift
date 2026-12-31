@@ -14,7 +14,7 @@ struct CloudPage: Sendable {
     let more: Bool
 }
 
-enum CloudFailure: Error {
+public enum CloudFailure: Error {
     case expired, changed, unavailable, invalid, missingKey, conflict
 }
 

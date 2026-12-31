@@ -160,6 +160,10 @@ struct BrowserMenusTests {
         #expect(SettingsPage.search("always follow", following: true)
                 == [SettingsPage.Match(page: .feedback, control: "Always Follow Reports")])
         #expect(!SettingsPage.search("send feedback", following: true).contains { $0.page == .about })
+        #if XENON_FEATURE_REPORT_SYNC
+        #expect(SettingsPage.search("restore reports", following: true)
+                == [SettingsPage.Match(page: .feedback, control: "Sync Feedback with iCloud")])
+        #endif
     }
 
     @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {

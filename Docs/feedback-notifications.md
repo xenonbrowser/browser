@@ -57,6 +57,39 @@ which can name a site, and is readable only while the device is unlocked. A lock
 Reports reads it again after unlock. Before the first unlock neither opens, and the archive counts as unavailable, never
 as empty. The simulator doesn't enforce file protection, so confirm locked delivery on a phone with a signed build.
 
+### Optional recovery through iCloud
+
+In builds that include `REPORT_SYNC`, Settings → Feedback → **Sync Feedback with iCloud** starts off on each
+installation. Sending, Always Follow, alerts, earned rewards, Browsing Stats and Xenon Sync are independent.
+Without this setting or before opting in, new follows stay on the device. Losing the only copy loses access.
+Confirming transfers existing and future active and archived follows. Private browsing, drafts, unconfirmed
+submissions, page URLs collected by the app, diagnostics and attachments never enter this archive. A message
+can of course contain a link someone typed.
+
+Xenon encrypts each reference, message, shared site name, dates and publisher history before writing to
+private CloudKit. Separate iCloud Keychain items carry the encryption keys and the read and revoke secrets.
+On another device, use the same iCloud account with Keychain, unlock it and opt in. A report can appear
+before its receipt arrives. Retry after Keychain catches up. No report is resubmitted. Imported events
+do not generate alerts. Each installation checks new events against its publisher pins and uses its own
+build, channel, read state, mute and notification choices. Recovery does not extend the service's retention.
+If all copies of the keys are lost, support cannot restore the archive.
+
+Turning off sync keeps the local copy and leaves iCloud and other devices alone. Removing a detached copy
+hides that report on this installation even if it rejoins. Forgetting a never-shared follow revokes it.
+With sync on, **Forget Everywhere** removes the report locally, retries revocation and propagates an encrypted
+deletion marker. Keep sync on until it finishes. The marker persists indefinitely so an offline copy cannot
+restore it. Detached devices keep their copies until they rejoin or remove them. Neither action deletes the
+original submission held by support or takes away earned rewards.
+
+The [signed two-device matrix](signing.md#my-reports-private-cloudkit-validation) gates activation.
+Ordinary Dev previews have no container. Never enable a production container or change Pipeline for a preview.
+The [privacy manifest](../XenonApp/Resources/PrivacyInfo.xcprivacy) already declares customer support, other
+user content and browsing history for app functionality without tracking or linkage. The encrypted archive
+adds no readable data for the developer, analytics provider or intake service and sends no account identifier
+to support. Under Apple's [collection definition](https://developer.apple.com/app-store/app-privacy-details/),
+this adds no new developer collection category. Recheck those declarations, the actual signed build and the
+published privacy policy before rollout. Keep App Store Connect publication separate.
+
 The App Store profile carries Push Notifications with `aps-environment` `production`. Leave extensions alone.
 Verify the **exported** app’s `aps-environment` and bundle identifier against the profile and the isolated relay
 provider. Keep Background Modes → Background fetch and Remote notifications and the app-specific refresh ID.

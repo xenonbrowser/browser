@@ -108,6 +108,7 @@
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
     "reportSent": "XenonTests/FeedbackHostedTests/testDoneKeepsFeedbackSentUntilItsSheetCloses",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
+    "reportSync": "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
     "privateReport": [
       "XenonTests/BrowserSessionTests/testPrivatePageReportOffersTheAddressAndCanOmitIt",
@@ -214,6 +215,7 @@
       "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsOverSettings",
       "@reportFromTabs",
       "XenonTests/FeedbackHostedTests/testMyReportsWithNoOpenTabs",
+      "@reportSync",
       "XenonTests/FeedbackHostedTests/testAlwaysFollowHelpFitsBesideOtherInfoButtons",
       "@reportConsent",
       "@reportSent",
@@ -1290,6 +1292,7 @@
     ],
     "UI/Settings/Xenon/FeedbackSettings": [
       "@troubleshooting",
+      "@reportSync",
       "@reportState",
       "XenonTests/FeedbackHostedTests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"

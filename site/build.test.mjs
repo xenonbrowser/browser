@@ -114,9 +114,11 @@ test("before the Xenon Sync launch the site keeps its shipping disclosures and n
     assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
     // Copy counts too: "sync" as a verb describes the app's own receipts, so only the product's names are refused.
     assert.doesNotMatch(read(page), /Xenon Accounts?\b/iu, page);
-    // The privacy policy names the independent iCloud switch. Keep the product name and navigation gated.
+    // Exempt just the two independent iCloud controls in their disclosures.
     const html = read(page);
-    const publicCopy = page === "privacy.html" ? html.replace("In versions with Sync Stats with iCloud,", "") : html;
+    const publicCopy = page === "privacy.html" ? html
+      .replace("In versions with Sync Stats with iCloud,", "")
+      .replace("In versions that offer <strong>Sync Feedback with iCloud</strong>,", "") : html;
     assert.doesNotMatch(publicCopy, /\bSync\b/u, page);
   }
   const privacy = read("privacy.html");
@@ -1322,7 +1324,9 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
     assert.match(policy, /session storage/u);
     assert.match(policy, /Sync Stats with iCloud, sync is on by default for your original profile/u);
     assert.match(policy, /Neither Apple nor Xenon can read the synced stats/u);
-    assert.match(policy, /<time datetime="2026-12-30">Updated 30 December 2026<\/time>/u);
+    assert.match(policy, /Sync Feedback with iCloud[\s\S]*off by default[\s\S]*iCloud Keychain/u);
+    assert.match(policy, /Forget Everywhere[\s\S]*deletion marker/u);
+    assert.match(policy, /<time datetime="2026-12-31">Updated 31 December 2026<\/time>/u);
   }
   assert.match(privacyHtml, /request deletion/iu);
 });

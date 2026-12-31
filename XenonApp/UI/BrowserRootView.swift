@@ -1,3 +1,4 @@
+import Combine
 import FeedbackIntakeClient
 import SwiftUI
 import XenonCore
@@ -225,6 +226,12 @@ struct BrowserRootView: View {
         .task(id: refreshReports) {
             if refreshReports { await reportInbox?.refresh() }
         }
+        #if XENON_FEATURE_REPORT_SYNC
+        .onReceive(NotificationCenter.default.publisher(for: FeedbackReports.accountChanged)
+            .merge(with: NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification))) { _ in
+            if refreshReports { reportInbox?.requestReportSync() }
+        }
+        #endif
         .task(id: scenePhase) {
             if scenePhase == .active {
                 await browser.profile.defaultBrowser.returnedToApp()

@@ -66,12 +66,11 @@ with the app's identifier under `webcredentials`.
 
 ## My Reports private CloudKit validation
 
-The unfinished transport belongs to `REPORT_SYNC`. A normal Dev build compiles it without a CloudKit
-entitlement. Distribution selects neither by default. Nothing opts in at startup. After the consent
-interface lands, use `synchronizeReports(enable: true)` only for an explicit choice on this installation.
-Use `synchronizeReports()` on retry, foreground, unlock and changes to the archive or account.
-Call `disableReportSync()` to detach locally. Keep these calls independent of submission, feed refresh
-and notification delivery. An account change pauses transfer. Return to the original account to resume.
+The controls and transport belong to `REPORT_SYNC`. A normal Dev build compiles them without a CloudKit
+entitlement. Distribution selects neither by default. Nothing opts in at startup. Only confirmation in
+Settings → Feedback can enroll this installation. Retry, foreground, unlock and archive or account changes
+can resume an existing transfer. Submission, feed refresh and notification delivery do not wait for iCloud.
+An account change pauses transfer. Return to the original account to resume.
 A retained copy cannot be enrolled under another account.
 
 ### Signing and schema
@@ -97,10 +96,16 @@ A retained copy cannot be enrolled under another account.
 
 ### Recovery and signed two-device checks
 
-- Use two clean installations with a dedicated test account and iCloud Keychain. Follow a synthetic
-  report on each. Verify no transfer before each opts in, then enable both before Keychain converges.
+- Use two clean installations with a dedicated test account and iCloud Keychain. For live publisher proof
+  use one isolated test intake and pinned publisher shared by both builds. Override the Dev defaults
+  with the isolated \`XENON_FEEDBACK_ORIGIN\`, its matching \`XenonFeedbackPublishers\` pin and
+  \`XENON_FEEDBACK_FOLLOWING=YES\`. Verify those values in the signed product. The single-process feedback
+  preview cannot publish a new event across devices. Follow synthetic reports, archive one and leave one
+  active. Cancel the iCloud prompt on each and check for no transfer. Then enable both before Keychain converges.
   Check both histories, a new publisher update and local alert preferences. Inspect the private zone
-  for opaque records only. The synchronizable Keychain service holds separate unlocked-only reader,
+  for opaque records only. Check a new follow after opt-in, offline relaunch and a delayed reader. Check
+  the newly restored receipt receives a later authenticated event exactly once without another submission.
+  Verify the channel, installed fix and mute choices independently. The synchronizable Keychain service holds separate unlocked-only reader,
   revocation and per-writer encryption items. Keep local reader accessibility unchanged.
 - Interrupt a save, lock and unlock, delay individual secrets, exhaust quota, go offline and relaunch.
   Confirm local follow and alerts still work. Retry after recovery. The archive is the durable outbox.

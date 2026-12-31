@@ -143,6 +143,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let reportProblem = "Report a Problem"
         public static let myReports = "My Reports"
         public static let alwaysFollowReports = "Always Follow Reports"
+        #if XENON_FEATURE_REPORT_SYNC
+        public static let syncFeedback = "Sync Feedback with iCloud"
+        #endif
         public static let reportNotifications = "Report Notifications"
         public static let whatsNew = "What’s New"
         public static let releaseNotes = "Release Notes"
