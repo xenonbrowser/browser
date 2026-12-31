@@ -664,9 +664,14 @@ export function highlightSetting(features) {
 }
 
 const reportContainer = "iCloud.dev.kil.xenon";
+const cloudFeatures = ["report_sync", "stats_sync"];
 const cloudIdentifiers = "com.apple.developer.icloud-container-identifiers";
 const cloudEnvironment = "com.apple.developer.icloud-container-environment";
 const cloudServices = "com.apple.developer.icloud-services";
+
+export function usesPrivateCloud(ids) {
+  return cloudFeatures.some(id => ids?.includes(id));
+}
 
 export function writeCloudEntitlements(source, output, environment) {
   const base = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", source]));
@@ -677,7 +682,7 @@ export function writeCloudEntitlements(source, output, environment) {
 }
 
 export function checkReportSigning(snapshot, { container, signed, extensions, profile }) {
-  const enabled = snapshot.included.includes("report_sync");
+  const enabled = usesPrivateCloud(snapshot.included);
   const clean = entitlements => !Object.keys(entitlements).some(key => key.startsWith("com.apple.developer.icloud-"));
   requireValue(extensions.every(clean), "Unexpected CloudKit extension entitlement");
   if (!enabled) {
@@ -687,11 +692,11 @@ export function checkReportSigning(snapshot, { container, signed, extensions, pr
   const expected = [reportContainer];
   requireValue(container === reportContainer && isDeepStrictEqual(signed[cloudIdentifiers], expected) &&
     signed[cloudEnvironment] === "Production" && isDeepStrictEqual(signed[cloudServices], ["CloudKit"]) &&
-    signed["com.apple.developer.web-browser"] === true, "Wrong My Reports app signing");
+    signed["com.apple.developer.web-browser"] === true, "Wrong CloudKit app signing");
   requireValue(isDeepStrictEqual(profile[cloudIdentifiers], expected) &&
     profile[cloudEnvironment]?.includes("Production") &&
     (profile[cloudServices] === "*" || profile[cloudServices]?.includes("CloudKit")) &&
-    profile["com.apple.developer.web-browser"] === true, "Wrong My Reports provisioning profile");
+    profile["com.apple.developer.web-browser"] === true, "Wrong CloudKit provisioning profile");
 }
 
 function override(features, exclusions, selected, { dev = false, snapshot, edition } = {}) {
@@ -708,7 +713,7 @@ function override(features, exclusions, selected, { dev = false, snapshot, editi
     ["XENON_PENDING_CONDITIONS =", ...active.map(feature => flag(feature.id)), ...pages.map(page => pageFlag(page.id))].join(" ") + "\n" +
     (pages.length ? "XENON_HIGHLIGHTS = " + pages.map(page => page.record).join(" ") + "\n" : "") +
     ["XENON_EXCLUDED_FILES =", ...files].join(" ") + "\n" +
-    (snapshot && selected.has("REPORT_SYNC") ? "XENON_REPORT_SYNC_CONTAINER = " + reportContainer + "\n" : "") +
+    (snapshot && usesPrivateCloud(snapshot.included) ? "XENON_REPORT_SYNC_CONTAINER = " + reportContainer + "\n" : "") +
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(XENON_PENDING_CONDITIONS)\n" +
     active.map(feature => feature.config).filter(Boolean).map(file =>
       '#include "' + (dev ? file : resolve("Config", file)) + '"\n').join("");
