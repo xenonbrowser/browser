@@ -306,8 +306,11 @@ final class WalkthroughHostedTests: HostedView {
             $0.defaults.set(true, forKey: ToolbarOptions.rightKey)
         }
         let window = try host.mount(.browser, variant: portrait)
+        let center = window.convert(window.bounds, to: window.screen.coordinateSpace).midX
         try await step(8, in: window)
-        try await awaitElement("You’re set", in: window)
+        let heading = try await awaitElement("You’re set", in: window)
+        XCTAssertEqual(heading.accessibilityFrame.midX, center, accuracy: 1,
+                       "A walkthrough page must not become accessible before scrolling into view")
         let explore = try await awaitElement("Explore power features", in: window)
         let invitation = try await awaitElement("Want more? See what Xenon can do for power users.", in: window)
         let frame = explore.accessibilityFrame
@@ -325,10 +328,11 @@ final class WalkthroughHostedTests: HostedView {
         }
         try await explorePowerFeatures()
         try await navigate("Back", in: window)
-        try await awaitElement("You’re set", in: window)
+        let returned = try await awaitElement("You’re set", in: window)
+        XCTAssertEqual(returned.accessibilityFrame.midX, center, accuracy: 1,
+                       "Returning to You’re set must not expose it before scrolling into view")
         try await awaitElement("Step 8 of 8", in: window)
         try await explorePowerFeatures()
-        let center = window.convert(window.bounds, to: window.screen.coordinateSpace).midX
         // Both the workspace and the lesson own a handle. Drag only the one in the tour.
         let cover = try frontView(in: window)
         let handle = try await control("Toolbar handle", in: cover, matching: {

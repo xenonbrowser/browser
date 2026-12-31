@@ -364,12 +364,13 @@ extension BrowserSessionTests {
 
     private func backForwardSite() throws -> LocalPageFixture {
         try LocalPageFixture { path in
-            ("text/html", Data("<title>\(path)</title><body style='margin:0;height:4000px'>\(path)".utf8))
+            ("text/html", Data("<meta name='viewport' content='width=device-width'><title>\(path)</title><body style='margin:0;height:4000px'>\(path)".utf8))
         }
     }
 
     private func show(_ tab: BrowserTab, on screen: UIWindow) {
         let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         view.frame = screen.bounds
         screen.rootViewController?.view.addSubview(view)
     }

@@ -99,8 +99,20 @@ struct WalkthroughPosition<Page: Hashable> {
 
 /// Pages side by side, turned with a swipe. A single page stays still.
 struct WalkthroughPager<Page: Hashable, Content: View>: View {
+    private struct ScrollState: Equatable {
+        let displayed: Page?
+        let laidOutPages: Int
+    }
+
+    private struct ScrollDemand: Equatable {
+        let page: Page
+        let laidOutPages: Int
+        let paging: Bool
+    }
+
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.layoutDirection) private var direction
     @Binding var position: WalkthroughPosition<Page>
     let pages: [Page]
     /// Builds the pages again at each new width. Without it they keep their state and settle on the page in view.
@@ -111,12 +123,21 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
     @State private var passed: Set<Page> = []
     /// The page the scroll view was last sent to. It follows `position.page`.
     @State private var target: Page?
+    /// The page currently filling the viewport, measured from its actual frame.
+    @State private var displayed: Page?
+    /// How many pages the scroll view has laid out in its content size.
+    @State private var laidOutPages = 0
 
     /// The pages from one to another and those beside them, so that a swipe or a jump never crosses an empty page.
     private func around(_ start: Page, _ end: Page) -> ArraySlice<Page> {
         let ends = [start, end].compactMap(pages.firstIndex)
         guard let first = ends.min(), let last = ends.max() else { return pages[...] }
         return pages[max(first - 1, 0)...min(last + 1, pages.count - 1)]
+    }
+
+    private var pageIsLaidOut: Bool {
+        guard let index = pages.firstIndex(of: position.page) else { return false }
+        return index < laidOutPages
     }
 
     var body: some View {
@@ -139,7 +160,7 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                                 }
                                 .frame(width: viewport.size.width, height: viewport.size.height)
                                 // Scroll position can name a page before its controls reach their tap targets.
-                                .accessibilityHidden(item != position.page || item != target || position.paging)
+                                .accessibilityHidden(item != position.page || item != target || item != displayed || position.paging)
                             }
                         }
                         .scrollTargetLayout()
@@ -147,9 +168,23 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(.paging)
                     .scrollPosition(id: Binding<Page?>(get: { target ?? position.page }, set: {
-                        guard let page = $0 else { return }
+                        guard let page = $0, page != target else { return }
                         (target, position.page) = (page, page)
                     }), anchor: rebuilds ? .center : nil)
+                    .onScrollGeometryChange(for: ScrollState.self) { geometry in
+                        let width = geometry.containerSize.width
+                        guard width > 0 else { return ScrollState(displayed: nil, laidOutPages: 0) }
+                        let count = Int((geometry.contentSize.width / width).rounded())
+                        let raw = geometry.visibleRect.minX / width
+                        let nearest = Int(raw.rounded())
+                        let aligned = abs(raw - CGFloat(nearest)) * width <= 1
+                        let index = direction == .rightToLeft ? count - 1 - nearest : nearest
+                        let shown = aligned && pages.indices.contains(index) ? pages[index] : nil
+                        return ScrollState(displayed: shown, laidOutPages: count)
+                    } action: { _, state in
+                        if state.laidOutPages > 0 { laidOutPages = state.laidOutPages }
+                        if let page = state.displayed { displayed = page }
+                    }
                     .onScrollPhaseChange { _, phase in
                         position.paging = phase != .idle
                         if phase == .interacting { position.swipeStart = position.page }
@@ -166,17 +201,25 @@ struct WalkthroughPager<Page: Hashable, Content: View>: View {
                         guard rebuilds else { return }
                         position.swipeStart = nil
                         position.paging = false
+                        target = position.page
                         pager.settle(on: position.page)
                     }
                     .onChange(of: position.page, initial: true) { old, new in
                         passed.formUnion(around(old, new))
-                        guard old != new else { return target = new }
-                        // SwiftUI can drop a scroll asked for while it handles a quick tap, which leaves the dots a page
-                        // ahead. The next turn of the main loop takes it.
-                        Task {
-                            guard target != position.page else { return }
+                        if old == new { target = new }
+                    }
+                    .task(id: ScrollDemand(page: position.page, laidOutPages: laidOutPages, paging: position.paging)) {
+                        guard !position.paging, displayed != position.page, pageIsLaidOut else { return }
+                        // SwiftUI can drop a scroll asked for while it handles a quick tap or before newly appended
+                        // pages finish laying out. Wait for the next turn of the main loop, then confirm it moved.
+                        await Task.yield()
+                        guard !Task.isCancelled, !position.paging, displayed != position.page, pageIsLaidOut else { return }
+                        if target != position.page {
                             withAnimation(motion) { target = position.page }
                         }
+                        try? await Task.sleep(for: .milliseconds(50))
+                        guard !Task.isCancelled, !position.paging, displayed != position.page, pageIsLaidOut else { return }
+                        withAnimation(motion) { pager.scrollTo(position.page, anchor: rebuilds ? .center : .leading) }
                     }
                     .onChange(of: viewport.size) { _, _ in
                         if !rebuilds { pager.settle(on: position.page) }
