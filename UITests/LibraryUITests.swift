@@ -79,4 +79,35 @@ final class LibraryUITests: BrowserUITests {
                       "Removing the filter must list every bookmark again")
         XCTAssertTrue(atlas.isHittable && birch.isHittable)
     }
+
+    @MainActor func testDraggedBookmarksChangePlacesAndGoIntoAFolder() throws {
+        seedLibrary("-browser.bookmarkFolders.v1", Data(#"[[{"name":"Work","occurrence":1}]]"#.utf8))
+        seedLibrary("-browser.bookmarks.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Atlas","url":"https://a.test","createdAt":720014400},
+         {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Birch","url":"https://b.test","createdAt":719755200},
+         {"id":"0B7C6B0E-0F3B-4B0B-9C55-3C2B4C1D7E11","title":"Cedar","url":"https://c.test","createdAt":719755100}]
+        """.utf8))
+        openPageMenu()
+        chooseMenuItem("Library", "Bookmarks")
+        let folder = app.buttons["Work"], atlas = app.buttons["Atlas, a.test"]
+        let birch = app.buttons["Birch, b.test"], cedar = app.buttons["Cedar, c.test"]
+        XCTAssertTrue(cedar.appears())
+        func drag(_ row: XCUIElement, to target: XCUIElement, _ height: CGFloat) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 1, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height)),
+                       withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        drag(cedar, to: atlas, 0.1)
+        XCTAssertTrue(settles { cedar.frame.minY < atlas.frame.minY && atlas.frame.minY < birch.frame.minY },
+                      "A bookmark dropped between two rows stays there")
+        app.buttons["Bookmark options"].tap()
+        app.buttons["Select Bookmarks"].tap()
+        atlas.tap()
+        birch.tap()
+        drag(birch, to: folder, 0.5)
+        XCTAssertTrue(atlas.disappears(), "Dragging one selected bookmark onto a closed folder takes the others along")
+        XCTAssertTrue(birch.disappears())
+        folder.tap()
+        XCTAssertTrue(settles { atlas.exists && atlas.frame.minY < birch.frame.minY && birch.frame.minY < cedar.frame.minY })
+    }
 }

@@ -1,0 +1,7 @@
+{"entries": [
+  {"category": "Changed", "summary": "Bookmark folders open in place, so you can see everything in one list."},
+  {"category": "Added", "summary": "Hold and drag a bookmark or a folder to reorder it, or drop it on a folder to put it inside."},
+  {"category": "Added", "summary": "Select several bookmarks and folders to move, delete, open or copy them together. Tap ••• at the top of Bookmarks, then Select Bookmarks."},
+  {"category": "Changed", "summary": "In Bookmarks, the menu that opened when you held a row is now under the ••• button beside it."},
+  {"category": "Added", "summary": "You can delete a bookmark folder. Swipe it or tap ••• in Bookmarks, and tap Undo to bring back the folder and everything in it."}
+]}

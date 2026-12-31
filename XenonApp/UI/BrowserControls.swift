@@ -271,6 +271,65 @@ struct BrowserIconButtonStyle: ButtonStyle {
     }
 }
 
+/// `BrowserControl` for a button that opens a menu.
+struct BrowserMenuControl<Items: View>: View {
+    let title: String
+    let symbol: String
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu(content: items) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+/// Whether a row is picked, at the start of a list that picks several.
+struct SelectionMark: View {
+    let picked: Bool
+
+    var body: some View {
+        Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+            .foregroundStyle(.tint).accessibilityHidden(true)
+    }
+}
+
+/// Floats under a list that picks several rows: how many are picked, and what to do with them.
+struct SelectionBar<Actions: View>: View {
+    /// What the rows are, such as "websites".
+    let noun: String
+    let count: Int
+    /// How many picked rows the search leaves out.
+    let hidden: Int
+    /// Whether every visible row is picked. Nil when there is none.
+    let all: Bool?
+    let toggleAll: () -> Void
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        HStack {
+            BrowserControl(title: "\(all == true ? "Deselect" : "Select") all visible \(noun)",
+                           symbol: all == true ? "minus.circle" : "checkmark.circle", action: toggleAll)
+                .disabled(all == nil)
+            VStack(alignment: .leading) {
+                Text("\(count) selected").monospacedDigit()
+                if hidden > 0 { Text("\(hidden) outside this search").font(.caption) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.4)
+            Spacer(minLength: 0)
+            actions.disabled(count == 0)
+        }
+        .padding(.horizontal, 8)
+        .floatingBrowserControl()
+        .padding(.horizontal)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 /// The arrow at the end of a row that opens another page, on rows that aren't a navigation link in a list.
 struct DisclosureChevron: View {
     var body: some View {

@@ -257,7 +257,7 @@ final class StartPageHostedTests: HostedView {
         try await press("Reorder Favorites", in: window)
         try await awaitElement("Done Reordering", in: window)
         try await press("Bookmarks", in: window)
-        try await awaitElement("New Folder", in: window)
+        try await awaitElement("Bookmark options", in: window)
         try await press("Favorites", in: window)
         try await awaitElement("Reorder Favorites", in: window)
     }

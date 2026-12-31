@@ -607,7 +607,7 @@ private final class ShareAction: ActionController {
 }
 
 /// The original profile's widget file, Spotlight domain and withdrawal marker, any one of which can be made to fail.
-private final class SystemCopies: Sendable {
+final class SystemCopies: Sendable {
     enum Adapter: CaseIterable, Sendable { case widget, spotlight, marker }
     enum Call: Equatable { case clear([String]), remove([String]), index([String]) }
 

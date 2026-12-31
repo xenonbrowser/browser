@@ -19,6 +19,7 @@ final class LibraryStore {
         let id: UUID
         let section: StartSection
         let kind: NoticeKind
+        let title: String
         let action: String
         let perform: (LibraryStore) -> Void
     }
@@ -42,7 +43,7 @@ final class LibraryStore {
         notice = nil
     }
 
-    private func offerUndo(for key: String, kind: NoticeKind, action: String,
+    private func offerUndo(for key: String, kind: NoticeKind, title: String? = nil, action: String,
                            copy: UUID? = nil,
                            perform: @escaping (LibraryStore) -> Void) {
         revokeUndo()
@@ -58,7 +59,7 @@ final class LibraryStore {
         case Keys.history: .recent
         default: .bookmarks
         }
-        notice = Notice(id: id, section: section, kind: kind, action: action) { store in
+        notice = Notice(id: id, section: section, kind: kind, title: title ?? kind.title, action: action) { store in
             if store.undo?.id == id { perform(store) }
             // Check ownership after restoration, including when a newer page prevented it.
             if store.notice?.id == id { store.notice = nil }
@@ -332,21 +333,130 @@ final class LibraryStore {
         guard parent.isEmpty || profile.folders.contains(parent), !profile.folders.contains(path), path.count <= 64 else { return }
         if let old {
             guard profile.folders.contains(old), old.dropLast().elementsEqual(parent) else { return }
-            func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
-                current.starts(with: old) ? path + current.dropFirst(old.count) : current
-            }
-            profile.folders = profile.folders.map(renamed)
-            profile.bookmarks = profile.bookmarks.map { page in
-                var copy = page
-                copy.path = renamed(page.path)
-                return copy
-            }
-            for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
-            profile.folderRenamed.send(renamed)
+            changePaths([old: path])
             browser.persist(profile.bookmarks, key: Keys.bookmarks)
         } else {
             profile.folders.append(path)
         }
+        browser.persist(profile.folders, key: Keys.folders)
+        browser.haptics.play(.libraryChange)
+    }
+
+    /// Everything the folders hold, and every window showing them, follows them to their new paths.
+    private func changePaths(_ new: [Bookmark.Path: Bookmark.Path]) {
+        guard !new.isEmpty else { return }
+        func moved(_ path: Bookmark.Path) -> Bookmark.Path {
+            for end in path.indices {
+                if let folder = new[Array(path[...end])] { return folder + path[(end + 1)...] }
+            }
+            return path
+        }
+        profile.folders = profile.folders.map(moved)
+        profile.bookmarks = profile.bookmarks.map { page in
+            var copy = page
+            copy.path = moved(page.path)
+            return copy
+        }
+        for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+        profile.folderMoved.send(moved)
+    }
+
+    /// Moves bookmarks, and folders with all they hold, to `parent` in the order given: ahead of the row of their kind
+    /// in `next`, or last. All of them move or none do.
+    func move(_ rows: [LibraryRows.BookmarkRow], into parent: Bookmark.Path, before next: [LibraryRows.BookmarkRow] = []) {
+        guard !browser.retired, profile.hydrateLibrary == nil,
+              parent.isEmpty || profile.folders.contains(parent) else { return }
+        let old = (bookmarks: profile.bookmarks, folders: profile.folders)
+        var taken = Set(old.folders)
+        var paths: [Bookmark.Path] = [], changes: [Bookmark.Path: Bookmark.Path] = [:]
+        for case .folder(let path) in rows where taken.contains(path) {
+            guard !parent.starts(with: path) else { return }
+            guard parent != Array(path.dropLast()) else { paths.append(path); continue }
+            let deepest = old.folders.lazy.filter { $0.starts(with: path) }.map(\.count).max() ?? path.count
+            guard parent.count + 1 + deepest - path.count <= 64, let folder = path.last else { return }
+            // Another folder there can have the same name.
+            guard let free = (1...).lazy.map({ parent + [Bookmark.Folder(folder.name, occurrence: $0)] })
+                .first(where: { !taken.contains($0) }) else { return }
+            taken.insert(free)
+            changes[path] = free
+            paths.append(free)
+        }
+        changePaths(changes)
+
+        let ahead = Set(next.map(\.id))
+        var folders = profile.folders
+        let movingFolders = paths.flatMap { path in folders.take { $0.starts(with: path) }.map(\.element) }
+        folders.insert(contentsOf: movingFolders, at: folders.firstIndex { ahead.contains($0) } ?? folders.endIndex)
+        profile.folders = folders
+
+        let ids = rows.compactMap { row in if case .page(let page, _) = row { page.id } else { nil } }
+        let picked = Set(ids)
+        var pages = profile.bookmarks
+        let moving = Dictionary(pages.take { picked.contains($0.id) }.map { ($0.element.id, $0.element) }) { first, _ in first }
+        pages.insert(contentsOf: ids.compactMap { id in
+            var page = moving[id]
+            page?.path = parent
+            return page
+        }, at: pages.firstIndex { ahead.contains($0.id) } ?? pages.endIndex)
+        profile.bookmarks = pages
+
+        // The rows move as the finger lets go, not once their list has been prepared again.
+        profile.rootRows[.bookmarks] = LibraryRows(bookmarks: profile.bookmarks, folders: profile.folders, history: [],
+                                                   query: "", calendar: .current, match: LibraryList.matches,
+                                                   cancellation: Progress())
+        persistFolders()
+        // One row that only changes places is as quick to drag back.
+        guard rows.count > 1 || rows.contains(where: { $0.parent != parent }) else { return }
+        let new = (bookmarks: profile.bookmarks, folders: profile.folders)
+        offerUndo(for: Keys.bookmarks, kind: .changesSaved, action: "Undo move") { store in
+            // Never roll back what another window has changed since.
+            guard store.profile.bookmarks == new.bookmarks, store.profile.folders == new.folders else { return }
+            store.changePaths(Dictionary(uniqueKeysWithValues: changes.map { ($1, $0) }))
+            store.profile.folders = old.folders
+            store.profile.bookmarks = old.bookmarks
+            store.persistFolders()
+        }
+    }
+
+    /// How much goes with these rows, themselves included, nil once they are gone. A launch that is still reading the
+    /// saved library can show a folder before its bookmarks, so this waits for them.
+    func contents(of rows: [LibraryRows.BookmarkRow]) async -> (bookmarks: Int, folders: Int)? {
+        await profile.hydrateLibrary?.value
+        let picked = BookmarkSelection(rows)
+        let pages = profile.bookmarks.count { picked.contains(.page($0, depth: 0)) }
+        let folders = profile.folders.count { picked.contains(.folder($0)) }
+        return pages + folders > 0 ? (pages, folders) : nil
+    }
+
+    /// Deletes bookmarks, and folders with all they hold. Ask for their `contents` first, which also waits for the
+    /// saved library.
+    func remove(_ rows: [LibraryRows.BookmarkRow]) {
+        guard !browser.retired, profile.hydrateLibrary == nil else { return }
+        let picked = BookmarkSelection(rows)
+        let folders = profile.folders.take { picked.contains(.folder($0)) }
+        let pages = profile.bookmarks.take { picked.contains(.page($0, depth: 0)) }
+        guard !folders.isEmpty || !pages.isEmpty else { return }
+        let kept = Set(profile.bookmarks.map(\.url))
+        if !folders.isEmpty {
+            for window in profile.windows.allObjects { window.library.invalidateUndo(for: Keys.bookmarks) }
+            profile.folderMoved.send { path in picked.folder(holding: path).map { Array($0.dropLast()) } ?? path }
+        }
+        persistFolders()
+        let title = rows.count > 1 ? LibraryRows.summary(bookmarks: pages.count, folders: folders.count) + " deleted" : nil
+        offerUndo(for: Keys.bookmarks, kind: folders.isEmpty ? .bookmarkRemoved : .folderRemoved, title: title,
+                  action: "Undo removal") { store in
+            // Another window can have made the folder again or saved one of its pages since.
+            let current = Set(store.profile.folders)
+            let ids = Set(store.profile.bookmarks.map(\.id))
+            let saved = Set(store.profile.bookmarks.map(\.url)).subtracting(kept)
+            store.profile.folders.putBack(folders.filter { !current.contains($0.element) })
+            store.profile.bookmarks.putBack(pages.filter { !ids.contains($0.element.id) && !saved.contains($0.element.url) })
+            store.persistFolders()
+        }
+    }
+
+    private func persistFolders() {
+        browser.persist(profile.bookmarks, key: Keys.bookmarks)
         browser.persist(profile.folders, key: Keys.folders)
         browser.haptics.play(.libraryChange)
     }
@@ -550,30 +660,131 @@ final class LibraryStore {
     }
 }
 
+private extension Array {
+    /// Removes the matches and returns each with the place it held.
+    mutating func take(where matches: (Element) -> Bool) -> [(offset: Int, element: Element)] {
+        let taken = enumerated().filter { matches($0.element) }
+        removeAll(where: matches)
+        return taken
+    }
+
+    /// Returns items to the places they held, in one pass over a large library.
+    mutating func putBack(_ items: [(offset: Int, element: Element)]) {
+        var rest = self[...]
+        var merged: [Element] = []
+        for (offset, item) in items {
+            let between = rest.prefix(Swift.max(0, offset - merged.count))
+            merged += between
+            rest = rest.dropFirst(between.count)
+            merged.append(item)
+        }
+        self = merged + rest
+    }
+}
+
 /// The two large Library collections share one search. Keep the order of the saved pages
 /// and expand visits into their individual days before giving anything to the list.
 struct LibraryRows: Sendable {
     typealias Match = @Sendable (String, String, String) -> Bool
-    var folders: [Bookmark.Path] = []
-    var pages: [Bookmark] = []
+
+    enum BookmarkRow: Identifiable {
+        case folder(Bookmark.Path), page(Bookmark, depth: Int), nothing(in: Bookmark.Path)
+
+        var id: AnyHashable {
+            switch self {
+            case .folder(let path): path
+            case .page(let page, _): page.id
+            case .nothing(let path): [path]
+            }
+        }
+
+        /// The folder this row is in.
+        var parent: Bookmark.Path {
+            switch self {
+            case .folder(let path): Array(path.dropLast())
+            case .page(let page, _): page.path
+            case .nothing(let path): path
+            }
+        }
+    }
+
+    /// Where dragged rows land in `parent`: ahead of the row of their kind in `next`, or last. The list marks it above
+    /// the row at `line`.
+    struct Place {
+        var parent: Bookmark.Path
+        var next: [BookmarkRow] = []
+        var line: Int
+    }
+
+    /// The place for rows dropped in the gap above the one at `index`. Folders stay ahead of the bookmarks beside them.
+    /// The gap under an open folder's last row ends that folder too, so rows that come from further out stay there.
+    /// Nil when they would stay where they are.
+    static func place(_ dragged: [BookmarkRow], above index: Int, in rows: [BookmarkRow], open: Set<Bookmark.Path>) -> Place? {
+        let moving = BookmarkSelection(dragged)
+        guard 0...rows.count ~= index, let first = rows.firstIndex(where: moving.contains),
+              let last = rows.lastIndex(where: moving.contains) else { return nil }
+        let folders = dragged.count { if case .folder = $0 { true } else { false } }
+        let homes = Set(dragged.map(\.parent))
+        let home = homes.count == 1 ? homes.first : nil
+
+        func place(above index: Int) -> Place {
+            let above = rows[..<index].last { !moving.contains($0) }
+            let below = rows[index...].first { !moving.contains($0) }
+            var parent = above?.parent ?? []
+            if case .folder(let folder) = above, open.contains(folder) { parent = folder }
+            var folder: Int?
+            if case .folder = below {
+                if folders > 0 { (parent, folder) = (below?.parent ?? [], rows.firstIndex { $0.id == below?.id }) }
+            } else if let home, parent.starts(with: home), home.starts(with: below?.parent ?? []) {
+                parent = home
+            }
+            // The bookmark that follows these, or the first beside a folder.
+            let onlyFolders = folders == dragged.count
+            let page = rows[(onlyFolders ? 0 : index)...].firstIndex {
+                if case .page(let page, _) = $0 { page.path == parent && !moving.contains($0) } else { false }
+            }
+            let end = rows.lastIndex { $0.parent.starts(with: parent) || $0.id == AnyHashable(parent) }.map { $0 + 1 }
+            return Place(parent: parent, next: [folder, onlyFolders ? nil : page].compactMap { $0.map { rows[$0] } },
+                         line: folder ?? page ?? end ?? rows.count)
+        }
+
+        let new = place(above: index), current = place(above: first)
+        let together = home != nil && rows[first...last].allSatisfy(moving.contains)
+        return together && new.parent == current.parent && new.next.map(\.id) == current.next.map(\.id) ? nil : new
+    }
+
+    /// The way to a folder, as one line.
+    static func name(of path: Bookmark.Path) -> String {
+        path.isEmpty ? "Bookmarks" : path.map(\.label).joined(separator: " › ")
+    }
+
+    /// "2 folders and 5 bookmarks"
+    static func summary(bookmarks: Int, folders: Int) -> String {
+        [(folders, "folder"), (bookmarks, "bookmark")].filter { $0.0 > 0 }
+            .map { "\($0.formatted()) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " and ")
+    }
+
+    /// What each folder holds, by its path. The top level is the empty path, which also holds every match of a search.
+    private var folders: [Bookmark.Path: [Bookmark.Path]] = [:]
+    private var pages: [Bookmark.Path: [Bookmark]] = [:]
     var days: [(date: Date, visits: [HistoryEntry])] = []
     let calendar: Calendar
 
     fileprivate init?(bookmarks: [Bookmark], folders: [Bookmark.Path], history: [HistoryEntry],
-                      folder: Bookmark.Path, query: String, calendar: Calendar, match: Match, cancellation: Progress) {
+                      query: String, calendar: Calendar, match: Match, cancellation: Progress) {
         self.calendar = calendar
         if query.isEmpty {
             for path in folders {
                 guard !cancellation.isCancelled else { return nil }
-                if path.dropLast().elementsEqual(folder) { self.folders.append(path) }
+                self.folders[Array(path.dropLast()), default: []].append(path)
             }
         }
         for page in bookmarks {
             guard !cancellation.isCancelled else { return nil }
             if query.isEmpty {
-                if page.path == folder { pages.append(page) }
-            } else if page.path.starts(with: folder), match(query, page.title, page.url.absoluteString) {
-                pages.append(page)
+                pages[page.path, default: []].append(page)
+            } else if match(query, page.title, page.url.absoluteString) {
+                pages[[], default: []].append(page)
             }
         }
         guard !history.isEmpty else { return }
@@ -588,24 +799,96 @@ struct LibraryRows: Sendable {
             days.append((date, groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }))
         }
     }
+
+    /// One list of what `top` holds and everything inside the open folders, each folder ahead of what it holds.
+    /// Every folder counts as open when none are given.
+    func bookmarks(in top: Bookmark.Path = [], open: Set<Bookmark.Path>? = nil) -> [BookmarkRow] {
+        var rows: [BookmarkRow] = []
+        func add(_ path: Bookmark.Path) {
+            for child in folders[path] ?? [] {
+                rows.append(.folder(child))
+                guard open?.contains(child) ?? true else { continue }
+                let count = rows.count
+                add(child)
+                if rows.count == count { rows.append(.nothing(in: child)) }
+            }
+            for page in pages[path] ?? [] { rows.append(.page(page, depth: path.count)) }
+        }
+        add(top)
+        return rows
+    }
+}
+
+/// Bookmarks and folders picked to be moved or deleted together. A folder stands for everything in it.
+struct BookmarkSelection {
+    typealias Row = LibraryRows.BookmarkRow
+    private var ids: Set<AnyHashable>
+
+    init(_ rows: [Row] = []) { ids = Set(rows.map(\.id)) }
+
+    var count: Int { ids.count }
+
+    /// How many picked rows neither show nor hold one that does.
+    func count(outside visible: [Row]) -> Int {
+        ids.subtracting(visible.flatMap { row in
+            [row.id] + row.parent.indices.map { AnyHashable(Array(row.parent[...$0])) }
+        }).count
+    }
+
+    /// The picked folder that `path` is, or is in.
+    func folder(holding path: Bookmark.Path) -> Bookmark.Path? {
+        path.indices.lazy.map { Array(path[...$0]) }.first { ids.contains($0) }
+    }
+
+    func contains(_ row: Row) -> Bool { ids.contains(row.id) || folder(holding: row.parent) != nil }
+
+    mutating func toggle(_ row: Row, in rows: LibraryRows) {
+        guard contains(row) else {
+            if case .folder(let path) = row { ids.subtract(rows.bookmarks(in: path).map(\.id)) }
+            ids.insert(row.id)
+            return
+        }
+        // Its folder no longer goes as a whole, so whatever else is in there is picked by itself.
+        while let folder = folder(holding: row.parent) {
+            ids.remove(folder)
+            ids.formUnion(rows.bookmarks(in: folder, open: []).map(\.id))
+        }
+        ids.remove(row.id)
+    }
+
+    /// The picked rows in list order, leaving out what goes with a picked folder.
+    func rows(in rows: LibraryRows) -> [Row] {
+        rows.bookmarks().filter { ids.contains($0.id) && folder(holding: $0.parent) == nil }
+    }
+
+    mutating func follow(_ moved: (Bookmark.Path) -> Bookmark.Path) {
+        ids = Set(ids.map { id in (id as? Bookmark.Path).map { AnyHashable(moved($0)) } ?? id })
+    }
+
+    /// Lets go of what another window has deleted.
+    mutating func keep(_ bookmarks: [Bookmark], _ folders: [Bookmark.Path]) {
+        ids.formIntersection(bookmarks.map { AnyHashable($0.id) } + folders.map { AnyHashable($0) })
+    }
 }
 
 extension BrowserStore.Profile {
     /// Prepare the first frame once per collection change, shared by all windows.
     /// Take the snapshot after a burst of edits (such as removing and reinserting a visit).
     func prepareRoot(_ kind: BrowserSheet) {
-        rootRows[kind] = nil
+        // A cleared visit leaves at once. Bookmarks stay until the new rows are ready, so an edit
+        // inside an open folder does not empty the list for a moment.
+        if kind == .history { rootRows[kind] = nil }
         preparingRows[kind]?.cancel()
         preparingRows[kind] = Task { [weak self] in
             guard !Task.isCancelled, let self, !disposed else { return }
-            let rows = await libraryRows(kind, folder: [], query: "", match: LibraryList.matches)
+            let rows = await libraryRows(kind, query: "", match: LibraryList.matches)
             guard !Task.isCancelled, !disposed else { return }
             rootRows[kind] = rows
             preparingRows[kind] = nil
         }
     }
 
-    func libraryRows(_ kind: BrowserSheet, folder: Bookmark.Path, query: String, calendar: Calendar = .current,
+    func libraryRows(_ kind: BrowserSheet, query: String, calendar: Calendar = .current,
                      match: @escaping LibraryRows.Match) async -> LibraryRows? {
         let pages = kind == .bookmarks ? bookmarks : []
         let paths = kind == .bookmarks ? folders : []
@@ -617,7 +900,7 @@ extension BrowserStore.Profile {
             await withCheckedContinuation { reply in
                 DispatchQueue.global(qos: .userInitiated).async {
                     reply.resume(returning: LibraryRows(bookmarks: pages, folders: paths, history: visits?.entries ?? [],
-                                                        folder: folder, query: query, calendar: calendar,
+                                                        query: query, calendar: calendar,
                                                         match: match, cancellation: cancellation))
                 }
             }

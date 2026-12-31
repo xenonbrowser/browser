@@ -239,8 +239,7 @@ final class LibraryHostedTests: HostedView {
             try fixture.write([link, other], key: BrowserStore.Keys.bookmarks)
         }
         let window = try await settings("Bookmarks", in: host)
-        let row = try await settledElement("Saved bookmark, a.test", in: window)
-        try choose("Edit Bookmark", from: await contextActions(for: row, in: window))
+        try choose("Edit Bookmark", from: await menu("Actions for Saved bookmark", in: window))
         try await navigationBar("Edit Bookmark", in: window)
         XCTAssertTrue(host.browser.tabManager.tabs.isEmpty)
         try await settledElement("Save", in: window) { !$0.accessibilityTraits.contains(.notEnabled) }
@@ -252,6 +251,178 @@ final class LibraryHostedTests: HostedView {
         try await settledElement("Save", in: window) { !$0.accessibilityTraits.contains(.notEnabled) }
     }
 
+    private func folders() async throws -> (HostedBrowser, UIWindow) {
+        let host = try await HostedBrowser(in: self) { fixture in
+            let news = [Bookmark.Folder("News")]
+            let local = news + [Bookmark.Folder("Local")]
+            var pages = [Bookmark]()
+            for (index, path) in [news, local, []].enumerated() {
+                var page = Bookmark(title: "Page \(index)", url: try XCTUnwrap(URL(string: "https://page\(index).test")))
+                page.path = path
+                pages.append(page)
+            }
+            try fixture.write(pages, key: BrowserStore.Keys.bookmarks)
+            try fixture.write([news, local, [Bookmark.Folder("Empty")]], key: BrowserStore.Keys.folders)
+            // Undo stays until it is pressed.
+            fixture.defaults.set(-1, forKey: NoticeKind.folderRemoved.durationKey)
+        }
+        return (host, try host.mount(.library(.bookmarks)))
+    }
+
+    func testDeletingAFolderNamesItsBookmarksAndWaitsForAnAnswer() async throws {
+        let (host, window) = try await folders()
+        let profile = host.browser.profile
+        for choice in ["Cancel", "Delete"] {
+            let saved = profile.bookmarks
+            try choose("Delete Folder", from: await menu("Actions for News", in: window))
+            try await answer(choice, in: window) {
+                XCTAssertEqual($0.title, "Delete “News” and its 2 bookmarks?")
+                XCTAssertEqual(profile.bookmarks, saved, "Nothing goes before the answer")
+            }
+            if choice == "Cancel" { XCTAssertEqual(profile.bookmarks, saved) }
+        }
+        try await awaitNoElement("News", in: window)
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["Page 2"])
+        try await press("Undo removal", in: window)
+        try await awaitElement("News", in: window)
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["Page 0", "Page 1", "Page 2"])
+
+        try choose("Delete Folder", from: await menu("Actions for News", in: window))
+        let question = try await presentedController(UIAlertController.self, in: window)
+        host.browser.library.saveFolder("Papers", under: [], replacing: [Bookmark.Folder("News")])
+        try await awaitCondition("The question ends when another window renames its folder") {
+            question.viewIfLoaded?.window == nil
+        }
+    }
+
+    func testSwipingAnEmptyFolderAwayOffersItBack() async throws {
+        let (_, window) = try await folders()
+        let row = try await settledElement("Empty", in: window)
+        let start = row.accessibilityActivationPoint
+        try await gesture(in: window, from: start, to: CGPoint(x: start.x - 120, y: start.y))
+        try await press("Delete", in: window)
+        try await awaitNoElement("Empty", in: window)
+        XCTAssertNil(window.rootViewController?.presentedViewController, "An empty folder has nothing to ask about")
+        try await press("Undo removal", in: window)
+        try await awaitElement("Empty", in: window)
+    }
+
+    func testFoldersOpenInPlaceAndStayOpenThroughEdits() async throws {
+        let (host, window) = try await folders()
+        let library = host.browser.library
+        try await press("News", in: window)
+        try await awaitElement("Page 0, page0.test", in: window)
+        XCTAssertNotNil(accessible("Empty", in: window), "Opening a folder must keep the rest of the list")
+        XCTAssertNotNil(accessible("Page 2, page2.test", in: window))
+        try await press("Local", in: window)
+        try await awaitElement("Page 1, page1.test", in: window)
+
+        let news = [Bookmark.Folder("News")], renamed = [Bookmark.Folder("Papers")]
+        library.saveFolder("Papers", under: [], replacing: news)
+        try await awaitElement("Papers", in: window)
+        XCTAssertNotNil(accessible("Page 1, page1.test", in: window), "A renamed folder stays open")
+        library.remove([.folder(renamed + [Bookmark.Folder("Local")])])
+        try await awaitNoElement("Page 1, page1.test", in: window)
+        XCTAssertNotNil(accessible("Page 0, page0.test", in: window), "Its parent stays open")
+        try await press("Undo removal", in: window)
+        try await awaitElement("Page 1, page1.test", in: window)
+
+        library.move([.folder(renamed + [Bookmark.Folder("Local")])], into: [])
+        try await awaitCondition("The folder shows at the top level") {
+            self.accessible("Local", in: window)?.accessibilityFrame.minX
+                == self.accessible("Papers", in: window)?.accessibilityFrame.minX
+        }
+        XCTAssertNotNil(accessible("Page 1, page1.test", in: window), "A folder stays open when it moves")
+        library.move([.folder([Bookmark.Folder("Local")])], into: renamed)
+
+        try await press("Papers", in: window)
+        try await awaitNoElement("Page 1, page1.test", in: window)
+        XCTAssertNil(accessible("Local", in: window))
+    }
+
+    func testAFolderMadeInsideAnotherShowsThere() async throws {
+        let (host, window) = try await folders()
+        try choose("New Folder Inside", from: await menu("Actions for Empty", in: window))
+        let naming = try await presentedController(UIAlertController.self, in: window)
+        naming.textFields?.first?.insertText("Later")
+        try await awaitCondition("Save accepts the name") { naming.actions.contains { $0.title == "Save" && $0.isEnabled } }
+        try await answer("Save", in: window)
+        try await awaitElement("Later", in: window)
+        XCTAssertEqual(host.browser.profile.folders.last, [Bookmark.Folder("Empty"), Bookmark.Folder("Later")])
+    }
+
+    func testSelectedBookmarksMoveByButtonDeleteAndOpenTogether() async throws {
+        let (host, window) = try await folders()
+        let profile = host.browser.profile
+        func select(_ rows: String...) async throws {
+            try choose("Select Bookmarks", from: await menu("Bookmark options", in: window))
+            try await awaitElement("Done Selecting", in: window)
+            for row in rows { try await press(row, in: window) }
+            try await awaitElement("\(rows.count) selected", in: window)
+        }
+        try await select("Page 2, page2.test", "Empty")
+        XCTAssertNil(accessible("Actions for News", in: window), "The rows put their own menus away")
+        try await press("Open News", in: window)
+        try await press("Page 0, page0.test", in: window)
+        try await awaitElement("3 selected", in: window)
+        let news = [Bookmark.Folder("News")]
+        try choose("News › Local", from: await menu("Move selected bookmarks", in: window))
+        try await awaitElement("Bookmark options", in: window)
+        let local = news + [Bookmark.Folder("Local")]
+        XCTAssertEqual(profile.bookmarks.map(\.title), ["Page 1", "Page 0", "Page 2"])
+        XCTAssertEqual(Set(profile.bookmarks.map(\.path)), [local])
+        XCTAssertEqual(profile.folders, [news, local, local + [Bookmark.Folder("Empty")]])
+
+        try await select("News")
+        try await press("Delete selected bookmarks", in: window)
+        try await answer("Cancel", in: window) { XCTAssertEqual($0.title, "Delete “News” and its 3 bookmarks?") }
+        try await awaitElement("1 selected", in: window)
+        try choose("Open in New Tabs", from: await menu("More for selected bookmarks", in: window))
+        let tabs = host.browser.tabManager.tabs.suffix(3)
+        XCTAssertEqual(tabs.compactMap { $0.url?.host }, ["page1.test", "page0.test", "page2.test"])
+        XCTAssertEqual(host.browser.tabManager.selectedTab?.id, tabs.first?.id)
+        XCTAssertNil(tabs.last?.loadedWebView, "Only the page on screen loads at once")
+    }
+
+    func testSelectedFolderRenamedWhileANewOneIsNamedStillGoesIntoIt() async throws {
+        let (host, window) = try await folders()
+        try choose("Select Bookmarks", from: await menu("Bookmark options", in: window))
+        try await awaitElement("Done Selecting", in: window)
+        try await press("Empty", in: window)
+        try await awaitElement("1 selected", in: window)
+        try choose("New Folder", from: await menu("Move selected bookmarks", in: window))
+        let naming = try await presentedController(UIAlertController.self, in: window)
+        host.browser.library.saveFolder("Renamed", under: [], replacing: [Bookmark.Folder("Empty")])
+        naming.textFields?.first?.insertText("Later")
+        try await awaitCondition("Save accepts the name") { naming.actions.contains { $0.title == "Save" && $0.isEnabled } }
+        try await answer("Save", in: window)
+        XCTAssertEqual(host.browser.profile.folders.last, [Bookmark.Folder("Later"), Bookmark.Folder("Renamed")])
+    }
+
+    func testMoveActionsStepABookmarkIntoAndOutOfAnOpenFolder() async throws {
+        let (host, window) = try await folders()
+        let news = [Bookmark.Folder("News")]
+        func move(_ name: String, _ row: String) async throws {
+            let actions = try await settledElement(row, in: window).accessibilityCustomActions ?? []
+            let action = try XCTUnwrap(actions.first { $0.name == name }, "\(row) offers \(actions.map(\.name))")
+            XCTAssertEqual(action.actionHandler?(action), true)
+        }
+        try await press("News", in: window)
+        try await awaitElement("Page 0, page0.test", in: window)
+        let last = try await settledElement("Empty", in: window).accessibilityCustomActions ?? []
+        XCTAssertFalse(last.contains { $0.name == "Move Later" }, "Bookmarks stay below the last folder")
+
+        try await move("Move Earlier", "Page 2, page2.test")
+        XCTAssertEqual(host.browser.profile.bookmarks.last?.path, news)
+        try await awaitCondition("The bookmark shows inside the folder, above the next one") {
+            guard let page = self.accessible("Page 2, page2.test", in: window),
+                  let next = self.accessible("Empty", in: window) else { return false }
+            return page.accessibilityFrame.minY < next.accessibilityFrame.minY
+        }
+        try await move("Move Later", "Page 2, page2.test")
+        XCTAssertEqual(host.browser.profile.bookmarks.last?.path, [])
+    }
+
     func testLibraryRemainsInteractiveWhileFiltering() async throws {
         let host = try await HostedBrowser(in: self)
         let browser = host.browser
@@ -259,7 +430,8 @@ final class LibraryHostedTests: HostedView {
         let tabs = browser.tabManager
         let other = tabs.newTab(select: false)
         let url = try XCTUnwrap(URL(string: "https://library.test"))
-        browser.profile.bookmarks = (0..<40).map { Bookmark(title: "Page \($0)", url: url.appending(path: "\($0)")) }
+        // The list makes every row at once, so one that looks through the others never shows a library this large.
+        browser.profile.bookmarks = (0..<5_000).map { Bookmark(title: "Page \($0)", url: url.appending(path: "\($0)")) }
 
         let started = XCTestExpectation(description: "The first letter reached the filter")
         let release = DispatchSemaphore(value: 0)
