@@ -349,8 +349,8 @@ struct LibraryList: View {
     /// The folder that will hold the one being named.
     @State private var parent: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
-    /// The picked rows that go into the folder being named.
-    @State private var filling: [LibraryRows.BookmarkRow] = []
+    /// Whether the picked rows go into the folder being named.
+    @State private var filling = false
     @State private var folderName = ""
     @State private var naming = false
     @State private var deleting: (rows: [LibraryRows.BookmarkRow], question: String) = ([], "")
@@ -511,11 +511,10 @@ struct LibraryList: View {
         }
     }
 
-    private func nameFolder(in parent: Bookmark.Path, replacing old: Bookmark.Path? = nil,
-                            filling rows: [LibraryRows.BookmarkRow] = []) {
+    private func nameFolder(in parent: Bookmark.Path, replacing old: Bookmark.Path? = nil, filling: Bool = false) {
         self.parent = parent
         renaming = old
-        filling = rows
+        self.filling = filling
         folderName = old?.last?.name ?? ""
         naming = true
     }
@@ -668,7 +667,7 @@ struct LibraryList: View {
             Button("Save") {
                 browser.library.saveFolder(trimmed, under: parent, replacing: renaming)
                 if renaming == nil && !parent.isEmpty { openFolders.insert(parent) }
-                if !filling.isEmpty { move(filling, into: parent + [Bookmark.Folder(trimmed)]) }
+                if filling { move(pickedRows, into: parent + [Bookmark.Folder(trimmed)]) }
             }
             .disabled(trimmed.isEmpty || browser.profile.folders.contains(parent + [Bookmark.Folder(trimmed)]))
         }
@@ -798,7 +797,7 @@ struct LibraryList: View {
             for row in visible where picked?.contains(row) == full { picked?.toggle(row, in: all) }
         } actions: {
             BrowserMenuControl(title: "Move selected bookmarks", symbol: "folder") {
-                Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: [], filling: pickedRows) }
+                Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: [], filling: true) }
                 Divider()
                 ForEach([[]] + browser.profile.folders.filter { picked?.contains(.folder($0)) == false }, id: \.self) { path in
                     Button(LibraryRows.name(of: path), systemImage: path.isEmpty ? "book" : "folder") {

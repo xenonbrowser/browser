@@ -722,6 +722,13 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         XCTAssertEqual(window.tabManager.selectedTab?.url, url)
         XCTAssertEqual(window.tabManager.selectedTab?.isPrivate, false)
         XCTAssertNil(window.profilePrompt)
+        let pages = [Bookmark(title: "Assigned", url: url), Bookmark(title: "Other", url: URL(string: "https://example.com/")!)]
+        let count = window.tabManager.tabs.count
+        window.tabManager.openTabs(pages, isPrivate: false)
+        XCTAssertNil(window.profilePrompt, "Pages opened together stay together")
+        XCTAssertEqual(window.tabManager.tabs[count...].map(\.url), pages.map(\.url))
+        window.tabManager.openTabs([pages[0]], isPrivate: false)
+        XCTAssertEqual(window.profilePrompt?.target.id, work)
         restored.setWebsite("example.org", profile: nil)
         XCTAssertNil(restored.preferred(for: url.host, in: "single").id)
         await restored.remove(work)

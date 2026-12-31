@@ -384,6 +384,21 @@ final class LibraryHostedTests: HostedView {
         XCTAssertNil(tabs.last?.loadedWebView, "Only the page on screen loads at once")
     }
 
+    func testSelectedFolderRenamedWhileANewOneIsNamedStillGoesIntoIt() async throws {
+        let (host, window) = try await folders()
+        try choose("Select Bookmarks", from: await menu("Bookmark options", in: window))
+        try await awaitElement("Done Selecting", in: window)
+        try await press("Empty", in: window)
+        try await awaitElement("1 selected", in: window)
+        try choose("New Folder", from: await menu("Move selected bookmarks", in: window))
+        let naming = try await presentedController(UIAlertController.self, in: window)
+        host.browser.library.saveFolder("Renamed", under: [], replacing: [Bookmark.Folder("Empty")])
+        naming.textFields?.first?.insertText("Later")
+        try await awaitCondition("Save accepts the name") { naming.actions.contains { $0.title == "Save" && $0.isEnabled } }
+        try await answer("Save", in: window)
+        XCTAssertEqual(host.browser.profile.folders.last, [Bookmark.Folder("Later"), Bookmark.Folder("Renamed")])
+    }
+
     func testMoveActionsStepABookmarkIntoAndOutOfAnOpenFolder() async throws {
         let (host, window) = try await folders()
         let news = [Bookmark.Folder("News")]

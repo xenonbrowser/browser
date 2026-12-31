@@ -566,6 +566,7 @@
       "XenonTests/BrowserSessionTests/testPickedRowsMoveAndDeleteTogetherAndUndoPutsEachBack",
       "XenonTests/BrowserSessionTests/testPickingARowInsideAPickedFolderLeavesTheRestPicked",
       "XenonTests/LibraryHostedTests/testSelectedBookmarksMoveByButtonDeleteAndOpenTogether",
+      "XenonTests/LibraryHostedTests/testSelectedFolderRenamedWhileANewOneIsNamedStillGoesIntoIt",
       "XenonUITests/LibraryUITests/testDraggedBookmarksChangePlacesAndGoIntoAFolder"
     ],
     "readingUndo": [
