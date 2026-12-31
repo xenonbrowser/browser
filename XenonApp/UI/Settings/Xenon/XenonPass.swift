@@ -36,7 +36,7 @@ struct XenonPass: View {
             .onChange(of: visible) { _, allowed in
                 if !allowed { share = nil }
             }
-            .task(id: visible) {
+            .task(id: visible ? browser.profile.totalsRevision : nil) {
                 totals = nil
                 guard visible else { return }
                 if callsign.isEmpty {

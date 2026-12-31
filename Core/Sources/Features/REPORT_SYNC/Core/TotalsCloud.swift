@@ -52,12 +52,13 @@ extension BrowsingTotals {
                 Data(SHA256.hash(data: Data((id.uuidString + "." + host).utf8)))
             }
 
-            init(_ sites: Sites, range: Range<Date>?) {
+            init?(_ sites: Sites, range: Range<Date>?) {
                 let id = UUID()
                 self.id = id
                 self.range = range
                 before = Date()
                 switch sites {
+                case .replay: return nil
                 case .all: rule = .all
                 case .host(let name): rule = .host(Self.digest(name, id))
                 case .domains(let names): rule = .domains(Set(names.map { Self.digest($0, id) }))
@@ -88,9 +89,7 @@ extension BrowsingTotals {
                 var changed = false
                 for (key, day) in days where day.first <= before && day.cleared?.contains(id) != true {
                     if let range, range.lowerBound > day.last || day.first >= range.upperBound { continue }
-                    let kept = day.sites.filter { !matches($0.key, adult: adult) }
-                    if kept.count != day.sites.count {
-                        days[key]?.sites = kept
+                    if days[key]?.eraseSites(where: { matches($0, adult: adult) }) == true {
                         changed = true
                     }
                     if canAcknowledge(using: adult) {
@@ -134,9 +133,9 @@ extension BrowsingTotals {
         try JSONEncoder().encode(plan).write(to: planFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    func rememberRemoval(_ sites: Sites, range: Range<Date>?, adult: AdultSiteList?) -> Transfer.Removal {
+    func rememberRemoval(_ sites: Sites, range: Range<Date>?, adult: AdultSiteList?) -> Transfer.Removal? {
+        guard let removal = Transfer.Removal(sites, range: range) else { return nil }
         transfer.revision = UUID()
-        let removal = Transfer.Removal(sites, range: range)
         for key in transfer.others.keys {
             _ = removal.apply(to: &transfer.others[key, default: [:]], adult: adult)
         }
@@ -305,6 +304,8 @@ extension BrowsingTotals {
             for file in months() where file.deletingLastPathComponent().lastPathComponent == writer {
                 var days = try read(file)
                 _ = scrub(&days)
+                // Troubleshooting attributes failures to hosts only on the recording device.
+                for key in days.keys { days[key]?.failuresBySite = nil }
                 outgoing.append(.init(path: Self.identity(file), generation: saved.generation, days: days))
             }
         }

@@ -14,6 +14,8 @@ extension SettingsPage {
             (Control.myReports, ["status"]),
             (Control.alwaysFollowReports, [])
         ]),
+        Entry(.troubleshooting, "Troubleshooting", "stethoscope", parent: .feedback,
+              aliases: ["crashes", "page failures", "offline", "connection", Control.reportProblem]),
         Entry(.support, "Support Xenon", "heart", aliases: ["supporter", "tip", "subscription", "restore purchases"]),
         Entry(.about, "About", "info.circle", controls: [
             (Control.pass, ["card", "id", "share stats", "version", "build", "first download"]),

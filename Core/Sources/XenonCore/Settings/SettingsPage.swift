@@ -7,7 +7,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     #endif
     case profiles, search, searchEngine, bangs, privacy, websiteSettings, savedWebsites, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, notifications, openLinks, tabs, reading, feedback,
-         reportNotifications, support, about, appearance, defaultBrowser, library, historyData,
+         reportNotifications, troubleshooting, support, about, appearance, defaultBrowser, library, historyData,
          filterLists, unrecordedSites, websiteData
 
     public var id: Self { self }
@@ -140,6 +140,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let translatePagesInto = "Translate Pages Into"
         public static let listenVoices = "Listen to Page Voices"
         public static let sendFeedback = "Send Feedback"
+        public static let reportProblem = "Report a Problem"
         public static let myReports = "My Reports"
         public static let alwaysFollowReports = "Always Follow Reports"
         public static let reportNotifications = "Report Notifications"

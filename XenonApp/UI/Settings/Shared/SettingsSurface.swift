@@ -52,6 +52,29 @@ private struct SettingsFormStyle: FormStyle {
     }
 }
 
+/// A Settings row with a count and one open group at a time.
+struct SettingsDisclosure<Content: View>: View {
+    @Environment(BrowserStore.self) private var browser
+    @Environment(\.browserAnimation) private var motion
+    let title: String
+    let count: Int
+    @Binding var expanded: String?
+    var onToggle: () -> Void = {}
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        DisclosureGroup(isExpanded: Binding { expanded == title } set: { open in
+            onToggle()
+            withAnimation(motion) { expanded = open ? title : nil }
+            browser.haptics.play(.tap)
+        }) {
+            if expanded == title { content() }
+        } label: {
+            LabeledContent(title, value: count.formatted())
+        }
+    }
+}
+
 /// Apply the same surface to pushed pages and standalone sheets, using the presenting pane’s palette.
 private struct SettingsSurface: ViewModifier {
     let overSky: Bool

@@ -33,7 +33,7 @@ final class StandInHost: BrowserTabHost {
     func openInBackground(_ url: URL, from tab: BrowserTab) { window?.openInBackground(url, from: tab) }
     func count(_ event: BrowsingTotals.Event, in tab: BrowserTab, at page: URL?) {
         if case .tally(let tally, let amount) = event { tallies[tally, default: 0] += amount }
-        if case .pageFailed(let kind) = event { failures.append(kind) }
+        if case .pageFailed(let kind, _) = event { failures.append(kind) }
         window?.count(event, in: tab, at: page)
     }
     func recordNavigation(of tab: BrowserTab, to url: URL, title: String, countsAsVisit: Bool) -> Bool {

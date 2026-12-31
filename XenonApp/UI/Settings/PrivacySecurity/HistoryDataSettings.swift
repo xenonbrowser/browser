@@ -58,7 +58,7 @@ private struct BrowsingTotalsToggle: View {
     private var storage: String { "Your backups can include these stats. With sync on, your devices share them through your private iCloud." }
     private var consequence: String { "This erases this device’s stats for this profile and its iCloud copy. It can’t be undone." }
     #else
-    private var storage: String { "These records stay on this device and in its backups." }
+    private var storage: String { "Stats stay here and in your backups." }
     private var consequence: String { "This erases all the stats this profile has kept. It can’t be undone." }
     #endif
 
@@ -67,10 +67,10 @@ private struct BrowsingTotalsToggle: View {
         settingToggle(SettingsPage.Control.browsingTotals, isOn: Binding { profile.countsTotals } set: { on in
             if on { profile.setCountsTotals(true) } else { confirming = true }
         }, """
-            Xenon counts things like pages, searches, time and the sites you visit each day, for features and \
-            troubleshooting on your device. \(storage) You can share an image of your Xenon Pass in About, \
-            including its name, date and counts. Private tabs and Unrecorded Sites are never counted, and \
-            clearing your history removes the site names.
+            Xenon counts visits and page failures by site, searches and browsing time for features and \
+            troubleshooting on this device. \(storage) Private tabs and Unrecorded Sites \
+            never count. Clearing history removes site names. In About, you can share your Xenon Pass image \
+            with its name, date and counts.
             """)
         .confirmationDialog("Turn off \(SettingsPage.Control.browsingTotals)?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Turn Off and Erase", role: .destructive) {

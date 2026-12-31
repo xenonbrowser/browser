@@ -5,7 +5,6 @@ import XenonCore
 struct OpenLinksSettings: View {
     let fromPrivate: Bool
     @Environment(BrowserStore.self) private var browser
-    @Environment(\.browserAnimation) private var motion
     @State private var expanded: String?
     @State private var query = ""
     @State private var confirmsReset = false
@@ -68,29 +67,21 @@ struct OpenLinksSettings: View {
                                                        @ViewBuilder row: @escaping (String) -> Row) -> some View {
         if !rules.isEmpty {
             Section {
-                DisclosureGroup(isExpanded: Binding { expanded == title } set: { open in
-                    query = ""
-                    withAnimation(motion) { expanded = open ? title : nil }
-                    browser.haptics.play(.tap)
-                }) {
-                    if expanded == title {
-                        let keys = rules.compactMap { key, value in
-                            query.isEmpty || match(key, value).localizedStandardContains(query) ? key : nil
-                        }.sorted()
-                        if rules.count > 4 || !query.isEmpty {
-                            SheetSearchField(prompt: "Filter choices", query: $query, focusOnAppear: false)
-                        }
-                        if keys.isEmpty { Text("No matching choices").foregroundStyle(.secondary) }
-                        ForEach(keys, id: \.self) { key in
-                            row(key)
-                                .privacySensitive()
-                                .swipeActions {
-                                    Button("Delete", systemImage: "trash", role: .destructive) { remove(key) }
-                                }
-                        }
+                SettingsDisclosure(title: title, count: rules.count, expanded: $expanded, onToggle: { query = "" }) {
+                    let keys = rules.compactMap { key, value in
+                        query.isEmpty || match(key, value).localizedStandardContains(query) ? key : nil
+                    }.sorted()
+                    if rules.count > 4 || !query.isEmpty {
+                        SheetSearchField(prompt: "Filter choices", query: $query, focusOnAppear: false)
                     }
-                } label: {
-                    LabeledContent(title, value: rules.count.formatted())
+                    if keys.isEmpty { Text("No matching choices").foregroundStyle(.secondary) }
+                    ForEach(keys, id: \.self) { key in
+                        row(key)
+                            .privacySensitive()
+                            .swipeActions {
+                                Button("Delete", systemImage: "trash", role: .destructive) { remove(key) }
+                            }
+                    }
                 }
             }
         }

@@ -781,7 +781,7 @@ struct ProfileScene<Content: View>: View {
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },
                              reports: settings.fromPrivate ? nil : reports,
-                             onSendFeedback: { closeSettings(.feedback) })
+                             onSendFeedback: { closeSettings(.feedback($0)) })
                     .environment(browser)
                     .environment(\.browserWindow, settings.window)
                     .browserPalette(settings.fromPrivate ? privatePalette : preview ?? regular.palette)

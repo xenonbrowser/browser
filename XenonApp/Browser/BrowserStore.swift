@@ -122,16 +122,20 @@ final class BrowserStore {
 
         func setCountsTotals(_ enabled: Bool) {
             setFlag(enabled, Self.totalsKey)
-            if !enabled { totals.eraseAll() }
+            if !enabled {
+                totalsRevision += 1
+                totals.eraseAll()
+            }
             #if XENON_FEATURE_REPORT_SYNC
             refreshTotals()
             #endif
         }
 
         /// Clearing history takes the names of the sites with it and leaves the counts.
-        func forgetTotals(in range: Range<Date>? = nil, matching sites: BrowsingTotals.Sites = .all, replay: Bool = false) {
+        func forgetTotals(in range: Range<Date>? = nil, matching sites: BrowsingTotals.Sites = .all) {
             guard countsTotals else { return }
-            totals.eraseSites(in: range, matching: sites, replay: replay)
+            totalsRevision += 1
+            totals.eraseSites(in: range, matching: sites)
             #if XENON_FEATURE_REPORT_SYNC
             refreshTotals()
             #endif
@@ -186,16 +190,28 @@ final class BrowserStore {
                         try await totals.synchronize(profile: statsLink)
                         statsPaused = false
                     } catch { statsPaused = true }
+                    totalsRevision += 1
                 }
             }
         }
         #endif
 
-        func browsingSummary() async -> BrowsingTotals.Summary? {
+        private(set) var totalsRevision = 0
+
+        private func readTotals<Value: Sendable>(_ read: (BrowsingTotals) async -> Value) async -> Value? {
             guard !disposed, countsTotals else { return nil }
-            let summary = await totals.summary()
-            guard !disposed, countsTotals, !Task.isCancelled else { return nil }
-            return summary
+            let revision = totalsRevision
+            let result = await read(totals)
+            guard !disposed, countsTotals, revision == totalsRevision, !Task.isCancelled else { return nil }
+            return result
+        }
+
+        func browsingSummary() async -> BrowsingTotals.Summary? {
+            await readTotals { await $0.summary() }
+        }
+
+        func browsingFindings() async -> [BrowsingTotals.Finding]? {
+            await readTotals { await $0.findings(version: BrowserStore.version) }
         }
 
         @ObservationIgnored private var timing: Task<Void, Never>?
@@ -754,7 +770,7 @@ final class BrowserStore {
             unrecordedSites.formUnion(saved.exclusions)
             removedHosts.formUnion(unrecordedSites)
             // A page can finish before its rule has been read.
-            if !unrecordedSites.isEmpty { forgetTotals(matching: .domains(unrecordedSites), replay: true) }
+            if !unrecordedSites.isEmpty { forgetTotals(matching: .replay { [unrecordedSites] in PrivacyController.matches($0, in: unrecordedSites) }) }
             shieldExceptions.formUnion(saved.exceptions)
             siteSettings.merge(saved.sites) { live, _ in live }
             if !clearedHistory {
@@ -1154,7 +1170,8 @@ final class BrowserStore {
 
         func purgeAdultVisits(replay: Bool = true) {
             purgeUnrecordedBangs()
-            forgetTotals(matching: .adult, replay: replay)
+            let list = AdultSiteList.bundled.current
+            forgetTotals(matching: replay ? .replay { list?.contains($0) ?? AdultSiteList.hasAdultTLD($0) } : .adult)
             let kept = history.compactMap { afterAdultPurge($0) }
             guard kept != history else { return }
             history = kept

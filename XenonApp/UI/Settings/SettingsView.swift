@@ -8,7 +8,7 @@ struct SettingsView: View {
     // after dismissal, without keeping a reference to the previous store.
     @MainActor @Observable
     final class Presentation {
-        enum Action { case showPage, releaseNotes, feedback }
+        enum Action: Equatable { case showPage, releaseNotes, feedback(BrowserSheet.Feedback?) }
         /// Stored before it is announced. SwiftUI can redraw during the announcement, and nothing tells it again
         /// if it read the old value then: the sheet it was asked for never opens.
         var isPresented: Bool {
@@ -52,11 +52,11 @@ struct SettingsView: View {
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     let reports: FeedbackReports?
-    var onSendFeedback: (() -> Void)?
+    var onSendFeedback: ((BrowserSheet.Feedback?) -> Void)?
 
     init(page: SettingsPage? = nil, fromPrivate: Bool = false, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void,
-         reports: FeedbackReports? = nil, onSendFeedback: (() -> Void)? = nil) {
+         reports: FeedbackReports? = nil, onSendFeedback: ((BrowserSheet.Feedback?) -> Void)? = nil) {
         _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.fromPrivate = fromPrivate
         self.onShowPage = onShowPage

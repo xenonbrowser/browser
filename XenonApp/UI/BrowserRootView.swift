@@ -305,9 +305,9 @@ struct BrowserRootView: View {
         case .releaseNotes:
             revealPage()
             browser.showReleaseNotes()
-        case .feedback:
+        case .feedback(let mode):
             if let tab = browser.tabManager.tabs.first(where: { $0.id == settings.tabID }), !browser.privacy.isLocked(tab) {
-                sheet = .init(destination: .feedback, tab: tab)
+                sheet = .init(destination: .feedback, tab: tab, feedback: mode)
             } else {
                 // Settings is also reachable from an empty tab overview.
                 sheet = .init(destination: .feedback, tab: nil, feedback: .general)
