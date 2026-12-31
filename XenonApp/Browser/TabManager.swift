@@ -636,6 +636,8 @@ final class TabManager {
             }
             if tab.isPrivate { tab.downloads = nil }
             tab.endPageInteraction()
+            // WebKit can keep the page alive after its tab is gone. A suspended page cannot start its sound again.
+            tab.loadedWebView?.setAllMediaPlaybackSuspended(true)
             tab.snapshots.clearPagePreview()
         }
         browser.privacy.removeTabs(ids, transferringTo: destination?.privacy)

@@ -1551,6 +1551,96 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testClosingTabsSilencesOnlyTheirPagesForGood() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let source = await fixture.browser()
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.tabManager.finishRestoration()
+        await source.privacy.prepareContentRules()
+        await destination.privacy.prepareContentRules()
+        let sample = silentWAV().base64EncodedString()
+        let site = try LocalPageFixture { _ in
+            ("text/html", Data("<audio loop src='data:audio/wav;base64,\(sample)'></audio>".utf8))
+        }
+        // WebKit suspends a page that is off screen. This window also keeps the closed pages alive.
+        let pages = UIStackView()
+        pages.axis = .vertical
+        pages.distribution = .fillEqually
+        let host = UIViewController()
+        host.view = pages
+        let window = try hosting(host)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        func open(_ path: String, isPrivate: Bool = false) async throws -> (tab: BrowserTab, view: WKWebView) {
+            let tab = source.tabManager.newTab(isPrivate: isPrivate, url: try site.url(path))
+            await completedNavigation(of: tab) { pages.addArrangedSubview(tab.displayWebView()) }
+            return (tab, try XCTUnwrap(tab.loadedWebView))
+        }
+
+        // iOS pauses one page's sound when another page starts, so each part has a single player.
+        for isPrivate in [false, true] {
+            let player = try await open(isPrivate ? "/private" : "/regular", isPrivate: isPrivate)
+            let idle = try await open(isPrivate ? "/private-idle" : "/regular-idle", isPrivate: isPrivate)
+            try await play(player.view)
+            source.tabManager.close(source.tabManager.newTab(isPrivate: isPrivate))
+            XCTAssertFalse(source.tabManager.selectedTab === player.tab)
+            try await assertPlaying(player.view, "after another tab was selected and closed")
+            source.tabManager.close([player.tab.id, idle.tab.id])
+            XCTAssertFalse(source.tabManager.tabs.contains { $0 === player.tab || $0 === idle.tab })
+            try await assertSilenced(player.view)
+            try await assertSilenced(idle.view)
+        }
+
+        let moved = try await open("/moved")
+        try await play(moved.view)
+        let start = try XCTUnwrap(destination.tabManager.selectedTab)
+        XCTAssertTrue(destination.tabManager.reorder(moved.tab.id, onto: start.id))
+        destination.tabManager.close(start)
+        try await assertPlaying(moved.view, "after moving to another window")
+        destination.tabManager.close(moved.tab)
+        XCTAssertTrue(destination.tabManager.tabs.isEmpty)
+        try await assertSilenced(moved.view)
+    }
+
+    /// One second of 8-bit, 8 kHz mono sound at zero volume. WebKit counts it as audible, and a test run stays quiet.
+    private func silentWAV() -> Data {
+        func bytes(_ value: UInt32, _ count: Int) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0.prefix(count)) } }
+        let rate: UInt32 = 8000
+        let format = bytes(16, 4) + bytes(1, 2) + bytes(1, 2) + bytes(rate, 4) + bytes(rate, 4) + bytes(1, 2) + bytes(8, 2)
+        return Data("RIFF".utf8) + bytes(36 + rate, 4) + Data("WAVEfmt ".utf8) + format
+            + Data("data".utf8) + bytes(rate, 4) + Data(repeating: 128, count: Int(rate))
+    }
+
+    private func play(_ view: WKWebView) async throws {
+        _ = try await view.callAsyncJavaScript("await document.querySelector('audio').play()", contentWorld: .page)
+        try await assertPlaying(view, "once started")
+    }
+
+    /// WebKit still answers "playing" for a player that another page's sound paused. Only the page knows.
+    private func assertPlaying(_ view: WKWebView, _ moment: String,
+                               file: StaticString = #filePath, line: UInt = #line) async throws {
+        let page = view.url?.path ?? ""
+        let state = await view.requestMediaPlaybackState()
+        XCTAssertEqual(state, .playing, "\(page) \(moment)", file: file, line: line)
+        let paused = try await view.callAsyncJavaScript(
+            "return document.querySelector('audio').paused", contentWorld: .page) as? Bool
+        XCTAssertEqual(paused, false, "\(page)'s player is paused \(moment)", file: file, line: line)
+    }
+
+    /// Reads the player, then has the page press Play again, as a site that restarts its own player does.
+    private func assertSilenced(_ view: WKWebView, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let page = view.url?.path ?? ""
+        let paused = try await view.callAsyncJavaScript("""
+            const player = document.querySelector('audio'), stopped = player.paused
+            player.play().catch(() => {})
+            return [stopped, player.paused]
+            """, contentWorld: .page) as? [Bool]
+        XCTAssertEqual(paused, [true, true], "\(page)'s player is paused after its tab closed, then after Play",
+                       file: file, line: line)
+        let state = await view.requestMediaPlaybackState()
+        XCTAssertNotEqual(state, .playing, "\(page) after its tab closed", file: file, line: line)
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndKeepsTheNewestHundredPages() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
