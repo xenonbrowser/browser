@@ -12,6 +12,17 @@
         "XEN-765",
         "XEN-781"
       ]
+    },
+    {
+      "id": "report_sync",
+      "name": "My Reports sync",
+      "rationale": "Transferring reports before encrypted storage, opt-in and Forget are connected could expose text or restore deleted reports.",
+      "owner": "XEN-880",
+      "activationTicket": "XEN-989",
+      "prerequisites": [
+        "XEN-881",
+        "XEN-882"
+      ]
     }
   ]
 }

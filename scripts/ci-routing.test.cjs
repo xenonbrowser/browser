@@ -305,7 +305,7 @@ test("GetMac matrix gates pooled jobs and shares six concurrency groups with rel
 });
 
 // The iOS suite also covers tests, tools and generated files, which nobody using the app can see change.
-const unshipped = ["Core/Tests/**", "UITests/**", "HostedTests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
+const unshipped = ["Core/Sources/Features/**/.gitkeep", "Core/Tests/**", "UITests/**", "HostedTests/**", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-filter-catalog.mjs", "scripts/*.test.mjs", "scripts/actool", "scripts/app-icon-bitmaps.m"];
 
 test("a change to anything the app ships needs a release note", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
