@@ -1789,6 +1789,11 @@
     "scripts/lib/cli.mjs": [
       "@sampleNotes"
     ],
+    "Config/Info.plist": [
+      "XenonTests/BrowserPrivacyTests/testWebsiteVoiceInputExplainsTheMicrophoneAndSpeechRecognition",
+      "XenonTests/BrowserPrivacyTests/testSavingWebImagesRequestsOnlyAddAccessToPhotos",
+      "XenonTests/BrowserPrivacyTests/testHTTPAllowedOnlyForWebContent"
+    ],
     "Config/Sync.xcconfig": ["@accounts"],
     "XenonApp/Resources/SyncAcknowledgements.json": ["XenonTests/AcknowledgementsTests"],
     "XenonApp/Resources/Acknowledgements.json": [

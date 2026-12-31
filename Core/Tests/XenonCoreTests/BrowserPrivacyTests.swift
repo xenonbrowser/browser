@@ -69,6 +69,16 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertNil(info["NSPhotoLibraryUsageDescription"])
     }
 
+    /// WebKit refuses a site's speech recognition before asking anyone unless the app explains both uses. The simulator's
+    /// mock microphone skips that check, so a page can't show the missing text there.
+    func testWebsiteVoiceInputExplainsTheMicrophoneAndSpeechRecognition() throws {
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        for key in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
+            let purpose = try XCTUnwrap(info[key] as? String, key)
+            XCTAssertFalse(purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, key)
+        }
+    }
+
     func testHTTPAllowedOnlyForWebContent() throws {
         let policy = try XCTUnwrap(Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any])
         XCTAssertEqual(policy["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true)
