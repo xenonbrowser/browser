@@ -288,16 +288,17 @@ struct AddressResolutionTests {
     @Test(arguments: [
         "example.com", "bbc.co.uk", "foo.github.io", "xn--85x722f.xn--fiqs8s", "example.zip",
         "nas.local", "router.lan:8080", "router.lan", "nas.home.arpa", "build.internal", "site.localhost",
-        "localhost", "localhost:3000", "build:8080", "build.corp:8080", "192.168.1.1", "[::1]",
-        "http://build.corp", "https://notes.txt"
+        "localhost", "localhost:3000", "build:8080", "build.corp:8080", "example.com:8443",
+        "192.168.1.1", "192.168.1.1:8080", "[::1]", "[::1]:8080",
+        "http://build.corp", "https://notes.txt", "http://16:9", "https://16:9"
     ])
     func knownOrExplicitAddressesStayDirect(_ input: String) async throws {
         let resolver = try await readyResolver()
         #expect(resolver.resolveDetailed(input)?.kind == .direct)
     }
 
-    @Test(arguments: ["notes.txt", "index.js", "main.swift", "config.json"])
-    func fileNamesUseSelectedSearchEngine(_ input: String) async throws {
+    @Test(arguments: ["notes.txt", "index.js", "main.swift", "config.json", "16:9", "4:3", "12:30"])
+    func fileNamesRatiosAndTimesUseSelectedSearchEngine(_ input: String) async throws {
         let resolver = try await readyResolver()
         let result = try #require(resolver.resolveDetailed(input))
         #expect(result.kind == .search(query: input, engine: .duckDuckGo))

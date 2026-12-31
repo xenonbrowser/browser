@@ -854,7 +854,8 @@ public struct BrowserAddressResolver: Sendable {
 
         // Persisted text represents both sites and searches. Keep the original
         // interpretation independent of launch timing and future list updates.
-        if !savedLink && hasPort { return true }
+        // Without a letter, the text is a ratio or a time such as 16:9 or 12:30, not a host and port.
+        if !savedLink && hasPort && normalized.contains(where: \.isLetter) { return true }
         guard labels.count >= 2, let ending = labels.last else { return false }
         guard !savedLink, let list = suffixes.current else {
             return ending.count >= 2 && ending.contains(where: \Character.isLetter)
