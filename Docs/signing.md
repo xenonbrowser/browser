@@ -102,10 +102,16 @@ A retained copy cannot be enrolled under another account.
 
 ### Internal TestFlight
 
-Use the [frozen build](releasing.md#frozen-builds) for the selected commit. For the My Reports
-check, confirm that the internal preview and reservation include only `report_sync`. Stop if another
-feature is included. Keep the internal-only export and the distribution publisher pin. Never copy the
-Dev publisher, override or test receipts into TestFlight.
+Use the [frozen build](releasing.md#frozen-builds) for the selected commit. For the combined My Reports
+and Contributor check, confirm that the internal preview, reservation and signed product include
+exactly `report_sync` and `contributor`. Keep Accounts, Xenon Sync and Browsing Stats sync out.
+Keep the internal-only export and the distribution publisher pin. Never copy the Dev publisher,
+override or test receipts into TestFlight.
+
+Start with report sync off on the second device. Check that an earned Contributor award
+restores silently without importing reports. Then opt in and restore the reports. Check that the
+thank-you does not repeat and that Forget Everywhere removes the report while the award remains.
+Use a separately authorized signed grant for this check.
 
 The distribution app uses `iCloud.dev.kil.xenon`. Each collection has its own private zone, keys and
 change token. Only the app profile needs CloudKit. Check the profile for the exact container and the
