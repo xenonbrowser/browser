@@ -139,12 +139,14 @@ function launchSeconds(steps) {
     && index + 1 < steps.length ? total + steps[index + 1].startTime - step.startTime : total, 0);
 }
 
+export const animationsNeverEnded = /^App animations complete notification not received\b/;
+
 // XCTest gives up on an app whose animations never report their end after 60 s, and says so inside the wait. Name that
 // time, which can belong to the app an earlier test left (XEN-960). It stays in the budget: the app may be at fault.
 // A launch already counts the waits inside it.
 function idleSeconds(steps) {
   return steps.reduce((total, step) => total + (step.childActivities ?? []).reduce((sum, child) =>
-    /^App animations complete notification not received\b/.test(child.title) ? sum + child.startTime - step.startTime : sum,
+    animationsNeverEnded.test(child.title) ? sum + child.startTime - step.startTime : sum,
   idleSeconds(step.childActivities ?? [])), 0);
 }
 

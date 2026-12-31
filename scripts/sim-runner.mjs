@@ -6,12 +6,13 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { gitIn } from "@maudecode/ci/lib/suites.js";
 import { swiftTestFlags } from "./lib/features.mjs";
 import { bundleId } from "./distribution.mjs";
 import { install } from "./pinned-releases.cjs";
 import { ui, all, phone, testSuite, testOwner, testMembers, estimate } from "./test-selection.mjs";
-import { selectedCases, verify, failedSelection, readBundle, describe } from "./xcresult-health.mjs";
+import { selectedCases, verify, failedSelection, readBundle, describe, animationsNeverEnded } from "./xcresult-health.mjs";
 
 export function run(command, args, env = process.env) {
   const child = spawnSync(command, args, { stdio: "inherit", env });
@@ -343,21 +344,39 @@ export async function warmSimulator(destination) {
 // the minute XCTest waits for an app to idle.
 const stallSeconds = 180;
 
-// Forwards what xcodebuild prints and kills it once it has been silent for too long. No signal makes a stalled
-// xcodebuild finish its result bundle, so nothing is lost by the one that always works.
+// Once SpringBoard's animations stop ending, every later test on that simulator waits a minute or more for them (runs
+// 51807688826 and 52902148366). Local runs stop at the second such wait too, so one slow animation ends nothing.
+const springboardHangs = 2;
+
+// Forwards what xcodebuild prints. Kills it once it has been silent for too long: no signal makes a silent xcodebuild
+// finish its result bundle, so nothing is lost by the one that always works. Interrupts it once SpringBoard hangs,
+// which lets it save the results so far. Returns which of the two happened, as "silent" or "springboard".
 async function runWatched(args, env) {
   const child = spawn("xcodebuild", args, { stdio: ["inherit", "pipe", "pipe"], env });
-  let timer, stalled = false;
+  let timer, stalled, app, hangs = 0;
+  const kill = () => {
+    child.kill("SIGKILL");
+    // A process it started can still hold the pipes open.
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
   const wait = () => {
+    if (stalled) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      stalled = true;
-      child.kill("SIGKILL");
-      // A process it started can still hold the pipes open.
-      child.stdout.destroy();
-      child.stderr.destroy();
+      stalled = "silent";
+      kill();
     }, stallSeconds * 1000);
   };
+  createInterface({ input: child.stdout }).on("line", line => {
+    const step = line.match(/^\s*t =\s+[\d.]+s\s+(.+)$/)?.[1] ?? "";
+    app = step.match(/^Wait for (\S+) to idle$/)?.[1] ?? app;
+    if (stalled || app !== "com.apple.springboard" || !animationsNeverEnded.test(step) || ++hangs < springboardHangs) return;
+    stalled = "springboard";
+    clearTimeout(timer);
+    timer = setTimeout(kill, 30_000);
+    child.kill("SIGINT");
+  });
   child.stdout.on("data", wait).pipe(process.stdout);
   child.stderr.on("data", wait).pipe(process.stderr);
   wait();
@@ -397,7 +416,31 @@ function finishLocal(dir, metadata, simulatorSeconds) {
   console.log(`Local timing: lock ${lockWaitSeconds.toFixed(2)}s, build ${buildSeconds.toFixed(2)}s${buildReused ? " (reused)" : ""}, simulator ${simulatorSeconds.toFixed(2)}s, ${selection.length} selected, ${expandedMethodCount} methods, ${reusedCount} reused`);
 }
 
-export async function simulate(selection, device, build, retries = 0, reports, recovery, retried = false) {
+// Runs what is left of a selection on the restarted simulator. The interrupted run keeps its own report, so a test that
+// failed there shows both results, but only once the rest has run: a report stands for a finished selection.
+async function finishAfterHang(path, selection, device, build, retries, reports, retried, done) {
+  let partial;
+  try {
+    partial = readBundle(path);
+    describe(partial);
+  } catch (error) {
+    console.warn("::warning::No results from the interrupted run, so all its tests run again: " + error.message.split("\n")[0]);
+  }
+  const passed = partial?.tests.filter(t => ["Passed", "Expected Failure"].includes(t.result)) ?? [];
+  const failed = partial?.tests.filter(t => t.result === "Failed").map(t => t.id) ?? [];
+  const rest = [];
+  try {
+    const last = await simulate(selection, device, build, retries, rest, undefined, retried, [...done, ...passed]);
+    // A sibling that passed before the hang is no result for a test that failed there.
+    verify(rest.flatMap(report => report.tests), failed, !build.duo);
+    return last;
+  } finally {
+    if (rest.length) reports?.push(...partial?.tests.length && partial.devices.length === 1 ? [{ ...partial, path }] : [], ...rest);
+  }
+}
+
+// `done` holds the tests of the selection that passed before SpringBoard hung.
+export async function simulate(selection, device, build, retries = 0, reports, recovery, retried = false, done = []) {
   // Retries name the simulator by its ID, so the build carries this on to them.
   if (device === duo) build = { ...build, duo: true };
   const dir = runDirectory();
@@ -408,7 +451,7 @@ export async function simulate(selection, device, build, retries = 0, reports, r
   writeFileSync(join(dir, "run.json"), JSON.stringify(metadata, null, 2));
   console.log("Results", path, metadata);
   args.push("-resultBundlePath", path);
-  if (recovery) args.push(...recovery.skip.map(id => "-skip-testing:" + id));
+  args.push(...[...recovery?.skip ?? [], ...done.map(t => t.id)].map(id => "-skip-testing:" + id));
   const env = recovery ? localRecoveryEnv() : { ...process.env };
   if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) {
     env.TEST_POOL_WATCH_SPRINGBOARD = "1";
@@ -432,11 +475,16 @@ export async function simulate(selection, device, build, retries = 0, reports, r
     }
   }
   if (stalled) {
-    const message = `xcodebuild printed nothing for ${stallSeconds} s on ${device}. Check ${path}`;
+    const hung = stalled === "springboard";
+    const message = (hung ? "SpringBoard's animations stopped ending" : `xcodebuild printed nothing for ${stallSeconds} s`)
+      + ` on ${device}. Check ${path}`;
     if (!retries) throw new Error(message);
-    console.warn("::warning::" + message + ". Restarting the simulator and running the same tests again.");
+    console.warn("::warning::" + message + ". Restarting the simulator and running the "
+      + (hung ? "tests that have not passed." : "same tests again."));
     const id = restartSimulator(device);
-    return simulate(selection, id ? "id=" + id : device, build, retries - 1, reports, undefined, retried);
+    const next = id ? "id=" + id : device;
+    if (hung) return finishAfterHang(path, selection, next, build, retries - 1, reports, retried, done);
+    return simulate(selection, next, build, retries - 1, reports, undefined, retried, done);
   }
   if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
     return recoverIdleStall(path, selection, build, recovery);
@@ -457,11 +505,12 @@ export async function simulate(selection, device, build, retries = 0, reports, r
   }
   if (report.stalled) {
     console.warn("::warning::XCTest failed before running any tests. Relaunching once on " + id);
-    return simulate(selection, "id=" + id, build, retries, reports, undefined, retried);
+    return simulate(selection, "id=" + id, build, retries, reports, undefined, retried, done);
   }
   describe(report);
+  if (!report.tests.length) throw new Error("No test executed. Check " + path);
   // Every test chosen for the Duo must run there, so a skip on a retry is no outcome either.
-  verify(report.tests, selection, retried && !build.duo, build.expanded);
+  verify([...done, ...report.tests], selection, retried && !build.duo, build.expanded);
   const failed = report.tests.some(t => t.result === "Failed");
   // A failed test can have passing siblings. Infrastructure errors cannot
   // supply reusable evidence, even if Xcode wrote a partial bundle.

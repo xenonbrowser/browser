@@ -457,6 +457,12 @@ restarts the simulator and runs the same tests again. That uses one of the two r
 attempt. The killed attempt leaves no readable result bundle, so any test it had already failed shows only in the job log.
 Local runs use the Simlock recovery above instead.
 
+SpringBoard can also hang in an animation that never ends. Every later test on that simulator then waits a minute or more
+and most fail, on each retry as well. When XCTest gives up on SpringBoard's animations for the second time in a run, the
+runner interrupts `xcodebuild`, restarts the simulator and runs only the tests that have not passed. That also uses one of
+the two retries, and the tests that failed before the restart keep both results in the health report. Waits on Xenon's own
+animations never do this, because the app may be at fault.
+
 A hosted Mac can lose DNS for minutes. When an artifact upload fails, the job waits up to 10 minutes for GitHub to
 answer and uploads once more. Only a failed second try fails the job. When a filter list cannot be downloaded, a
 test build uses the copy main last saved to GitHub's cache.

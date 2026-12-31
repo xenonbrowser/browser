@@ -41,6 +41,8 @@ extension BrowserSessionTests {
         let view = try XCTUnwrap(tab.loadedWebView)
         // The page scrolls itself, so WebKit knows the position when the page is left.
         _ = try await view.callAsyncJavaScript("scrollTo(0, 900)", arguments: [:], in: nil, contentWorld: .page)
+        // The script answers before the scroll view moves, and a page left in between is saved at its old position.
+        try await rendered("the page's own scroll") { abs(view.scrollView.contentOffset.y - 900) < 2 }
         guard await completedNavigation(of: tab, action: { tab.goBack() }),
               await completedNavigation(of: tab, action: { tab.goForward() }) else { return }
         try await rendered("the page back where it was left") { abs(view.scrollView.contentOffset.y - 900) < 2 }
