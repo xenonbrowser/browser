@@ -663,7 +663,8 @@ final class SessionViewportTests: BrowserSessionTestCase {
             XCTAssertEqual(tab.isPrivate, isPrivate)
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView:
-                BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+                BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                    .defaultAppStorage(fixture.defaults))
             let restoreKey = makingKey(window)
             defer { restoreKey() }
             let page = try local.url()

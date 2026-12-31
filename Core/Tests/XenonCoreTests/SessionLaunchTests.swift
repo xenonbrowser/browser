@@ -914,7 +914,8 @@ extension BrowserSessionTests {
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = UIHostingController(rootView:
-            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+            BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                .defaultAppStorage(fixture.defaults))
         defer { window.isHidden = true; window.rootViewController = nil }
         let committed = expectation(description: "Run document committed")
         let observer = tab.$committed.first(where: { $0 }).sink { _ in mark("commit"); committed.fulfill() }

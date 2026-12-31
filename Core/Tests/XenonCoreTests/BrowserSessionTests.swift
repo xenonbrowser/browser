@@ -1056,7 +1056,8 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: expected[0].0)
             window.rootViewController = UIHostingController(rootView:
-                BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+                BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                    .defaultAppStorage(fixture.defaults))
             let restoreKey = makingKey(window)
             defer { restoreKey() }
             let before = stored()
@@ -1089,7 +1090,8 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         window.rootViewController = UIHostingController(rootView:
-            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults)
+            BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                .defaultAppStorage(fixture.defaults)
                 .environment(\._accessibilityReduceMotion, false))
         let restoreKey = makingKey(window)
         defer { restoreKey() }

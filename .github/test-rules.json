@@ -920,6 +920,11 @@
       "excludePaths": ["Core/Tests/XenonCoreTests/BrowserSessionTests.swift"],
       "patterns": ["callAsyncJavaScript\\(\"await __xenonSettledBackground\\(\\)\""],
       "message": "test-audit snapshot: wait with waitForSettledBackground(of:) so any live-theme or reload cover lifts before reading tab.bandColour or tab.floorColour."
+    },
+    "host-browser-root-scene": {
+      "paths": ["Core/Tests"],
+      "patterns": ["BrowserRootView\\([^\\n]*\\)\\.environment\\(browser\\)(?!\\.environmentObject\\(BrowserScene\\()"],
+      "message": "test-audit host: attach .environmentObject(BrowserScene()) whenever mounting BrowserRootView directly in a test window so AddressField and scene-scoped controls do not crash on focus."
     }
   }
 }
