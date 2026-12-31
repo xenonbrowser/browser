@@ -697,15 +697,73 @@ extension BrowserSessionTests {
         }
     }
 
+    func testAReceiptWrittenIntoABlankWindowPrintsOnceItHasLoadedOnScreen() async throws {
+        try await withWrittenReceipt(then: "receipt.print()") { _, page, _, logo in
+            // The page draws while its logo is still on the way.
+            _ = try await page.callAsyncJavaScript("for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)",
+                                                   contentWorld: .page)
+            XCTAssertNil(UIPrintInteractionController.shared.printFormatter, "The panel opened before the receipt had loaded")
+            logo.signal()
+            try await self.printPanelDrew(page, times: 1)
+            let printed = try await self.printedDocument()
+            XCTAssertEqual(printed.first, "Paid")
+        }
+    }
+
+    func testAWrittenReceiptThatClosesItselfWaitsForItsPrintPanel() async throws {
+        try await withWrittenReceipt(then: "receipt.print(); receipt.close()") { browser, page, clock, _ in
+            // WebKit stops the logo of a window that closes, so the page loads no further.
+            try await self.printPanelDrew(page, times: 1, state: "interactive")
+            XCTAssertTrue(browser.tabManager.selectedTab?.loadedWebView === page, "The window closed under its print panel")
+            try await self.closePrintPanel(on: clock)
+            XCTAssertFalse(browser.tabManager.tabs.contains { $0.loadedWebView === page }, "The window stayed open")
+        }
+    }
+
+    /// Opens a window without an address, writes a receipt into it and runs `script`, all in one turn of the page and so
+    /// before the window's tab is on screen. The receipt's logo arrives once `check` signals.
+    private func withWrittenReceipt(then script: String,
+                                    check: (BrowserStore, WKWebView, CoverClock, DispatchSemaphore) async throws -> Void) async throws {
+        let arrives = DispatchSemaphore(value: 0)
+        defer { arrives.signal() }
+        let shop = try LocalPageFixture { _ in
+            _ = arrives.wait(timeout: .now() + 60)
+            return ("image/png", LocalPageFixture.pixel)
+        }
+        let logo = try shop.url()
+        try await withPrintPanels(html: "<p>Order</p>") { browser, tab, view, clock in
+            view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+            _ = try await view.callAsyncJavaScript("""
+                const receipt = window.open('');
+                receipt.document.write(markup);
+                receipt.document.close();
+                \(script);
+                """, arguments: ["markup": Self.hearsPrinting + "<p>Paid</p><img src='\(logo)'>"], contentWorld: .page)
+            guard let receipt = browser.tabManager.selectedTab, receipt !== tab, let page = receipt.loadedWebView else {
+                return XCTFail("The window closed without printing")
+            }
+            XCTAssertNil(UIPrintInteractionController.shared.printFormatter, "The window printed before it was on screen")
+            let window = try self.showing(page)
+            defer { window.isHidden = true; window.rootViewController = nil }
+            try await check(browser, page, clock, arrives)
+        }
+    }
+
+    /// Each event is heard with how far the page had loaded.
+    private static let hearsPrinting = """
+        <script>heard = []; for (const name of ['beforeprint', 'afterprint'])
+        addEventListener(name, () => heard.push(name + ' ' + document.readyState))</script>
+        """
+
     /// Waits for a print panel to draw the page, which is when WebKit sends the page both print events.
     /// UIKit reports only the first panel of a process to its delegate.
-    private func printPanelDrew(_ view: WKWebView, times: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
+    private func printPanelDrew(_ view: WKWebView, times: Int, state: String = "complete", file: StaticString = #filePath, line: UInt = #line) async throws {
         var heard: [String]?
         for _ in 0..<600 where (heard?.count ?? 0) < times * 2 {
             heard = try await view.evaluateJavaScript("heard") as? [String]
             await ScreenRefreshes.wait(1)
         }
-        XCTAssertEqual(heard, Array(repeating: ["beforeprint complete", "afterprint complete"], count: times).flatMap(\.self),
+        XCTAssertEqual(heard, Array(repeating: ["beforeprint \(state)", "afterprint \(state)"], count: times).flatMap(\.self),
                        "The page was not drawn by \(times) print panels", file: file, line: line)
     }
 
@@ -745,11 +803,7 @@ extension BrowserSessionTests {
                                  check: (BrowserStore, BrowserTab, WKWebView, CoverClock) async throws -> Void) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        // Each event is heard with how far the page had loaded.
-        let page = """
-            <script>heard = []; for (const name of ['beforeprint', 'afterprint'])
-            addEventListener(name, () => heard.push(name + ' ' + document.readyState))</script>
-            """ + html
+        let page = Self.hearsPrinting + html
         let local = try LocalPageFixture { route in
             if route == "/ticket.pdf", let pdf { return ("application/pdf", pdf) }
             return ("text/html", Data(page.utf8))

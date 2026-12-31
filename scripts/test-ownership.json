@@ -409,7 +409,9 @@
       "XenonTests/BrowserSessionTests/testOnlyAFrameOfThePagesOwnSitePrintsAndOnlyItself",
       "XenonTests/BrowserSessionTests/testAPDFInAFramePrintsAllItsPages",
       "XenonTests/BrowserSessionTests/testAPageThatIsNotOnScreenOpensNoPrintPanel",
-      "XenonTests/BrowserSessionTests/testAReceiptWindowThatClosesItselfWaitsForItsPrintPanel"
+      "XenonTests/BrowserSessionTests/testAReceiptWindowThatClosesItselfWaitsForItsPrintPanel",
+      "XenonTests/BrowserSessionTests/testAReceiptWrittenIntoABlankWindowPrintsOnceItHasLoadedOnScreen",
+      "XenonTests/BrowserSessionTests/testAWrittenReceiptThatClosesItselfWaitsForItsPrintPanel"
     ],
     "blockedPopUps": [
       "XenonTests/BrowserSessionTests/testOnlyTheMainPageCanOfferABlockedPopUp",
