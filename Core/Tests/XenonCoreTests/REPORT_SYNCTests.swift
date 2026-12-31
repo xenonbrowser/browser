@@ -284,5 +284,43 @@ extension FeedbackTests {
             }
         }
     }
+
+    @MainActor
+    func testReportSyncAnotherDeviceCanFinishAnOfflineRevocation() async throws {
+        let failed = (Data(), 503, [String: String]())
+        let revoked = (Data(#"{"status":"revoked"}"#.utf8), 200, [String: String]())
+        try await following([negotiate] + registration + [accepted, failed, failed]) { feed, keys, launch in
+            let first = await launch()
+            try await followSiteReport(first)
+            let a = try XCTUnwrap(first.reports)
+            try await a.setReportSync(true)
+            let item = try XCTUnwrap(a.items.first)
+            let removed = await a.forget(item)
+            XCTAssertTrue(removed)
+            await a.refresh()
+            let changes = try await a.reportTransfers()
+            let pending = try XCTUnwrap(changes.first)
+            XCTAssertEqual(pending.record.content, .forgotten(.pending))
+            XCTAssertNil(pending.reader)
+            try await following([revoked]) { other, restoredKeys, restore in
+                let second = await restore()
+                let b = try XCTUnwrap(second.reports)
+                try await b.setReportSync(true)
+                try await b.receive(pending)
+                await b.refresh()
+                let request = try XCTUnwrap(other.requests.first, "The second device could not finish the offline revocation")
+                XCTAssertEqual(request.url?.lastPathComponent, "revoke")
+                XCTAssertEqual(request.httpBody, feed.requests.last?.httpBody)
+                XCTAssertTrue(restoredKeys.accounts.isEmpty)
+                let acknowledged = try await b.reportTransfers()
+                let completion = try XCTUnwrap(acknowledged.first)
+                XCTAssertEqual(completion.record.content, .forgotten(.revoked))
+                XCTAssertNil(completion.revocation)
+                try await a.receive(completion)
+                await a.refresh()
+                XCTAssertTrue(keys.accounts.isEmpty)
+            }
+        }
+    }
 }
 #endif

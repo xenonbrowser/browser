@@ -76,8 +76,11 @@ extension ReportArchive {
     func transfers() throws -> [ReportTransfer] {
         guard try load().reportSync?.enabled == true else { return [] }
         let state = try transferable()
-        var result = (state.reportSync?.reportSyncTombstones ?? [:]).map { id, deletion in
-            ReportTransfer(record: .init(id: id, content: .forgotten(deletion)))
+        var result = try (state.reportSync?.reportSyncTombstones ?? [:]).map { id, deletion in
+            // Another device can finish an offline revocation even if it
+            // never received the live report. Never resend the reader.
+            let secret = deletion == .pending ? try capability("revoke", id)?.secret : nil
+            return ReportTransfer(record: .init(id: id, content: .forgotten(deletion)), revocation: secret)
         }
         for item in state.items {
             let reader = try capability("reader", item.id)?.privateKey
