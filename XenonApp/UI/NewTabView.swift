@@ -18,6 +18,17 @@ struct StartPageMark: View {
         var headerHeight: CGFloat { small ? 48 : 132 }
         var skyHeight: CGFloat { headerHeight + (small ? 48 : 80) }
 
+        /// The scrolling header and the resting tab card have different origins
+        /// but the same mark, sky and first-row boundary.
+        func sky(in palette: XenonTheme, inset: CGFloat, top: CGFloat) -> some View {
+            let center = top + hitSize / 2
+            return palette.horizon(markSize: size, centerY: center)
+                .frame(height: skyHeight + inset)
+                #if XENON_FEATURE_CONTRIBUTOR
+                .kintsugiSky(palette, center: center, size: size, height: inset + headerHeight)
+                #endif
+        }
+
         /// Center the small hit area in its row. Leave room for Gold's rings on short insets.
         func top(in palette: XenonTheme, artwork: Bool, inset: CGFloat) -> CGFloat {
             let padding: CGFloat = small ? (headerHeight - hitSize) / 2 : 14
@@ -110,6 +121,9 @@ struct StartPageMark: View {
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
     @Environment(\.browserAnimation) private var motion
+    #if XENON_FEATURE_CONTRIBUTOR
+    @Environment(\.colorScheme) private var scheme
+    #endif
     @Environment(\.supportStore) private var store
     @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
@@ -227,8 +241,7 @@ struct NewTabView: View {
         let markTop = mark.top(in: backgroundTheme, artwork: glow, inset: contentTop)
         let skyTop = contentTop + area.top + (area.top > 0 ? topInset : 0)
         let skyHeight = mark.skyHeight + skyTop
-        let sky = backgroundTheme.horizon(markSize: mark.size, centerY: skyTop + markTop + mark.hitSize / 2)
-            .frame(height: skyHeight)
+        let sky = mark.sky(in: backgroundTheme, inset: skyTop, top: skyTop + markTop)
         let ready = browser.tabManager.startPageReady
         let header = { pageHeader(markTop: markTop, separate: separate != nil) }
         ZStack {
@@ -403,6 +416,13 @@ struct NewTabView: View {
             // Ignoring the top container edge for artwork also discards the address inset.
             // Reserve it inside the scroll view, just as the non-scrolling preview does.
             .safeAreaPadding(.top, glow ? contentTop : 0)
+            #if XENON_FEATURE_CONTRIBUTOR
+            .overlay(alignment: .top) {
+                if glow, scheme == .light, topInset > 0, backgroundTheme.collection == .kintsugi {
+                    theme.statusBarGlaze(inset: topInset)
+                }
+            }
+            #endif
             .ignoresSafeArea(.container, edges: glow ? .top : [])
             .scrollBounceBehavior(.basedOnSize)
             // The address field's keyboard can be up over this page; pulling the page down puts it away, and so

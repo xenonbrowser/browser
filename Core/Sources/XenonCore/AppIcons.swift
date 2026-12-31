@@ -19,18 +19,33 @@ public struct AppIconCatalog: Codable, Equatable, Sendable {
     }
 
     public func available(supporter: Bool = false, highestTipTier: Int = 0, unlockedT3: Bool = false) -> Self {
+        available(to: SupportAccess(supporter: supporter, highestTipTier: highestTipTier, unlockedT3: unlockedT3, tipIcons: []))
+    }
+
+    func available(to access: SupportAccess) -> Self {
         Self(categories: categories.compactMap { category in
             switch category.requirement {
             case nil: return category
-            case .t3Visit: return unlockedT3 ? category : nil
-            case .supporter: return supporter ? category : nil
+            case .t3Visit: return access.unlockedT3 ? category : nil
+            #if XENON_FEATURE_CONTRIBUTOR
+            case .contributor: return access.isContributor ? category : nil
+            #endif
+            case .supporter: return access.supporter ? category : nil
             case .qualifyingTip:
                 var unlocked = category
-                unlocked.icons = category.icons.filter { $0.isUnlocked(byTipTier: highestTipTier) }
+                unlocked.icons = category.icons.filter { $0.isUnlocked(byTipTier: access.highestTipTier) }
                 return unlocked.icons.isEmpty ? nil : unlocked
             }
         })
     }
+
+    #if XENON_FEATURE_CONTRIBUTOR
+    public func isContributorIcon(_ name: String) -> Bool {
+        categories.contains { category in
+            category.requirement == .contributor && category.icons.contains { $0.alternateIconName == name }
+        }
+    }
+    #endif
 
     public var tipIcons: [AppIconEntry] {
         categories.filter { $0.requirement == .qualifyingTip }.flatMap(\.icons)
@@ -58,6 +73,9 @@ public struct AppIconCategory: Codable, Equatable, Identifiable, Sendable {
     public var icons: [AppIconEntry]
     public enum Requirement: String, Codable, Sendable {
         case supporter, qualifyingTip, t3Visit
+        #if XENON_FEATURE_CONTRIBUTOR
+        case contributor
+        #endif
     }
 
     public var requirement: Requirement?

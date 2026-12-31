@@ -22,9 +22,20 @@ function validate(size, source) {
   for (const key of ["filesMB", "codeMB", "filesCeilingMB"]) {
     if (!(Number.isFinite(size[key]) && size[key] > 0)) throw new Error(`${source}: ${key} must be a positive number`);
   }
+  const variant = size.withResource;
+  if (variant !== undefined && (!/^[\w-]+\.json$/u.test(variant?.name) ||
+      !Number.isFinite(variant.filesMB) || variant.filesMB <= 0)) {
+    throw new Error(source + ": invalid resource size");
+  }
   if (size.approved != null && !/^XEN-\d+\b.*\S/u.test(size.approved)) {
     throw new Error(`${source}: approved must name the ticket and what the owner agreed to, as in "XEN-1: ..."`);
   }
+}
+
+// Compare the actual bundle with the matching measurement. Both builds
+// keep the same drift, growth approval and ceiling rules.
+function fileRecord(size, measured) {
+  return size.withResource && measured.resources?.includes(size.withResource.name) ? size.withResource : size;
 }
 
 // `base` is the size recorded in the commit the change starts from, or null when that commit records none.
@@ -32,12 +43,13 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
   validate(recorded, record);
   if (base) validate(base, `${record} in the base commit`);
   const problems = [], warnings = [];
-  const next = { ...recorded };
+  const next = structuredClone(recorded);
   const keys = filesOnly ? ["filesMB"] : ["filesMB", "codeMB"];
   for (const key of keys) {
-    const change = measured[key] / recorded[key] - 1;
+    const expected = (key === "filesMB" ? fileRecord(recorded, measured) : recorded)[key];
+    const change = measured[key] / expected - 1;
     const difference = `${key} is ${measured[key].toFixed(1)}, ${(Math.abs(change) * 100).toFixed(1)}% ` +
-      `${change > 0 ? "above" : "below"} the recorded ${recorded[key]}.`;
+      `${change > 0 ? "above" : "below"} the recorded ${expected}.`;
     if (Math.abs(change) <= 0.03 + rounding) {
       // Changes that each pass add up, and the one that crosses the limit takes the blame for all of them.
       if (Math.abs(change) > 0.015 + rounding && !(key === "codeMB" && change < 0)) {
@@ -45,7 +57,7 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
       }
       continue;
     }
-    next[key] = round(measured[key]);
+    (key === "filesMB" ? fileRecord(next, measured) : next)[key] = round(measured[key]);
     if (key === "codeMB" && change < 0) {
       warnings.push(`${difference} Record ${next[key]} in ${record} when convenient to lock in the saving.`);
       continue;
@@ -53,13 +65,18 @@ export function check(measured, recorded, base, { filesOnly = false } = {}) {
     problems.push(`${difference} ` + (change > 0 ? "Fix the cause. Record the growth only if it is needed."
       : "Record the lower number to keep the saving."));
   }
-  if (recorded.filesMB > recorded.filesCeilingMB) {
-    problems.push(`The recorded filesMB ${recorded.filesMB} is above the ceiling of ${recorded.filesCeilingMB}.`);
+  const largest = size => Math.max(size.filesMB, size.withResource?.filesMB ?? 0);
+  if (largest(recorded) > recorded.filesCeilingMB) {
+    problems.push(`The recorded filesMB ${largest(recorded)} is above the ceiling of ${recorded.filesCeilingMB}.`);
   }
-  if (next.filesMB > next.filesCeilingMB) next.filesCeilingMB = Math.ceil(next.filesMB * 1.25);
+  if (largest(next) > next.filesCeilingMB) next.filesCeilingMB = Math.ceil(largest(next) * 1.25);
 
   const approved = Boolean(base && recorded.approved && recorded.approved !== base.approved);
+  const priorVariant = base?.withResource?.name === recorded.withResource?.name
+    ? base?.withResource?.filesMB ?? base?.filesMB : base?.filesMB;
   const raises = size => [
+    ...(priorVariant && size.withResource && size.withResource.filesMB / priorVariant - 1 > 0.1 + rounding
+      ? [`filesMB rises more than 10%, from ${priorVariant} to ${size.withResource.filesMB} with ${size.withResource.name}`] : []),
     ...keys.filter(key => base && size[key] / base[key] - 1 > 0.1 + rounding)
       .map(key => `${key} rises more than 10%, from ${base[key]} to ${size[key]}`),
     ...(size.filesCeilingMB > (base ?? recorded).filesCeilingMB
@@ -114,7 +131,7 @@ export function measure(app) {
     rmSync(work, { recursive: true, force: true });
   }
   const largest = list => list.sort((a, b) => b.bytes - a.bytes).slice(0, 15);
-  return { filesMB: mb(files), codeMB: mb(code), images: largest(images), others: largest(others) };
+  return { filesMB: mb(files), codeMB: mb(code), resources: readdirSync(app), images: largest(images), others: largest(others) };
 }
 
 function recordedIn(commit) {
@@ -134,7 +151,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`\n${title}:`);
     for (const { bytes, label } of list) console.log(`${mb(bytes).toFixed(2).padStart(8)} MB  ${label}`);
   }
-  console.log(`\nFiles: ${size.filesMB.toFixed(1)} MB (recorded ${recorded.filesMB}, ceiling ${recorded.filesCeilingMB})`);
+  console.log(`\nFiles: ${size.filesMB.toFixed(1)} MB (recorded ${fileRecord(recorded, size).filesMB}, ceiling ${recorded.filesCeilingMB})`);
   console.log(`Code:  ${size.codeMB.toFixed(1)} MB (recorded ${recorded.codeMB} for a Debug build)`);
   const { problems, warnings, next, needsApproval } = check(size, recorded, base, { filesOnly: values["files-only"] });
   for (const warning of warnings) console.log(`::warning::App size: ${warning}`);

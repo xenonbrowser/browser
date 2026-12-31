@@ -144,7 +144,8 @@ function catalogNames(path) {
   const names = [];
   for (const entry of children(path)) {
     if (!entry.isDirectory()) continue;
-    const asset = /^(.*)\.(?:imageset|colorset|dataset)$/u.exec(entry.name);
+    // actool replaces the Small renditions with the alternate's real name.
+    const asset = /^(.*)(?:\.(?:imageset|colorset|dataset)|Small\.appiconset)$/u.exec(entry.name);
     requireValue(asset || !entry.name.includes("."), "Unsupported catalog input " + entry.name);
     if (asset) names.push(asset[1]);
     names.push(...catalogNames(join(path, entry.name)));
@@ -211,12 +212,19 @@ function treeInputs(features, generate) {
           continue;
         }
         if (resources) {
-          requireValue(catalog ? entry.isDirectory() : entry.isFile() && /\.(?:txt|json|png|jpe?g|heic|pdf|html|js|css|svg)$/u.test(file),
+          const icon = entry.name.endsWith(".icon");
+          requireValue(catalog || icon ? entry.isDirectory() : entry.isFile() && /\.(?:txt|json|png|jpe?g|heic|pdf|html|js|css|svg)$/u.test(file),
             "Unsupported feature resource " + file);
           if (catalog) {
             const names = catalogNames(file);
             requireValue(names.length && names.every(name => feature.proof.some(probe =>
               basename(probe.path) === "Assets.car" && probe.contains === name && probe.highlight === filePage(feature, entry.name))), id + " missing compiled catalog proof");
+          }
+          if (icon) {
+            const name = basename(file, ".icon");
+            requireValue(children(file).some(input => input.name === "icon.json") &&
+              ["Info.plist", "Assets.car"].every(product => feature.proof.some(probe =>
+                probe.path === product && probe.contains === name)), id + " missing alternate icon proof");
           }
           files.push(entry.name);
         } else {
@@ -819,7 +827,7 @@ export function inspect(app, features = declarations(read(registry)).values()) {
 // Catalogs are separate build inputs but actool merges their images into Assets.car.
 // Keep each logical asset and the digest of the compiled catalog in the receipt.
 function productProbes(feature) {
-  const copied = feature.files.filter(file => !file.endsWith(".xcassets"));
+  const copied = feature.files.filter(file => !/\.(?:xcassets|icon)$/u.test(file));
   return [...feature.proof, ...copied.map(file => ({ file, highlight: filePage(feature, file) }))];
 }
 

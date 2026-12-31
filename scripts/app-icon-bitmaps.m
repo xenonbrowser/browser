@@ -299,15 +299,24 @@ static int compile(NSArray<NSString *> *arguments) {
     return 0;
 }
 
-static void check(NSString *app) {
+static void check(NSString *app, NSArray<NSString *> *inputs) {
     NSDictionary *plist = readPlist([app stringByAppendingPathComponent:@"Info.plist"]);
-    NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:
-        [NSData dataWithContentsOfFile:[app stringByAppendingPathComponent:@"AppIcons.json"]] ?: NSData.data
-                                                             options:0 error:nil];
+    // Xcode supplies the sandbox's declared inputs. A standalone check has
+    // only the exported bundle and must discover its manifests there.
+    NSArray *files = inputs.count ? inputs : [NSFileManager.defaultManager contentsOfDirectoryAtPath:app error:nil];
     NSMutableSet<NSString *> *icons = [NSMutableSet set];
-    for (NSDictionary *category in manifest[@"categories"])
-        for (NSDictionary *icon in category[@"icons"]) if (![icon[@"primary"] boolValue]) [icons addObject:icon[@"id"]];
-    if (!icons.count) fail(@"could not read %@/AppIcons.json", app);
+    if (![files containsObject:@"AppIcons.json"]) fail(@"missing %@/AppIcons.json", app);
+    for (NSString *file in files) {
+        if (![file hasSuffix:@"AppIcons.json"]) continue;
+        NSString *path = [app stringByAppendingPathComponent:file];
+        NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:
+            [NSData dataWithContentsOfFile:path] ?: NSData.data options:0 error:nil];
+        if (![manifest[@"categories"] count]) fail(@"could not read %@", path);
+        for (NSDictionary *category in manifest[@"categories"])
+            for (NSDictionary *icon in category[@"icons"])
+                if (![icon[@"primary"] boolValue]) [icons addObject:icon[@"id"]];
+    }
+    if (!icons.count) fail(@"no alternate app icons in %@", app);
     for (NSString *key in infoKeys())
         if (![[NSSet setWithArray:[plist[key][@"CFBundleAlternateIcons"] allKeys] ?: @[]] isEqual:icons])
             fail(@"%@ in %@/Info.plist does not list the alternates in AppIcons.json", key, app);
@@ -383,13 +392,18 @@ int main(int count, char **values) {
         if (command) [arguments removeObjectAtIndex:0];
         @try {
             if ([command isEqual:@"compile"]) return compile(arguments);
-            if ([command isEqual:@"check"] && arguments.count == 1) return check(arguments[0]), 0;
+            if ([command isEqual:@"check"] && arguments.count) {
+                NSString *app = arguments.firstObject;
+                [arguments removeObjectAtIndex:0];
+                check(app, arguments);
+                return 0;
+            }
             if ([command isEqual:@"export"] && arguments.count == 3)
                 return export(arguments[0], arguments[1], arguments[2]), 0;
         } @catch (NSException *exception) {
             // A renamed CoreUI method lands here.
             fail(@"this Xcode or macOS changed the asset catalog format: %@", exception.reason);
         }
-        fail(@"usage: app-icon-bitmaps compile <actool arguments> | check <app> | export <car> <xcassets> <icon>");
+        fail(@"usage: app-icon-bitmaps compile <actool arguments> | check <app> [manifests...] | export <car> <xcassets> <icon>");
     }
 }

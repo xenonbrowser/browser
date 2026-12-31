@@ -155,7 +155,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/icon-catalog
-          key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.build/setup-ios/action.yml') }}
+          key: icon-catalog-${{ runner.arch }}-${{ hashFiles('XenonApp/Resources/**/*.icon/**', 'XenonApp/Resources/**/*.xcassets/**', 'Core/Sources/Features/*/Resources/**', 'Config/*.xcconfig', 'project.yml', 'scripts/actool', 'scripts/app-icon-bitmaps.m', '.build/setup-ios/action.yml') }}
       - name: Let the icon compiler use that folder
         run: mkdir -p .build/icon-catalog
       # A hosted Mac can lose DNS during the build (run 52632275461). The build still downloads the current lists first, and

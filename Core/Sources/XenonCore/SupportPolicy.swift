@@ -43,6 +43,15 @@ public struct SupportAccess: Sendable {
     public let highestTipTier: Int
     public let unlockedT3: Bool
     public let tipIcons: [AppIconEntry]
+    #if XENON_FEATURE_CONTRIBUTOR
+    public fileprivate(set) var isContributor = false
+
+    @MainActor public func includingCredit(from reports: FeedbackReports?) -> Self {
+        var result = self
+        result.isContributor = reports?.isContributor == true
+        return result
+    }
+    #endif
 
     public init(supporter: Bool, highestTipTier: Int, unlockedT3: Bool, tipIcons: [AppIconEntry]) {
         self.supporter = supporter
@@ -52,7 +61,7 @@ public struct SupportAccess: Sendable {
     }
 
     public func availableIcons(in catalog: AppIconCatalog) -> AppIconCatalog {
-        catalog.available(supporter: supporter, highestTipTier: highestTipTier, unlockedT3: unlockedT3)
+        catalog.available(to: self)
     }
 
     public func fallback(for installed: String, in catalog: AppIconCatalog, saved: String?) -> AppIconEntry? {
@@ -65,6 +74,10 @@ public struct SupportAccess: Sendable {
     public func returning(_ replaced: String?, over installed: String?, in catalog: AppIconCatalog,
                           saved: String?) -> AppIconEntry? {
         guard let replaced, installed == freeIcon(in: catalog, saved: saved)?.alternateIconName else { return nil }
+        #if XENON_FEATURE_CONTRIBUTOR
+        // Only paid selections return after a lapse. An award never installs an icon.
+        guard !catalog.isContributorIcon(replaced) else { return nil }
+        #endif
         return availableIcons(in: catalog).icons.first { $0.id == replaced }
     }
 
@@ -81,6 +94,9 @@ public struct SupportAccess: Sendable {
         switch collection.requirement {
         case nil: true
         case .t3Visit: unlockedT3
+        #if XENON_FEATURE_CONTRIBUTOR
+        case .contributor: isContributor
+        #endif
         case .supporter: supporter
         case .qualifyingTip: tipIcon(for: collection)?.isUnlocked(byTipTier: highestTipTier) == true
         }
@@ -132,9 +148,15 @@ public struct RememberedSupport: Sendable {
 
     /// The access to draw with: what is known now, plus what the last check found and has not expired since.
     public func added(to access: SupportAccess, at now: Date = .now) -> SupportAccess {
-        SupportAccess(supporter: access.supporter || until.map { $0 > now } == true,
-                      highestTipTier: max(access.highestTipTier, tipTier), unlockedT3: access.unlockedT3,
-                      tipIcons: access.tipIcons.isEmpty ? tipIcons.map { AppIconEntry(id: $0, minimumTipTier: $1) } : access.tipIcons)
+        var result = SupportAccess(supporter: access.supporter || until.map { $0 > now } == true,
+                                   highestTipTier: max(access.highestTipTier, tipTier), unlockedT3: access.unlockedT3,
+                                   tipIcons: access.tipIcons.isEmpty ? tipIcons.map {
+                                       AppIconEntry(id: $0, minimumTipTier: $1)
+                                   } : access.tipIcons)
+        #if XENON_FEATURE_CONTRIBUTOR
+        result.isContributor = access.isContributor
+        #endif
+        return result
     }
 }
 

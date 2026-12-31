@@ -1,1 +1,3 @@
 // Dev-only XENON_CONTRIBUTOR_ values for shared plist substitutions.
+XENON_CONTRIBUTOR_ICONS = KintsugiIcon
+XENON_CONTRIBUTOR_MANIFEST = ContributorAppIcons.json

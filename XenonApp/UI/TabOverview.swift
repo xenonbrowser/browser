@@ -836,8 +836,7 @@ private struct TabPreview: View {
             let inset = shape.insets.top + (shape.addressEdge == .top ? shape.addressRoom : 0)
             let top = inset + mark.top(in: shape.theme.background(ground, support: store), artwork: artwork, inset: inset)
             StartBackdrop(isPrivate: tab.isPrivate, sparse: true, bleeds: false) { palette in
-                palette.horizon(markSize: mark.size, centerY: top + mark.hitSize / 2)
-                    .frame(height: mark.skyHeight + inset)
+                mark.sky(in: palette, inset: inset, top: top)
             }
             .overlay(alignment: .top) {
                 shape.theme.headerMark(size: mark.size).frame(height: mark.hitSize).padding(.top, top)

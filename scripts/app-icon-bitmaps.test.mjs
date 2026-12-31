@@ -64,6 +64,14 @@ test("an alternate keeps its icon stack and gets Home Screen bitmaps under its o
   for (const key of ["CFBundleIcons", "CFBundleIcons~ipad"]) {
     assert.deepEqual(Object.keys(plist[key].CFBundleAlternateIcons), ["Alt"]);
   }
+
+  // An exported app is checked outside the build that selected its alternates.
+  cpSync(join(output, "partial.plist"), join(output, "Info.plist"));
+  const manifest = icons => JSON.stringify({ categories: [{ icons }] });
+  writeFileSync(join(output, "AppIcons.json"), manifest([{ id: "Main", primary: true }]));
+  writeFileSync(join(output, "ExtraAppIcons.json"), manifest([{ id: "Alt" }]));
+  const checked = spawnSync(tool, ["check", output], { encoding: "utf8" });
+  assert.equal(checked.status, 0, checked.stderr);
 });
 
 // Compiles one icon as Xcode does in a CI checkout, whose cache folder exists, and returns what Xcode reads afterwards.
@@ -110,7 +118,7 @@ test("a catalog cached on one Mac names the paths of the Mac that restores it", 
 test("the committed small sets match their icons, and a missing or outdated one is refused", () => {
   const repository = join(import.meta.dirname, "..");
   const copy = join(root, "repository");
-  for (const path of ["scripts/app-icons.cjs", "project.yml", "XenonApp/Resources"]) {
+  for (const path of ["scripts/app-icons.cjs", "project.yml", "XenonApp/Resources", "Core/Sources/Features", "Config"]) {
     cpSync(join(repository, path), join(copy, path), { recursive: true });
   }
   const check = () => spawnSync("node", [join(copy, "scripts/app-icons.cjs"), "--check"], { encoding: "utf8" });

@@ -14,7 +14,7 @@
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { basename, dirname, join, resolve } = require("node:path");
@@ -40,13 +40,43 @@ function findIctool() {
   fail(`could not find Icon Composer ictool at ${candidate}`);
 }
 
-function readManifest() {
-  if (!existsSync(manifestPath)) fail(`missing manifest at ${manifestPath}`);
+// Keep each pending alternate, its manifest and its generated sets in the
+// same feature tree. The base catalog is shared by every build.
+const featureIcons = new Map();
+const groups = new Map();
+const sourceFor = id => featureIcons.get(id)?.dir ?? resourcesDir;
+const assetsFor = id => featureIcons.get(id)?.assets ?? assetsDir;
+
+function readManifest(path = manifestPath) {
+  if (!existsSync(path)) fail(`missing manifest at ${path}`);
   try {
-    return JSON.parse(readFileSync(manifestPath, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    fail(`invalid JSON in AppIcons.json: ${error.message}`);
+    fail(`invalid JSON in ${path}: ${error.message}`);
   }
+}
+
+function combinedManifest() {
+  const manifest = readManifest();
+  for (const path of globSync("Core/Sources/Features/*/Resources/*AppIcons.json", { cwd: root }).sort()) {
+    const dir = dirname(join(root, path));
+    const feature = basename(dirname(dir));
+    const assets = join(dir, basename(path, "AppIcons.json") + ".xcassets");
+    const { categories } = readManifest(join(root, path));
+    const icons = categories.flatMap(category => category.icons);
+    const setting = "XENON_" + feature + "_ICONS";
+    const config = readFileSync(join(root, "Config", feature + ".xcconfig"), "utf8");
+    if (!config.split("\n").includes(setting + " = " + expectedAlternateSetting(icons))) {
+      fail("Set " + setting + " to the alternates in " + path);
+    }
+    groups.set(setting, { dir, assets });
+    for (const icon of icons) {
+      if (icon.primary) fail("A pending feature cannot own the primary icon");
+      featureIcons.set(icon.id, { dir, assets });
+    }
+    manifest.categories.push(...categories);
+  }
+  return manifest;
 }
 
 function writeManifest(manifest) {
@@ -79,7 +109,7 @@ function validateManifest(manifest) {
       if (icon.primary === true) primaryCount += 1;
       icons.push(icon);
 
-      const bundlePath = join(resourcesDir, `${icon.id}.icon`);
+      const bundlePath = join(sourceFor(icon.id), `${icon.id}.icon`);
       if (!existsSync(join(bundlePath, "icon.json"))) {
         fail(`missing Icon Composer bundle for "${icon.id}" at ${bundlePath}`);
       }
@@ -88,8 +118,8 @@ function validateManifest(manifest) {
 
   if (primaryCount !== 1) fail(`expected exactly 1 primary icon, found ${primaryCount}`);
 
-  const diskIcons = readdirSync(resourcesDir)
-    .filter((entry) => entry.endsWith(".icon") && statSync(join(resourcesDir, entry)).isDirectory())
+  const diskIcons = [resourcesDir, ...Array.from(groups.values(), g => g.dir)].flatMap(dir => readdirSync(dir)
+    .filter((entry) => entry.endsWith(".icon") && statSync(join(dir, entry)).isDirectory()))
     .map((entry) => entry.slice(0, -".icon".length))
     .filter((id) => id !== devIconId);
   const unlisted = diskIcons.filter((id) => !iconIds.has(id));
@@ -102,7 +132,7 @@ function validateManifest(manifest) {
 
 // A bundle's files and their contents, in a stable order.
 function bundleFiles(iconId) {
-  const bundle = join(resourcesDir, `${iconId}.icon`);
+  const bundle = join(sourceFor(iconId), `${iconId}.icon`);
   return new Map(readdirSync(bundle, { recursive: true }).sort()
     .filter((file) => basename(file) !== ".DS_Store" && statSync(join(bundle, file)).isFile())
     .map((file) => [file, readFileSync(join(bundle, file))]));
@@ -158,7 +188,8 @@ function expectedAlternateSetting(icons) {
 }
 
 function syncProjectAlternates(icons, checkOnly) {
-  const expected = expectedAlternateSetting(icons);
+  const expected = [expectedAlternateSetting(icons.filter(icon => !featureIcons.has(icon.id))),
+    ...Array.from(groups.keys(), key => "$(" + key + ")")].join(" ");
   const yml = readFileSync(projectYmlPath, "utf8");
   const lineRe = /^([ \t]*ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES:).*$/m;
   const match = yml.match(lineRe);
@@ -197,7 +228,7 @@ function syncPreviews(icons) {
   try {
     for (const icon of icons) {
       const setName = `${icon.id}Preview`;
-      const dir = join(assetsDir, `${setName}.imageset`);
+      const dir = join(assetsFor(icon.id), `${setName}.imageset`);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
 
@@ -209,7 +240,7 @@ function syncPreviews(icons) {
         execFileSync(
           ictool,
           [
-            join(resourcesDir, `${icon.id}.icon`),
+            join(sourceFor(icon.id), `${icon.id}.icon`),
             "--export-image",
             "--output-file",
             render,
@@ -239,14 +270,16 @@ function syncPreviews(icons) {
 
 // Generated sets whose icon is no longer in the manifest, or that a primary icon never has.
 function staleSets(icons) {
-  const expected = new Set(icons.flatMap((icon) =>
-    [`${icon.id}Preview.imageset`, ...(icon.primary === true ? [] : [`${icon.id}Small.appiconset`])]));
-  return readdirSync(assetsDir).filter((entry) => /(?:Preview\.imageset|Small\.appiconset)$/.test(entry) && !expected.has(entry));
+  const expected = new Set(icons.flatMap(({ id, primary }) =>
+    [join(assetsFor(id), id + "Preview.imageset"), ...(!primary ? [join(assetsFor(id), id + "Small.appiconset")] : [])]));
+  return [assetsDir, ...Array.from(groups.values(), g => g.assets)].flatMap(dir => readdirSync(dir)
+    .filter(entry => /(?:Preview\.imageset|Small\.appiconset)$/.test(entry) && !expected.has(join(dir, entry)))
+    .map(entry => join(dir, entry)));
 }
 
 function removeStaleSets(icons) {
   for (const entry of staleSets(icons)) {
-    rmSync(join(assetsDir, entry), { recursive: true, force: true });
+    rmSync(entry, { recursive: true, force: true });
     console.log(`Removed stale ${entry}`);
   }
 }
@@ -260,7 +293,7 @@ function artworkHash(iconId) {
 
 // Why an icon's generated set cannot be used, or undefined when it is complete and current.
 function setProblem(iconId, set, format) {
-  const dir = join(assetsDir, set);
+  const dir = join(assetsFor(iconId), set);
   const contents = join(dir, "Contents.json");
   if (!existsSync(contents)) return `missing ${dir}`;
   let missing, source, converted;
@@ -288,15 +321,15 @@ function syncSmallSets(icons) {
     try {
       // actool draws the only full squares: ictool exports have rounded, transparent corners.
       execFileSync("xcrun", [
-        "actool", ...[primary, ...stale].map((id) => join(resourcesDir, `${id}.icon`)),
+        "actool", ...[primary, ...stale].map((id) => join(sourceFor(id), `${id}.icon`)),
         "--compile", work, "--platform", "iphoneos", "--minimum-deployment-target", "18.3",
         "--target-device", "iphone", "--target-device", "ipad",
         "--app-icon", primary, ...stale.flatMap((id) => ["--alternate-app-icon", id]),
         "--output-partial-info-plist", join(work, "Info.plist"),
       ], { stdio: "pipe" });
       for (const id of stale) {
-        execFileSync(join(__dirname, "actool"), ["export", join(work, "Assets.car"), assetsDir, id], { stdio: "inherit" });
-        const path = join(assetsDir, `${id}Small.appiconset/Contents.json`);
+        execFileSync(join(__dirname, "actool"), ["export", join(work, "Assets.car"), assetsFor(id), id], { stdio: "inherit" });
+        const path = join(assetsFor(id), `${id}Small.appiconset/Contents.json`);
         const contents = JSON.parse(readFileSync(path, "utf8"));
         contents.info.source = artworkHash(id);
         writeFileSync(path, `${JSON.stringify(contents, null, 2)}\n`);
@@ -371,7 +404,7 @@ function main() {
   const flags = parseFlags(process.argv.slice(2));
   if (flags.new) scaffoldIcon(flags);
 
-  const manifest = readManifest();
+  const manifest = combinedManifest();
   const icons = validateManifest(manifest);
 
   if (flags.check) {

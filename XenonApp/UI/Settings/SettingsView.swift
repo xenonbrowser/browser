@@ -73,7 +73,8 @@ struct SettingsView: View {
 
     @State private var catalog = AppIconCatalog(categories: [])
     private var appIcon: AppIconEntry? {
-        catalog.selectedIcon(for: store.iconName ?? store.installedIconName)
+        let visible = AppIconCatalog(categories: catalog.categories.filter { store.shows($0.requirement) })
+        return visible.selectedIcon(for: store.iconName ?? store.installedIconName)
     }
 
     /// A control can become available without a change to the text, for example after unfolding.

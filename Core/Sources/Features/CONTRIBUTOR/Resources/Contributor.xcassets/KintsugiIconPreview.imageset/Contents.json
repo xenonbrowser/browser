@@ -1,0 +1,25 @@
+{
+  "images": [
+    {
+      "filename": "KintsugiIconPreview-light.heic",
+      "idiom": "universal",
+      "scale": "3x"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "KintsugiIconPreview-dark.heic",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1,
+    "source": "d601a0b68002d99b57b070c32f4fd4316e724194b91b9d0a5248585effb5b040"
+  }
+}

@@ -8,6 +8,12 @@ import XenonCore
 /// Keep only synthetic envelopes until exit. The ordinary client still verifies every update.
 actor FeedbackPreview: DeviceAttestation {
     nonisolated let isSupported = true
+    #if XENON_FEATURE_CONTRIBUTOR
+    #if XENON_DEV && XENON_PREVIEW_FEEDBACK
+    private let signer = Curve25519.Signing.PrivateKey()
+    nonisolated var awardPin: Data { signer.publicKey.rawRepresentation }
+    #endif
+    #endif
     private let publisher = P256.KeyAgreement.PrivateKey()
     nonisolated var pin: Data { publisher.publicKey.x963Representation }
     private var updates: [String: [String: Any]] = [:]
@@ -71,10 +77,20 @@ actor FeedbackPreview: DeviceAttestation {
             if message.contains("for the App Store") { release["channel"] = "store" }
             events.append(["stage": "available", "channels": [release]])
         }
-        let snapshot = try JSONSerialization.data(withJSONObject: [
+        var payload: [String: Any] = [
             "expiresAt": Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000),
             "events": events
-        ])
+        ]
+        #if XENON_FEATURE_CONTRIBUTOR
+        #if XENON_DEV && XENON_PREVIEW_FEEDBACK
+        if events.last?["stage"] as? String == "available" {
+            let subject = Data(SHA256.hash(data: Data("feedback-contributor/v1\n".utf8) + bytes))
+            let body = "feedback-reward/v1:xenon:contributor:preview:\(subject.base64EncodedString()):testflight"
+            payload["contributor"] = try body + ":" + signer.signature(for: Data(body.utf8)).base64EncodedString()
+        }
+        #endif
+        #endif
+        let snapshot = try JSONSerialization.data(withJSONObject: payload)
         var message = try JSONSerialization.data(withJSONObject: ["revision": 1, "payload": snapshot.base64EncodedString()])
         message.append(Data(repeating: 32, count: 3056 - message.count))
         return ["version": 1, "keyId": "preview", "enc": sender.encapsulatedKey.base64EncodedString(),

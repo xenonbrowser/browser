@@ -187,6 +187,13 @@ capability or unconditional package link needs separate isolation before it can 
 inside owned sources. The older Sync gate uses explicit guards, resource basenames and its reviewed
 [Dev-only linker settings](accounts.md#check-a-release-candidate).
 
+For an earned alternate icon, keep the Icon Composer bundle, a separate `<Name>AppIcons.json`
+and its `<Name>.xcassets` together under the feature's Resources directory. List its alternate
+names in `XENON_<ID>_ICONS` in the feature xcconfig. Run `pnpm app-icons` to put the previews
+and small sets in that catalog and add the conditional alternate names. Include compiled proof
+for the icon in both Info.plist and Assets.car. The size check uses the measured `withResource`
+value when the matching manifest ships. The ordinary measurement still applies without it.
+
 Distribution defaults contain no pending features. Dev uses `-xcconfig Config/Dev.xcconfig` even in Release.
 The simulator runner uses `Config/DevFeatures.xcconfig` to retain the test identity. For a local combination,
 write a separate override and use it instead of either Dev override. IDs are exact, order-independent and

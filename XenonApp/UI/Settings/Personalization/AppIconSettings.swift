@@ -3,11 +3,18 @@ import XenonCore
 
 extension AppIconCatalog {
     /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
-    static let bundled = Bundle.main.decodeJSON(Self.self, resource: "AppIcons", fallback: Self(categories: [
-        AppIconCategory(id: "default", title: "Default", icons: [
-            AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
-        ]),
-    ]))
+    static let bundled: Self = {
+        var catalog = Bundle.main.decodeJSON(Self.self, resource: "AppIcons", fallback: Self(categories: [
+            AppIconCategory(id: "default", title: "Default", icons: [
+                AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
+            ]),
+        ]))
+        #if XENON_FEATURE_CONTRIBUTOR
+        let extra = Bundle.main.decodeJSON(Self.self, resource: "ContributorAppIcons", fallback: Self(categories: []))
+        catalog.categories += extra.categories
+        #endif
+        return catalog
+    }()
 
     private static let resource = AsyncResource<Self>()
     private static let loading = resource.loadDetached { bundled }

@@ -103,3 +103,19 @@ test("an archive is held to the files rules only", () => {
 test("a recorded size with a missing number is refused", () => {
   assert.throws(() => check({ filesMB: 40, codeMB: 60 }, size({ codeMB: undefined }), null), /codeMB must be a positive number/);
 });
+
+test("a gated collection uses its own measured size only when its manifest ships", () => {
+  const record = size({ withResource: { name: "Art.json", filesMB: 42 } });
+  const included = { filesMB: 42, codeMB: 60, resources: ["Art.json"] };
+  const excluded = { filesMB: 40, codeMB: 60, resources: [] };
+  assert.deepEqual(check(included, record, size()).problems, []);
+  assert.deepEqual(check(excluded, record, null, { filesOnly: true }).problems, []);
+  const leaked = check({ ...excluded, filesMB: 42 }, record, null, { filesOnly: true });
+  assert.match(onlyProblem(leaked), /above the recorded 40/);
+  const growth = check({ ...included, filesMB: 44 }, record, record);
+  assert.match(onlyProblem(growth), /above the recorded 42/);
+  assert.equal(growth.next.withResource.filesMB, 44);
+  assert.equal(growth.next.filesMB, 40);
+  assert.match(onlyProblem(check({ ...included, filesMB: 45 },
+    size({ withResource: { name: "Art.json", filesMB: 45 } }), size())), /more than 10%/);
+});

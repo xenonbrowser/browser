@@ -56,7 +56,7 @@ extension XenonTheme {
     func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil, live: Bool = false) -> some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let image = Image(decorative: collection.rawValue + "Sky")
+            let image = Image(decorative: artworkPrefix + "Sky")
             let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
             // Let the compositor resize a single picture. Only a stretched
             // horizon needs to draw and clip separate pieces of the artwork.

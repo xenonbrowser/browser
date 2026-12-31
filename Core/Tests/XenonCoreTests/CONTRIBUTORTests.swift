@@ -5,7 +5,7 @@ import Foundation
 import XCTest
 @testable import XenonCore
 
-private struct AwardPublisher {
+struct AwardPublisher {
     let key = Curve25519.Signing.PrivateKey()
     var pins: [String: Data] { ["award": key.publicKey.rawRepresentation] }
 
@@ -16,7 +16,7 @@ private struct AwardPublisher {
     }
 }
 
-private final class AwardDevice: @unchecked Sendable {
+final class AwardDevice: @unchecked Sendable {
     let local = InMemoryFeedbackReceiptStore()
     var cloud = InMemoryFeedbackReceiptStore()
     var account = Data("first".utf8)
@@ -118,6 +118,10 @@ extension FeedbackTests {
             transport.append([try publisher.page(2, events, for: requests) { try signer.proof($0) }])
             await reports.refresh()
             let slot = "testflight"
+            XCTAssertTrue(reports.contributorReveal)
+            let save = try XCTUnwrap(reports.acknowledgeContributor())
+            XCTAssertNil(reports.acknowledgeContributor(), "A second window must not repeat the thank-you")
+            await save.value
             let original = try XCTUnwrap(first.local.read(slot))
             let published = try XCTUnwrap(first.cloud.read(slot))
             let restart = await launch()
@@ -149,6 +153,7 @@ extension FeedbackTests {
             XCTAssertNotEqual(try first.cloud.read(slot), published, "Retry the broader proof over a narrower cloud copy")
             await inbox.refresh()
             await inbox.refresh()
+            XCTAssertFalse(inbox.contributorReveal, "Resealing a grant must not celebrate twice")
             XCTAssertEqual(alerts.added.count, 1)
             await transport.forgetLast(report, in: inbox)
             XCTAssertTrue(inbox.isContributor, "A live authenticated award must survive Forget")
@@ -156,6 +161,7 @@ extension FeedbackTests {
             first.cloud.unreadable = { _ in true }
             let restored = await launch()
             XCTAssertEqual(restored.reports?.isContributor, true, "Store must restore offline after expansion and Forget")
+            XCTAssertEqual(restored.reports?.contributorReveal, false, "An expanded grant stays acknowledged")
             first.cloud.unreadable = nil
         }
         let second = AwardDevice()
@@ -164,6 +170,7 @@ extension FeedbackTests {
             let restored = await launch()
             XCTAssertEqual(restored.reports?.items.count, 0)
             XCTAssertEqual(restored.reports?.isContributor, true, "Restore without the report or a network request")
+            XCTAssertEqual(restored.reports?.contributorReveal, false, "Another device restores silently")
             XCTAssertTrue(transport.requests.isEmpty)
         }
     }
@@ -208,12 +215,15 @@ extension FeedbackTests {
             inbox.contributorVault = vault
             await inbox.refresh()
             XCTAssertTrue(inbox.isContributor)
+            XCTAssertTrue(inbox.contributorReveal, "A previously followed report can earn the first reveal")
+            await inbox.acknowledgeContributor()?.value
             let slot = try XCTUnwrap(device.cloud.accounts.first)
             let proof = try XCTUnwrap(device.cloud.read(slot))
             XCTAssertEqual(String(decoding: proof, as: UTF8.self), expected)
             await inbox.refresh()
             XCTAssertEqual(try device.cloud.read(slot), proof)
             XCTAssertEqual(alerts.added, before)
+            XCTAssertFalse(inbox.contributorReveal)
         }
     }
 
@@ -259,11 +269,29 @@ extension FeedbackTests {
             let store = await launch()
             let reports = try XCTUnwrap(store.reports)
             XCTAssertFalse(reports.isContributor)
+            let primary = AppIconEntry(id: "Main", title: "Main", primary: true)
+            let icon = AppIconEntry(id: "KintsugiIcon", title: "Kintsugi")
+            var earned = AppIconCategory(id: "credit", title: "Contributor", icons: [icon])
+            earned.requirement = .contributor
+            let catalog = AppIconCatalog(categories: [.init(id: "free", title: "Free", icons: [primary]), earned])
+            let paid = SupportAccess(supporter: true, highestTipTier: 4999, unlockedT3: true, tipIcons: [])
+                .includingCredit(from: reports)
+            XCTAssertEqual(paid.availableIcons(in: catalog).icons, [primary])
+            XCTAssertEqual(paid.fallback(for: icon.id, in: catalog, saved: icon.id), primary)
+            XCTAssertEqual(paid.confirmed(.kintsugi, resolved: true), .standard)
+            XCTAssertEqual(paid.privateTheme(matching: .standard, selection: .kintsugi).collection, .standard)
             try device.cloud.remove(slot)
             let both = try signer.proof(recipient, channels: "testflight,store")
             try device.cloud.insertIfAbsent(Data(both.utf8), for: slot)
             await reports.load()
             XCTAssertTrue(reports.isContributor, "A TestFlight award covering both channels also restores on the App Store")
+            let access = SupportAccess(supporter: false, highestTipTier: 0, unlockedT3: false, tipIcons: [])
+                .includingCredit(from: reports)
+            XCTAssertEqual(access.availableIcons(in: catalog).icons, [primary, icon])
+            XCTAssertNil(access.fallback(for: icon.id, in: catalog, saved: nil))
+            XCTAssertNil(access.returning(icon.id, over: nil, in: catalog, saved: nil), "No automatic icon change")
+            XCTAssertEqual(access.privateTheme(matching: .kintsugi, selection: nil).collection, .kintsugi)
+            XCTAssertEqual(access.confirmed(.kintsugi, resolved: false), .kintsugi)
         }
     }
 

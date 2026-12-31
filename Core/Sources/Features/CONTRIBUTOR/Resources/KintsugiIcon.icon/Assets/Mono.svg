@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+
+    <linearGradient id="topFacetL" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#FCFCFF"/>
+    </linearGradient>
+    <linearGradient id="topFacetR" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#FDFDFF"/>
+    </linearGradient>
+    <linearGradient id="sideUpperL" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#FFFCF9"/><stop offset="100%" stop-color="#F6F4FF"/>
+    </linearGradient>
+    <linearGradient id="sideLowerL" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#F5F4FD"/><stop offset="100%" stop-color="#EBE7FF"/>
+    </linearGradient>
+    <linearGradient id="sideUpperR" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#F6F9FF"/><stop offset="100%" stop-color="#E8ECF7"/>
+    </linearGradient>
+    <linearGradient id="sideLowerR" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#EDEFFD"/><stop offset="100%" stop-color="#CAD8F4"/>
+    </linearGradient>
+    <linearGradient id="botFacetL" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#D8DEFB"/><stop offset="100%" stop-color="#BDC6FA"/>
+    </linearGradient>
+    <linearGradient id="botFacetR" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#DFDDFF"/><stop offset="100%" stop-color="#A7B4EB"/>
+    </linearGradient>
+
+  </defs>
+
+  <g transform="translate(512,512) rotate(-45)">
+    <path d="M 0 0 L 0.0 -344.0 C 16.7 -209.4 29.3 -122.7 76.0 -76.0 Z" fill="url(#topFacetL)"/>
+    <path d="M 0 0 L 344.0 0.0 C 209.4 -16.7 122.7 -29.3 76.0 -76.0 Z" fill="url(#topFacetR)"/>
+    <path d="M 0 0 L 0.0 -344.0 C -16.7 -209.4 -29.3 -122.7 -76.0 -76.0 Z" fill="url(#sideUpperL)"/>
+    <path d="M 0 0 L -344.0 0.0 C -209.4 -16.7 -122.7 -29.3 -76.0 -76.0 Z" fill="url(#sideLowerL)"/>
+    <path d="M 0 0 L 344.0 0.0 C 209.4 16.7 122.7 29.3 76.0 76.0 Z" fill="url(#sideUpperR)"/>
+    <path d="M 0 0 L 0.0 344.0 C 16.7 209.4 29.3 122.7 76.0 76.0 Z" fill="url(#sideLowerR)"/>
+    <path d="M 0 0 L -344.0 0.0 C -209.4 16.7 -122.7 29.3 -76.0 76.0 Z" fill="url(#botFacetL)"/>
+    <path d="M 0 0 L 0.0 344.0 C -16.7 209.4 -29.3 122.7 -76.0 76.0 Z" fill="url(#botFacetR)"/>
+  </g>
+</svg>

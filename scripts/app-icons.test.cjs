@@ -71,3 +71,15 @@ for (const [problem, change, message] of [
     assert.match(result.stderr, message);
   });
 }
+
+test("--check requires generated previews for feature-owned alternates", t => {
+  const f = fixture(t);
+  const folder = "Core/Sources/Features/READER/Resources";
+  f.write(folder + "/ReaderAppIcons.json", { categories: [{ id: "reader", title: "Reader",
+    icons: [{ id: "BookIcon", title: "Book" }] }] });
+  f.write(folder + "/BookIcon.icon/icon.json", f.icon);
+  f.write(folder + "/Reader.xcassets/Contents.json", {});
+  f.write("Config/READER.xcconfig", "XENON_READER_ICONS = BookIcon\n");
+  f.write("project.yml", "        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: GoldIcon $(XENON_READER_ICONS)\n");
+  assert.match(f.check().stderr, /missing .*Reader\.xcassets\/BookIconPreview\.imageset/);
+});

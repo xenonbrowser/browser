@@ -5,23 +5,70 @@
     "reason": "An account without collection sync and an open service would leave people holding a recovery kit for an unusable account.",
     "owner": "XEN-770",
     "activation": "XEN-767",
-    "prerequisites": ["XEN-89", "XEN-765", "XEN-781"],
+    "prerequisites": [
+      "XEN-89",
+      "XEN-765",
+      "XEN-781"
+    ],
     "config": "Sync.xcconfig",
-    "files": ["Accounts.xcassets", "SyncAcknowledgements.json", "ISC.json"],
+    "files": [
+      "Accounts.xcassets",
+      "SyncAcknowledgements.json",
+      "ISC.json"
+    ],
     "proof": [
-      {"path": "Xenon", "contains": "Set Up Xenon Sync"},
-      {"path": "Xenon", "contains": "Save your recovery kit"},
-      {"path": "Xenon", "contains": "browser.syncService.v1"},
-      {"path": "Xenon", "contains": "browser.syncAccount.v1"},
-      {"path": "Xenon", "contains": "$argon2id$v="},
-      {"path": "Xenon", "contains": "dev.kil.xenon.sync."},
-      {"path": "Xenon", "contains": "api/xenon/v1/accounts/"},
-      {"path": "Xenon", "contains": "api/xenon/v1/version"},
-      {"path": "Xenon", "contains": "api/xenon/v1/auth/requests"},
-      {"path": "Assets.car", "contains": "SyncIcon"},
-      {"path": "Assets.car", "contains": "GoogleMark"},
-      {"path": "Info.plist", "contains": "and scan codes yourself in Xenon"},
-      {"path": "Info.plist", "contains": "and to confirm sensitive changes"}
+      {
+        "path": "Xenon",
+        "contains": "Set Up Xenon Sync"
+      },
+      {
+        "path": "Xenon",
+        "contains": "Save your recovery kit"
+      },
+      {
+        "path": "Xenon",
+        "contains": "browser.syncService.v1"
+      },
+      {
+        "path": "Xenon",
+        "contains": "browser.syncAccount.v1"
+      },
+      {
+        "path": "Xenon",
+        "contains": "$argon2id$v="
+      },
+      {
+        "path": "Xenon",
+        "contains": "dev.kil.xenon.sync."
+      },
+      {
+        "path": "Xenon",
+        "contains": "api/xenon/v1/accounts/"
+      },
+      {
+        "path": "Xenon",
+        "contains": "api/xenon/v1/version"
+      },
+      {
+        "path": "Xenon",
+        "contains": "api/xenon/v1/auth/requests"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "SyncIcon"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "GoogleMark"
+      },
+      {
+        "path": "Info.plist",
+        "contains": "and scan codes yourself in Xenon"
+      },
+      {
+        "path": "Info.plist",
+        "contains": "and to confirm sensitive changes"
+      }
     ]
   },
   {
@@ -59,11 +106,51 @@
     "root": "Core/Sources/Features/CONTRIBUTOR",
     "extensions": [],
     "config": "CONTRIBUTOR.xcconfig",
-    "files": [],
+    "files": [
+      "Contributor.xcassets",
+      "ContributorAppIcons.json",
+      "KintsugiIcon.icon"
+    ],
     "proof": [
       {
         "path": "Xenon",
         "contains": "dev.kil.xenon.contributor.v1"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "KintsugiIcon"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "KintsugiIconPreview"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "KintsugiSymbol"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "KintsugiSky"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "KintsugiWaves"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "PrivateKintsugiSky"
+      },
+      {
+        "path": "Assets.car",
+        "contains": "PrivateKintsugiWaves"
+      },
+      {
+        "path": "Info.plist",
+        "contains": "KintsugiIcon"
+      },
+      {
+        "path": "Xenon",
+        "contains": "Choose Kintsugi"
       }
     ]
   }

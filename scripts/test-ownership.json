@@ -101,6 +101,10 @@
     "reportFromTabs": "XenonUITests/SettingsUITests/testReportNotificationOpensDetailsWithNoOpenTabs",
     "reportPrivate": "XenonTests/FeedbackHostedTests/testPrivateGeneralFeedbackDoesNotOfferFollowing",
     "reportRelaunch": "XenonTests/FeedbackHostedTests/testAlwaysFollowSettingOffersSkipAfterRelaunch",
+    "contributor": [
+      "XenonTests/FeedbackHostedTests/testEarnedContributorOpensBothChoices",
+      "XenonTests/FeedbackHostedTests/testDelayedContributorRestoreUpdatesOpenPicker"
+    ],
     "reportNotice": "XenonTests/FeedbackHostedTests/testInstalledFixNoticeOpensTheChangeWithoutAlerts",
     "reportFix": "XenonTests/FeedbackHostedTests/testFollowedFixOpensItsInstalledEntry",
     "profileSwitch": "XenonTests/EdgeToolbarHostedTests/testFirstAddressLoadsAfterSwitchingIntoAProfile",
@@ -1148,6 +1152,7 @@
       "@translation"
     ],
     "UI/BrowserNotices": [
+      "@contributor",
       "@readingUndo",
       "@reportNotice",
       "XenonTests/BrowserSessionTests/testBookmarkConfirmationUndoesTheSaveInThePresentingTab",
@@ -1171,11 +1176,13 @@
       "@settings"
     ],
     "UI/Settings/Personalization/BrowserThemeSettings": [
+      "@contributor",
       "@settings",
       "XenonTests/SettingsHostedTests/testPrivateThemeOpensSupportForNonSubscribers",
       "XenonTests/SettingsHostedTests/testLockedBrowserThemeOpensSupportWithoutSelectingIt"
     ],
     "UI/Settings/Personalization/AppIconSettings": [
+      "@contributor",
       "@settings",
       "XenonTests/SettingsHostedTests/testLockedAppIconOpensSupportWithoutChangingTheIcon"
     ],
@@ -1597,6 +1604,7 @@
       "@feedbackImages"
     ],
     "SupportStore": [
+      "@contributor",
       "XenonTests/SupportStoreTests",
       "XenonTests/SettingsHostedTests/testLockedBrowserThemeOpensSupportWithoutSelectingIt",
       "@firstFrameTheme"
@@ -1634,11 +1642,11 @@
   },
   "core": {
     "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
-    "SupportPolicy": ["XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon", "@firstFrameTheme"],
-    "ThemePolicy": ["@widgetTheme", "@themeContrast"],
+    "SupportPolicy": ["@contributor", "XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon", "@firstFrameTheme"],
+    "ThemePolicy": ["@contributor", "@widgetTheme", "@themeContrast"],
     "WalkthroughModel": [],
     "Acknowledgements": [],
-    "AppIcons": [],
+    "AppIcons": ["@contributor"],
     "AsyncResource": [
       "@signals",
       "@navigation",
