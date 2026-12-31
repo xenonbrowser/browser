@@ -1,3 +1,3 @@
 [
-  {"sourceId":"stats.icloud","featureId":"report_sync","summary":"Browsing Stats now combine across your devices by default. Turn off Sync Stats with iCloud in History & Website Data to keep them local.","approved":false}
+  {"sourceId":"stats.icloud","featureId":"report_sync","summary":"Browsing Stats now combine across your devices by default. Turn off Sync Stats with iCloud in History & Website Data to keep them local.","approved":true}
 ]
