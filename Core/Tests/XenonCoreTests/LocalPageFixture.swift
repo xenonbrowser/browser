@@ -120,6 +120,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private let contentSecurityPolicies: [String: String]
     private let redirects: [String: URL]
     private let noContent: String?
+    private let setsCookies: [String: String]
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
@@ -129,7 +130,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private let requiresReferrer: String?
     private var signedIn: [String: [Bool]] = [:]
     private var agents: [String: [String]] = [:]
-    private var cookies = Set<String>()
+    private var cookies: [String: [String]] = [:]
     private var referrers = Set<String>()
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
@@ -150,7 +151,7 @@ final class LocalPageFixture: @unchecked Sendable {
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          silent: Bool = false, credentials: String? = nil, refusal: Response = ("text/html", Data("<p>Sign in</p>".utf8)), forbids: String? = nil,
          requiresReferrer: String? = nil, contentSecurityPolicies: [String: String] = [:],
-         redirects: [String: URL] = [:], noContent: String? = nil,
+         redirects: [String: URL] = [:], noContent: String? = nil, setsCookies: [String: String] = [:],
          resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
         self.resumeHTML = resumeHTML
@@ -163,6 +164,7 @@ final class LocalPageFixture: @unchecked Sendable {
         self.contentSecurityPolicies = contentSecurityPolicies
         self.redirects = redirects
         self.noContent = noContent
+        self.setsCookies = setsCookies
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -204,8 +206,11 @@ final class LocalPageFixture: @unchecked Sendable {
     }
 
     func sentCookieOrReferrer(_ path: String) -> Bool {
-        lock.withLock { cookies.contains(path) || referrers.contains(path) }
+        lock.withLock { cookies[path, default: []].contains { !$0.isEmpty } || referrers.contains(path) }
     }
+
+    /// The `Cookie` header of each request for `path`, in order. A request without one is an empty string.
+    func sentCookies(_ path: String) -> [String] { lock.withLock { cookies[path, default: []] } }
 
     func sentReferrer(_ path: String) -> Bool { lock.withLock { referrers.contains(path) } }
 
@@ -314,9 +319,10 @@ final class LocalPageFixture: @unchecked Sendable {
                     agents[path, default: []].append(header.dropFirst("user-agent:".count).trimmingCharacters(in: .whitespaces))
                 }
                 for header in parts[0].lowercased().components(separatedBy: "\r\n") {
-                    if header.hasPrefix("cookie:") { cookies.insert(path) }
                     if header.hasPrefix("referer:") { referrers.insert(path) }
                 }
+                let cookie = parts[0].components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }
+                cookies[path, default: []].append(cookie?.dropFirst("cookie:".count).trimmingCharacters(in: .whitespaces) ?? "")
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
                 unfinished = max(0, unfinished - 1)
                 return awaitingResponse.removeValue(forKey: path)
@@ -333,6 +339,7 @@ final class LocalPageFixture: @unchecked Sendable {
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let policy = contentSecurityPolicies[path].map { "Content-Security-Policy: \($0)\r\n" } ?? ""
+            let cookie = setsCookies[path].map { "Set-Cookie: \($0)\r\n" } ?? ""
             let forbidden = path == forbids || (path == requiresReferrer && !parts[0].lowercased().contains("\r\nreferer:"))
             let status: String
             if refused { status = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Fixture\"" }
@@ -343,7 +350,7 @@ final class LocalPageFixture: @unchecked Sendable {
             let empty = status == "204 No Content"
             // Always name the type. WebKit guesses a missing one, which holds the response for seconds on a busy Mac.
             let content = "Content-Type: \(reply.mime)\r\n" + (empty ? "" : "Content-Length: \(reply.body.count)\r\n")
-            let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)\(content)Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+            let head = "HTTP/1.1 \(status)\r\n\(cors)\(policy)\(cookie)\(content)Cache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = empty ? Data() : truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.
