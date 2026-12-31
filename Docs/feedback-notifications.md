@@ -80,6 +80,19 @@ any fix while the channel is unknown. The wake carries no report information. Re
 activation, retry unsubscribe when next active and let the relay expire abandoned registrations after 30 days.
 Validate live delivery separately before rollout.
 
+## Private fix evidence
+
+`node scripts/distribution.mjs fixes` and the feedback snapshot include an optional `changes[].landedAt`
+in UTC, for example `2026-01-02T03:04:05.000Z`. Every fragment from the same first-parent merge or
+squash on `main` shares that commit’s committer time, including skipped notes. A revert keeps the
+original time and marks the change removed. Older snapshots and commits without a usable time
+can omit the field. Public notes and build availability do not depend on it.
+
+For contributor credit, the publisher needs a verified submission strictly before the fix landed
+and a verified public build containing the fix. Missing or conflicting times, a publication before
+landing, a reverted fix or inconsistent distribution evidence cannot establish credit. Never
+substitute the author, ticket, observation or publication time for `landedAt`.
+
 ## Rehearse a followed fix
 
 Use this checklist after changing the [distribution path](releasing.md#switching-distribution-consumers).

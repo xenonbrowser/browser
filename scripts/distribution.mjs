@@ -339,11 +339,17 @@ export function fixEvidence(releases, verifiedArchives) {
   const main = sourceGit(["rev-parse", "--verify", "refs/remotes/origin/main"]);
   const sources = buildSources(main);
   const commits = new Map();
+  const landings = new Map();
   const reverted = new Map();
-  const log = sourceGit(["log", "--first-parent", "--reverse", "--format=%H%x00%B%x00", main]).split("\0");
-  for (let i = 0; i + 1 < log.length; i += 2) {
-    commits.set(log[i].trim(), i);
-    for (const match of log[i + 1].matchAll(/^This reverts commit ([0-9a-f]{40})\b/gmu)) {
+  const log = sourceGit(["log", "--first-parent", "--reverse", "--format=%H%x00%ct%x00%B%x00", main]).split("\0");
+  const now = Date.now();
+  for (let i = 0; i + 2 < log.length; i += 3) {
+    const sha = log[i].trim();
+    commits.set(sha, i);
+    // Only the first-parent committer can date a fix. Keep build membership based on ancestry.
+    const time = Number(log[i + 1]) * 1000;
+    if (time > 0 && time <= now) landings.set(sha, new Date(time).toISOString());
+    for (const match of log[i + 2].matchAll(/^This reverts commit ([0-9a-f]{40})\b/gmu)) {
       if (!reverted.has(match[1])) reverted.set(match[1], i);
     }
   }
@@ -359,7 +365,8 @@ export function fixEvidence(releases, verifiedArchives) {
   const changes = sources.map(({ commit, path, pr, entries, edited, invalid, until }) => {
     const end = Math.min(commits.get(until) ?? Infinity, reverted.get(commit) ?? Infinity);
     const state = edited || invalid ? "ambiguous" : end < Infinity ? "removed" : !entries.length ? "skipped" : !pr ? "ambiguous" : "present";
-    return { gates: gates.get(path), commit, pr, fragment: path.slice("changelog.d/".length), state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
+    return { gates: gates.get(path), commit, pr, landedAt: landings.get(commit), fragment: path.slice("changelog.d/".length),
+      state, anchors: entries.map(e => e.anchor), builds: [], at: commits.get(commit), end };
   });
   const records = releases.filter(r => !r.draft && git.parseVersion(r.tag_name))
     .map(release => ({ release, builds: history(release) }));
