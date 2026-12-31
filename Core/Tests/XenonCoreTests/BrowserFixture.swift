@@ -284,7 +284,8 @@ extension BrowserSessionTestCase {
 
     /// Shows `content` in a window in front, as a scene in the app would.
     func showingInFront(_ content: some View, of browser: BrowserStore, _ fixture: BrowserFixture) throws -> UIWindow {
-        let root = content.environment(\.scenePhase, .active).environment(browser).defaultAppStorage(fixture.defaults)
+        let root = content.environment(\.scenePhase, .active).environment(browser)
+            .environmentObject(BrowserScene()).defaultAppStorage(fixture.defaults)
         let window = try hosting(UIHostingController(rootView: root))
         window.layoutIfNeeded()
         return window

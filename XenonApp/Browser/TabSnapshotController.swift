@@ -233,8 +233,12 @@ final class TabSnapshotController: TabController {
     func releaseHeldPage() {
         if heldPageKeepsBand {
             heldPageKeepsBand = false
-            // A page that never reported its colour shows the plain band, as it would without the picture.
-            tab?.showEdges(top: heldPageColours?.top, bottom: heldPageColours?.bottom ?? [], in: tab?.loadedWebView)
+            if let heldPageColours {
+                tab?.showEdges(top: heldPageColours.top, bottom: heldPageColours.bottom, in: tab?.loadedWebView)
+            } else if !heldForThemeChange {
+                // A page that never reported its colour shows the plain band, as it would without the picture.
+                tab?.showEdges(top: nil, bottom: [], in: tab?.loadedWebView)
+            }
             heldPageColours = nil
             tab?.notePinnedTop()
         }

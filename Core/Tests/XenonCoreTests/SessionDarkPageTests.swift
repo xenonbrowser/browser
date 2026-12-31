@@ -97,10 +97,6 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         local.assertSignInSubmission(reveal: reveal)
     }
 
-    private func waitForUncoveredPage(_ view: WKWebView) async throws {
-        try await rendered("Reloaded page uncovered", timeout: 5) { view.superview?.subviews.last === view }
-    }
-
     func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -349,7 +345,7 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
         await completedNavigation(of: tab) { tab.goBack() }
         let back = try await paint()
         XCTAssertEqual(back, mixed)
-        _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+        try await waitForSettledBackground(of: view)
         tab.toggleDarkPage()
         XCTAssertNil(browser.privacy.site(for: blue).darkPage, "The restored site is already dark")
         XCTAssertTrue(tab.isDarkPage)
@@ -662,7 +658,7 @@ final class SessionDarkPageTests: BrowserSessionTestCase {
               await completedNavigation(of: tab, action: { tab.reload() }) else { return }
         try await waitForUncoveredPage(view)
         func center(_ name: String) async throws -> [Int] {
-            _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+            try await waitForSettledBackground(of: view)
             let shot = try await view.takeSnapshot(configuration: nil)
             let attachment = XCTAttachment(image: shot)
             attachment.name = name

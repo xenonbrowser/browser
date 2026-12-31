@@ -523,7 +523,9 @@
       "XenonTests/BrowserPrivacyTests/testTurningOffDarkPagesRemovesAnOutstandingPreload",
       "XenonTests/SessionAppearanceTests/testStatusBandTakesTheColourInsideATransparentShadowHost",
       "XenonTests/SessionAppearanceTests/testStatusBandTracksTheBannerAndStickyHeaderWithDarkPagesOff",
+      "XenonTests/SessionAppearanceTests/testTurningOnDarkPageKeepsAnUnchangedBandColour",
       "XenonTests/SessionAppearanceTests/testDarkStatusBandMatchesTheStripAboveTheSiteHeader",
+      "XenonTests/SessionAppearanceTests/testOnlyAPageThatIsNotDarkContinuesInWhiteBelowItsEnd",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOn",
       "XenonTests/SessionViewportTests/testTheEdgesContinueAWebAppsOwnScreenWithDarkPagesOff",
       "XenonTests/SessionViewportTests/testStatusBandUsesTheColourAfterAHardStopAtTheTopEdge",
@@ -1049,6 +1051,8 @@
       "@pageAttachment",
       "XenonTests/BrowserSessionTests/testRestoredWebsiteHasItsPictureAtFirstSelection",
       "XenonTests/SessionDarkPageTests/testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed",
+      "XenonTests/SessionAppearanceTests/testOnlyAPageThatIsNotDarkContinuesInWhiteBelowItsEnd",
+      "XenonTests/SessionAppearanceTests/testTurningOnDarkPageKeepsAnUnchangedBandColour",
       "XenonTests/BrowserSessionTests/testInterruptedFirstNavigationRetiresItsCover",
       "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad"
     ],

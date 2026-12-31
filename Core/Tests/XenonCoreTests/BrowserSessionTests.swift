@@ -31,6 +31,19 @@ class BrowserSessionTestCase: XCTestCase {
         }
     }
 
+    /// Waits until any reload or live-theme cover has lifted so edge reports reach the tab directly.
+    @MainActor func waitForUncoveredPage(_ view: WKWebView) async throws {
+        try await rendered("Page cover lifted", timeout: 5) {
+            view.superview == nil || view.superview?.subviews.last === view
+        }
+    }
+
+    /// Waits for any held page cover to lift and for `PageEdges` to report the settled edges to the tab.
+    @MainActor func waitForSettledBackground(of view: WKWebView) async throws {
+        try await waitForUncoveredPage(view)
+        _ = try await view.callAsyncJavaScript("await __xenonSettledBackground()", contentWorld: .defaultClient)
+    }
+
     func waitForPageOutput(in root: UIViewController) async throws {
         try await rendered("Page output presented") {
             guard let output = root.presentedViewController else { return false }
@@ -1043,7 +1056,8 @@ final class BrowserSessionTests: BrowserSessionTestCase {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: expected[0].0)
             window.rootViewController = UIHostingController(rootView:
-                BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults))
+                BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                    .defaultAppStorage(fixture.defaults))
             let restoreKey = makingKey(window)
             defer { restoreKey() }
             let before = stored()
@@ -1076,7 +1090,8 @@ final class BrowserSessionTests: BrowserSessionTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         window.rootViewController = UIHostingController(rootView:
-            BrowserRootView(windowScene: scene).environment(browser).defaultAppStorage(fixture.defaults)
+            BrowserRootView(windowScene: scene).environment(browser).environmentObject(BrowserScene())
+                .defaultAppStorage(fixture.defaults)
                 .environment(\._accessibilityReduceMotion, false))
         let restoreKey = makingKey(window)
         defer { restoreKey() }
