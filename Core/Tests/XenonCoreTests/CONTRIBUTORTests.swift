@@ -40,6 +40,65 @@ private final class AwardDevice: @unchecked Sendable {
 
 extension FeedbackTests {
     @MainActor
+    func testCancelledContributorRestoreLeavesTheNextRefreshDeadlineAndWarningIntact() async throws {
+        let signer = AwardPublisher()
+        let device = AwardDevice()
+        let publisher = device.publisher(signer)
+        let install = TestInstall()
+        let deadline = TestDeadline()
+        let page = try publisher.page(1, [], for: [])
+        try device.cloud.insertIfAbsent(Data(signer.proof(Data("earned".utf8)).utf8), for: "testflight")
+        try await following([negotiate] + registration + [accepted, (Data(), 503, [:]), page, page],
+                            publisher: publisher, deadline: deadline, install: install) { transport, _, launch in
+            let store = await launch()
+            try await followSiteReport(store)
+            let reports = try XCTUnwrap(store.reports)
+            defer { transport.duringFeed = nil; install.duringBuild = nil }
+            transport.duringFeed = { await self.settle { deadline.isWaiting } }
+            await reports.refresh()
+            XCTAssertTrue(reports.unavailable)
+
+            var caller: Task<Bool, Never>?
+            var nextFeedHeld = false
+            transport.duringFeed = {
+                // Only the post-feed restore asks for the build while this hook is armed.
+                install.duringBuild = {
+                    install.duringBuild = nil
+                    await self.settle { deadline.isWaiting }
+                    caller?.cancel()
+                    await self.settle { nextFeedHeld }
+                    install.build = .init(version: "1.10.0", number: "9", channel: .testflight)
+                }
+            }
+            caller = Task { await reports.refresh() }
+            let cancelled = await caller?.value
+            XCTAssertEqual(cancelled, false)
+            XCTAssertFalse(reports.refreshing)
+
+            var waiterFinished = false
+            transport.duringFeed = {
+                await self.settle { deadline.isWaiting }
+                nextFeedHeld = true
+                defer { nextFeedHeld = false }
+                // The earned award proves the old restore returned to the main actor.
+                await self.settle { reports.isContributor }
+                XCTAssertTrue(reports.unavailable, "A retired pass cleared the saved-status warning")
+                XCTAssertTrue(reports.refreshing)
+                guard deadline.isWaiting else { return XCTFail("A retired pass cancelled the new deadline") }
+                deadline.fire()
+                await self.settle { waiterFinished }
+            }
+            let expired = await reports.backgroundRefresh(silent: false, pushAllowed: false)
+            waiterFinished = true
+            XCTAssertFalse(expired)
+            XCTAssertFalse(reports.refreshing)
+            XCTAssertTrue(nextFeedHeld, "The background waiter must finish before its feed answers")
+            XCTAssertTrue(reports.unavailable, "The unanswered replacement feed timed out")
+            await settle { !nextFeedHeld }
+        }
+    }
+
+    @MainActor
     func testContributorRestoresOnAnEmptyDeviceAfterForget() async throws {
         let signer = AwardPublisher()
         let first = AwardDevice()

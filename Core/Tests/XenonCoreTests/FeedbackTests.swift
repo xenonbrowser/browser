@@ -1069,6 +1069,12 @@ final class TestInstall: @unchecked Sendable {
     var release: ReleaseNotes.Installed? { didSet { build = release?.build } }
     /// Set alone for a build whose bundled notes can't be read.
     var build: ReleaseNotes.Build?
+    var duringBuild: (@MainActor @Sendable () async -> Void)?
+
+    @MainActor func loadBuild() async -> ReleaseNotes.Build? {
+        await duringBuild?()
+        return build
+    }
 }
 
 /// A build from before every fix here.
@@ -1097,7 +1103,7 @@ extension FeedbackTests {
         try await exercise(transport, receipts) {
             let reports = FeedbackReports(client: FeedbackClient(endpoint: endpoint, transport: transport.send),
                                           publishers: publisher?.pins ?? [:], directory: directory, receipts: receipts,
-                                          loadBuild: { install?.build }, loadNotes: { _ in install?.release },
+                                          loadBuild: { await install?.loadBuild() }, loadNotes: { _ in install?.release },
                                           presentable: { alerts?.notice($0) }, alerts: alerts,
                                           timeout: { try await deadline.wait() })
             #if XENON_FEATURE_CONTRIBUTOR
@@ -2275,6 +2281,7 @@ final class TestDeadline: @unchecked Sendable {
     private var fired = false
     private var cancelled = false
     var wasCancelled: Bool { lock.withLock { cancelled } }
+    var isWaiting: Bool { lock.withLock { pending != nil } }
 
     func wait() async throws {
         try await withTaskCancellationHandler {
@@ -2318,7 +2325,7 @@ final class TestDeadline: @unchecked Sendable {
 
 extension FeedbackTests {
     @MainActor
-    private func settle(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    func settle(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         // The shared 15 s ceiling of underHostCeiling. A deadline hop leaves the main actor, so no yield count bounds it.
         let ceiling = ContinuousClock.now.advanced(by: .seconds(15))
         while !condition() {
