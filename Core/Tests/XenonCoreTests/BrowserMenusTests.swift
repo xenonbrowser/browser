@@ -149,7 +149,9 @@ struct BrowserMenusTests {
     @Test func feedbackSearchOffersSendFeedbackWithoutFollowing() {
         let send = SettingsPage.Match(page: .feedback, control: "Send Feedback")
         #expect(SettingsPage.search("send feedback", following: false) == [send])
-        #expect(SettingsPage.search("feedback", following: false) == [send])
+        let troubleshooting = SettingsPage.search("troubleshooting", following: false).first
+        #expect(troubleshooting?.page.location == "Feedback › Troubleshooting")
+        #expect(SettingsPage.search("feedback", following: false).map(\.control) == ["Send Feedback", "Troubleshooting"])
         #expect(SettingsPage.search("work started", following: false).isEmpty)
         let started = SettingsPage.Match(page: .reportNotifications, control: "Work Started")
         #expect(SettingsPage.search("work started", following: true) == [started])

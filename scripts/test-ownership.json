@@ -235,6 +235,7 @@
       "XenonTests/FeedbackHostedTests/testMarkupKeepsTheSizeAndStrokesOfAPageTallerThanATexture"
     ],
     "crashReview": "XenonTests/FeedbackHostedTests/testUnexpectedCloseOpensCrashReportForReview",
+    "troubleshooting": "XenonTests/FeedbackHostedTests/testTroubleshootingShowsLocalCrashesWithoutFillingInTheReport",
     "settings": "XenonUITests/SettingsUITests/testSettingsSurface",
     "savedSettings": "XenonUITests/SettingsUITests/testSavedSettingsSurviveColdRelaunch",
     "artwork": "XenonTests/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
@@ -986,6 +987,7 @@
       "@widgetTheme"
     ],
     "Browser/BrowserTab": [
+      "@troubleshooting",
       "@backForward",
       "XenonTests/SessionAppearanceTests/testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance",
       "@reportFix",
@@ -1250,6 +1252,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Shared/SettingsSurface": [
+      "@troubleshooting",
       "XenonTests/SettingsHostedTests/testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch",
       "XenonTests/SupportStoreTests/testWhiteGlyphBackgrounds",
       "@lockedFeedback",
@@ -1273,6 +1276,7 @@
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
     ],
     "UI/Settings/SettingsDestination": [
+      "@troubleshooting",
       "@settings",
       "@search",
       "XenonTests/LibraryHostedTests/testBookmarkEditorFromSettingsNeedsNoOpenTab"
@@ -1281,6 +1285,7 @@
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch"
     ],
     "UI/Settings/Xenon/FeedbackSettings": [
+      "@troubleshooting",
       "@reportState",
       "XenonTests/FeedbackHostedTests/testFeedbackPageLeadsWithSendFeedbackWithoutFollowing",
       "XenonTests/FeedbackHostedTests/testFeedbackPageKeepsAlwaysFollowAndMovesAlertsToNotifications"
@@ -1745,6 +1750,7 @@
       "XenonTests/SiteIconLifecycleTests"
     ],
     "BrowsingTotals": [
+      "@troubleshooting",
       "XenonTests/BrowserRetentionTests/testBrowsingTotalsNeverNamePrivateOrUnrecordedSitesAndForgetClearedOnes"
     ],
     "SyncAccount": [
@@ -1788,7 +1794,7 @@
     "Core/Sources/XenonCore/Settings/ProfilesData.swift": ["@settings", "@search"],
     "Core/Sources/XenonCore/Settings/SettingsPage.swift": ["@settings", "@search"],
     "Core/Sources/XenonCore/Settings/SettingsSearch.swift": ["@settings", "@search"],
-    "Core/Sources/XenonCore/Settings/Xenon.swift": ["@settings", "@search"],
+    "Core/Sources/XenonCore/Settings/Xenon.swift": ["@settings", "@search", "@troubleshooting"],
     ".github/actions/setup-ios/action.yml": [
       "@favoriteMenu"
     ],
