@@ -34,6 +34,18 @@ struct HistoryDataSettings: View {
     }
 }
 
+extension BrowserStore.Profile {
+    /// Search needs only the visible label, never the profile's code.
+    var profileLinkControl: String? {
+        #if XENON_FEATURE_REPORT_SYNC
+        guard id != nil, countsTotals, syncsStats else { return nil }
+        return statsLink == nil ? SettingsPage.Control.linkThisProfile : SettingsPage.Control.profileLinkCode
+        #else
+        return nil
+        #endif
+    }
+}
+
 private struct BrowsingTotalsToggle: View {
     @Environment(BrowserStore.self) private var browser
     @State private var confirming = false
@@ -81,8 +93,8 @@ private struct BrowsingTotalsToggle: View {
                 browser.haptics.play(.discard)
             }
         } message: { Text("Your stats stay on this device. Choose what happens to this device’s copy in iCloud.") }
+        if let title = profile.profileLinkControl { profileLink(title) }
         if profile.countsTotals && profile.syncsStats {
-            if profile.id != nil { profileLink }
             if !BrowsingTotals.cloudAvailable {
                 Text("iCloud is unavailable in this build. Stats stay on this device and in its backups.")
                     .foregroundStyle(.secondary)
@@ -94,27 +106,30 @@ private struct BrowsingTotalsToggle: View {
     }
 
     #if XENON_FEATURE_REPORT_SYNC
-    @ViewBuilder private var profileLink: some View {
+    @ViewBuilder private func profileLink(_ title: String) -> some View {
         let profile = browser.profile
         if let link = profile.statsLink {
-            LabeledContent("Profile Link Code") {
+            LabeledContent(title) {
                 Text(link.uuidString).font(.footnote.monospaced()).textSelection(.enabled).privacySensitive()
             }
         } else {
-            LabeledContent("This profile is local") {
-                BrowserControl(confirming: "Link This Profile", symbol: "link") { linking = true }
+            HStack {
+                Text("This profile is local")
+                Spacer()
+                BrowserControl(confirming: title, symbol: "link") { linking = true }
             }
-                .alert("Link This Profile", isPresented: $linking) {
-                    TextField("Profile Link Code", text: $code).autocorrectionDisabled().textInputAutocapitalization(.characters)
-                    Button("Link Profiles") {
-                        guard let id = UUID(uuidString: code) else { return }
-                        link(id)
-                    }.disabled(UUID(uuidString: code) == nil)
-                    Button("Create Link Code") { link(UUID()) }
-                    Button("Cancel", role: .cancel) { code = "" }
-                } message: {
-                    Text("Create a code on one device and enter it on the other to combine stats for the same profile. Until then, this profile’s stats stay on this device.")
-                }
+            .alert(title, isPresented: $linking) {
+                TextField(SettingsPage.Control.profileLinkCode, text: $code)
+                    .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                Button("Link Profiles") {
+                    guard let id = UUID(uuidString: code) else { return }
+                    link(id)
+                }.disabled(UUID(uuidString: code) == nil)
+                Button("Create Link Code") { link(UUID()) }
+                Button("Cancel", role: .cancel) { code = "" }
+            } message: {
+                Text("Create a code on one device and enter it on the other to combine stats for the same profile. Until then, this profile’s stats stay on this device.")
+            }
         }
     }
 

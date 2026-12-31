@@ -384,6 +384,11 @@ extension BrowserMenusTests {
     @Test func statsSyncSearch() {
         #expect(SettingsPage.search("sync stats").contains(.init(page: .historyData, control: "Sync Stats with iCloud")))
         #expect(SettingsPage.search("local browsing stats").contains(.init(page: .historyData, control: "Browsing Stats")))
+        #expect(SettingsPage.search("profile link").isEmpty)
+        // The code field is in the linking dialog until a profile is linked.
+        let link = SettingsPage.Control.linkThisProfile
+        #expect(SettingsPage.search("profile link code", profileLinkControl: link) ==
+                [.init(page: .historyData, control: "Link This Profile")])
     }
 }
 #endif

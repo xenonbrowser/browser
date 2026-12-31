@@ -81,6 +81,7 @@ struct SettingsView: View {
         let query: String
         let hasHighlights, christmasWeek, following, defaultBrowser: Bool
         let wideLayout, canHideStatusBar, canHide, edgeTab: Bool
+        let profileLinkControl: String?
     }
 
     private var search: Search? {
@@ -90,7 +91,7 @@ struct SettingsView: View {
                       defaultBrowser: browser.profile.defaultBrowser.eligible, wideLayout: window.layout != .compact,
                       canHideStatusBar: layouts.canHideStatusBar(in: window.layout, style: layouts.style(on: window.display)),
                       canHide: layouts.hiding(window.layout).wrappedValue != ToolbarHiding.never.rawValue,
-                      edgeTab: recall.style == .edgeTab)
+                      edgeTab: recall.style == .edgeTab, profileLinkControl: browser.profile.profileLinkControl)
     }
 
     var body: some View {
@@ -214,7 +215,7 @@ struct SettingsView: View {
             SettingsPage.search(input.query, hasHighlights: input.hasHighlights, christmasWeek: input.christmasWeek,
                                 following: input.following, defaultBrowser: input.defaultBrowser,
                                 wideLayout: input.wideLayout, canHideStatusBar: input.canHideStatusBar,
-                                canHide: input.canHide, edgeTab: input.edgeTab)
+                                canHide: input.canHide, edgeTab: input.edgeTab, profileLinkControl: input.profileLinkControl)
         }.value
         guard !Task.isCancelled, input == search else { return }
         cached = (input, matches)

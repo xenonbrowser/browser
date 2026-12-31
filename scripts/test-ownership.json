@@ -1224,6 +1224,7 @@
       "@filters"
     ],
     "UI/Settings/PrivacySecurity/HistoryDataSettings": [
+      "XenonTests/SettingsHostedTests/testStatsSearchFollowsTheActiveProfileLink",
       "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep",
       "XenonTests/SettingsHostedTests/testTurningOffBrowsingTotalsAsksFirst",
       "@historyActions"
@@ -1262,6 +1263,7 @@
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
     "UI/Settings/SettingsView": [
+      "XenonTests/SettingsHostedTests/testStatsSearchFollowsTheActiveProfileLink",
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch",
       "XenonTests/SettingsHostedTests/testClearingSettingsSearchAcceptsANewQuery",
       "@reportState",

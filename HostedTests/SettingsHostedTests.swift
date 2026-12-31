@@ -572,6 +572,27 @@ final class SettingsHostedTests: HostedView {
     }
 
     #if XENON_FEATURE_REPORT_SYNC
+    func testStatsSearchFollowsTheActiveProfileLink() async throws {
+        let host = try await HostedBrowser(in: self)
+        let work = host.profiles.create(name: "Work")
+        await host.scene.select(work)
+        XCTAssertEqual(host.browser.profile.id, work)
+        let window = try host.mount(.settings(), variant: .fastPadPortrait)
+        let action = "Link This Profile, in History & Website Data"
+        let code = "Profile Link Code, in History & Website Data"
+        try await searchSettings("profile link", in: window)
+        try await awaitCondition("Search returned the profile action or no matches") {
+            self.accessible(action, in: window) != nil || self.accessible("No matching settings", in: window) != nil
+        }
+        XCTAssertNotNil(accessible(action, in: window), "An unlinked profile must offer Link This Profile")
+        XCTAssertNil(accessible(code, in: window))
+        host.browser.profile.linkStats(UUID())
+        try await awaitElement(code, in: window)
+        try await awaitNoElement(action, in: window)
+        host.browser.profile.setSyncsStats(false)
+        try await awaitElement("No matching settings", in: window)
+    }
+
     func testStatsSyncAsksWhichCopyToKeep() async throws {
         let host = try await HostedBrowser(in: self)
         let window = try host.mount(.settings(.historyData))

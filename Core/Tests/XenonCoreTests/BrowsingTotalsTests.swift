@@ -182,15 +182,16 @@ extension BrowsingTotalsTests {
 
     @Test func offlineErasuresReachUnseenMonthsAndSurviveReplay() async throws {
         let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let list = AdultSiteList(upstream: "adult.example")
         let a = BrowsingTotals(directory: directory.appending(path: "a"))
         let b = BrowsingTotals(directory: directory.appending(path: "b"))
         let date = try moment("2026-01-10T15:00:00Z")
         let later = try moment("2026-02-10T15:00:00Z")
-        for host in ["one.example", "two.exclude.example", "test.xxx", "kept.example"] {
+        for host in ["one.example", "two.exclude.example", "test.xxx", "adult.example", "kept.example"] {
             b.add(.page(host: host), at: date, in: zone)
         }
         b.add(.page(host: "kept.example"), at: later, in: zone)
-        try await b.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys, adultSites: list)
         let first = await cloud.records
         a.eraseSites(in: date..<date.addingTimeInterval(1), matching: .host("one.example"))
         a.eraseSites(matching: .domains(["exclude.example"]))
@@ -198,21 +199,60 @@ extension BrowsingTotalsTests {
         a.eraseSites(in: later..<later.addingTimeInterval(1))
         await a.finish()
         let resumed = BrowsingTotals(directory: directory.appending(path: "a"))
-        try await resumed.synchronize(using: cloud, keys: keys)
-        try await b.synchronize(using: cloud, keys: keys)
+        try await resumed.synchronize(using: cloud, keys: keys, adultSites: list)
+        try await b.synchronize(using: cloud, keys: keys, adultSites: list)
         for record in first.values { try await cloud.replay(record) }
-        try await resumed.synchronize(using: cloud, keys: keys)
+        try await resumed.synchronize(using: cloud, keys: keys, adultSites: list)
         for client in [resumed, b] {
             let days = await client.combinedDays()
             #expect(days["2026-01-10"]?.sites == ["kept.example": 1])
             #expect(days["2026-02-10"]?.sites == [:])
-            #expect(await client.summary().pages == 5)
+            #expect(await client.summary().pages == 6)
         }
         b.eraseSites()
         b.add(.page(host: "after.example"), at: date, in: zone)
-        try await b.synchronize(using: cloud, keys: keys)
-        try await resumed.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys, adultSites: list)
+        try await resumed.synchronize(using: cloud, keys: keys, adultSites: list)
         #expect(await resumed.combinedDays()["2026-01-10"]?.sites == ["after.example": 1])
+    }
+
+    @Test func pendingClearSurvivesAnUnwritablePlanAndPreferenceRefresh() async throws {
+        let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()
+        let a = BrowsingTotals(directory: directory.appending(path: "a"))
+        let b = BrowsingTotals(directory: directory.appending(path: "b"))
+        b.add(.page(host: "forgotten.example"))
+        try await b.synchronize(using: cloud, keys: keys)
+        try await a.synchronize(using: cloud, keys: keys)
+        #expect(await a.combinedDays().values.first?.sites == ["forgotten.example": 1])
+        let reads = await cloud.reads
+        do {
+            let fm = FileManager.default
+            try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+            defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+            a.eraseSites()
+            a.setCloudEnabled(true)
+            await #expect(throws: CocoaError.self) { try await a.synchronize(using: cloud, keys: keys) }
+            #expect(await cloud.reads == reads)
+        }
+        try await a.synchronize(using: cloud, keys: keys)
+        try await b.synchronize(using: cloud, keys: keys)
+        #expect(await b.combinedDays().values.first?.sites == [:], "A failed plan write must not lose the clear")
+    }
+
+    @Test func adultClearNeedsTheCompleteListBeforeAcknowledgement() async throws {
+        let totals = BrowsingTotals(directory: directory.appending(path: "a"))
+        let date = try moment("2026-01-10T15:00:00Z")
+        totals.add(.page(host: "listed.example"), at: date, in: zone)
+        totals.add(.page(host: "allowed.example"), at: date, in: zone)
+        totals.eraseSites(matching: .adult)
+        await totals.finish()
+        let saved = try JSONDecoder().decode(BrowsingTotals.Transfer.Plan.self,
+                                             from: Data(contentsOf: directory.appending(path: "a.transfer")))
+        let rule = try #require(saved.pending.first)
+        var month = await totals.combinedDays()
+        _ = rule.apply(to: &month, adult: nil)
+        _ = rule.apply(to: &month, adult: AdultSiteList(upstream: "listed.example"))
+        #expect(month.values.first?.sites == ["allowed.example": 1], "The full matcher must still erase listed hosts")
     }
 
     @Test func accountAndTransportFailuresKeepNewCountsLocal() async throws {

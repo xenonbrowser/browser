@@ -94,6 +94,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         #if XENON_FEATURE_REPORT_SYNC
         public static let browsingTotals = "Browsing Stats"
         public static let syncStats = "Sync Stats with iCloud"
+        public static let linkThisProfile = "Link This Profile"
+        public static let profileLinkCode = "Profile Link Code"
         #else
         public static let browsingTotals = "Local Browsing Stats"
         #endif

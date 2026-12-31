@@ -134,15 +134,15 @@ public final class BrowsingTotals: @unchecked Sendable {
         queue.async { [self] in
             #if XENON_FEATURE_REPORT_SYNC
             // Reapplying saved exclusions during launch must not create a fresh marker each time.
-            let marker = replay ? nil : rememberRemoval(sites, range: range)
+            let marker = replay ? nil : rememberRemoval(sites, range: range, adult: adult)
             #endif
             editMonths { days in
                 var changed = false
                 for (key, day) in days where range.map({ $0.lowerBound <= day.last && day.first < $0.upperBound }) ?? true {
                     let kept = day.sites.filter { !sites.matches($0.key, adult: adult) }
                     #if XENON_FEATURE_REPORT_SYNC
-                    if let marker {
-                        days[key]?.cleared = (day.cleared ?? []) + [marker]
+                    if let marker, marker.canAcknowledge(using: adult) {
+                        days[key]?.cleared = (day.cleared ?? []) + [marker.id]
                         changed = true
                     }
                     #endif

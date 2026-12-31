@@ -14,6 +14,8 @@ extension BrowsingTotals {
         var revision = UUID()
         var others = [String: Month]()
         var running = false
+        var unsaved = [Removal]()
+        var retiringWriter: String?
 
         /// Keep the binding with the backup. Only the encrypted cursor cache is disposable.
         struct Plan: Codable {
@@ -68,6 +70,10 @@ extension BrowsingTotals {
                 return false
             }
 
+            func canAcknowledge(using adult: AdultSiteList?) -> Bool {
+                !needsAdultList || adult != nil
+            }
+
             func matches(_ host: String, adult: AdultSiteList?) -> Bool {
                 switch rule {
                 case .all: true
@@ -82,9 +88,15 @@ extension BrowsingTotals {
                 var changed = false
                 for (key, day) in days where day.first <= before && day.cleared?.contains(id) != true {
                     if let range, range.lowerBound > day.last || day.first >= range.upperBound { continue }
-                    days[key]?.sites = day.sites.filter { !matches($0.key, adult: adult) }
-                    days[key]?.cleared = (day.cleared ?? []) + [id]
-                    changed = true
+                    let kept = day.sites.filter { !matches($0.key, adult: adult) }
+                    if kept.count != day.sites.count {
+                        days[key]?.sites = kept
+                        changed = true
+                    }
+                    if canAcknowledge(using: adult) {
+                        days[key]?.cleared = (day.cleared ?? []) + [id]
+                        changed = true
+                    }
                 }
                 return changed
             }
@@ -99,9 +111,22 @@ extension BrowsingTotals {
     }
     private var cache: URL { directory.appendingPathExtension("cloud") }
 
+    /// Flush local privacy edits before a pass can even contact iCloud. Refreshing the
+    /// switch after a failed write must never replace or discard those edits.
     private func plan() throws -> Transfer.Plan {
-        do { return try JSONDecoder().decode(Transfer.Plan.self, from: Data(contentsOf: planFile)) }
-        catch CocoaError.fileReadNoSuchFile { return Transfer.Plan() }
+        var saved: Transfer.Plan
+        do { saved = try JSONDecoder().decode(Transfer.Plan.self, from: Data(contentsOf: planFile)) }
+        catch CocoaError.fileReadNoSuchFile { saved = Transfer.Plan() }
+        guard !transfer.unsaved.isEmpty || transfer.retiringWriter != nil else { return saved }
+        saved.pending += transfer.unsaved
+        if let writer = transfer.retiringWriter, writer == saved.writer {
+            saved.retired.insert(saved.generation)
+            saved.generation = UUID()
+        }
+        try persist(saved)
+        transfer.unsaved.removeAll()
+        transfer.retiringWriter = nil
+        return saved
     }
 
     private func persist(_ plan: Transfer.Plan) throws {
@@ -109,21 +134,15 @@ extension BrowsingTotals {
         try JSONEncoder().encode(plan).write(to: planFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    func rememberRemoval(_ sites: Sites, range: Range<Date>?) -> UUID? {
+    func rememberRemoval(_ sites: Sites, range: Range<Date>?, adult: AdultSiteList?) -> Transfer.Removal {
         transfer.revision = UUID()
         let removal = Transfer.Removal(sites, range: range)
         for key in transfer.others.keys {
-            _ = removal.apply(to: &transfer.others[key, default: [:]], adult: AdultSiteList.bundled.current)
+            _ = removal.apply(to: &transfer.others[key, default: [:]], adult: adult)
         }
-        do {
-            var saved = try plan()
-            saved.pending.append(removal)
-            try persist(saved)
-            return removal.id
-        } catch {
-            transfer.enabled = false
-            return nil
-        }
+        transfer.unsaved.append(removal)
+        _ = try? plan()
+        return removal
     }
 
     public func accountDidChange() {
@@ -145,12 +164,9 @@ extension BrowsingTotals {
         transfer.revision = UUID()
         transfer.others = [:]
         try? FileManager.default.removeItem(at: cache)
-        guard remove, var saved = try? plan() else { return }
-        if let writerID, saved.writer == writerID {
-            saved.retired.insert(saved.generation)
-            saved.generation = UUID()
-        }
-        try? persist(saved)
+        guard remove, let writerID else { return }
+        transfer.retiringWriter = writerID
+        _ = try? plan()
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -164,7 +180,8 @@ extension BrowsingTotals {
         try await synchronize(using: cloud, keys: CloudKeychain(), profile: profile)
     }
 
-    func synchronize(using zone: any PrivateZone, keys: any FeedbackReceiptStore, profile: UUID? = nil) async throws {
+    func synchronize(using zone: any PrivateZone, keys: any FeedbackReceiptStore, profile: UUID? = nil,
+                     adultSites: AdultSiteList? = AdultSiteList.bundled.current) async throws {
         let store = EncryptedCloudStore(zone: zone, keys: keys, collection: "totals." + (profile?.uuidString ?? "original"),
                                         directory: cache)
         guard let revision = try await onQueue({ [self] () throws -> UUID? in
@@ -214,10 +231,11 @@ extension BrowsingTotals {
             let visible = received.filter { !retired.contains($0.value.generation) }
             let pendingAdult = try await onQueue { [self] in try plan().pending.contains(where: \.needsAdultList) }
             let list = AdultSiteList.Source()
-            if AdultSiteList.bundled.current == nil && (pendingAdult || removals.contains(where: \.needsAdultList)) {
+            if adultSites == nil && (pendingAdult || removals.contains(where: \.needsAdultList)) {
                 await list.loadBundled().value
+                guard list.current != nil else { throw CloudFailure.unavailable }
             }
-            let adult = AdultSiteList.bundled.current ?? list.current
+            let adult = adultSites ?? list.current
             try await store.check()
             let (outgoing, saved) = try await onQueue { [self, removals] in
                 guard revision == transfer.revision else { throw CloudFailure.changed }
