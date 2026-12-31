@@ -385,9 +385,9 @@ struct BrowserMenusTests {
     }
 }
 
-#if XENON_FEATURE_REPORT_SYNC
 extension BrowserMenusTests {
     @Test func statsSyncSearch() {
+        #if XENON_FEATURE_STATS_SYNC
         #expect(SettingsPage.search("sync stats").contains(.init(page: .historyData, control: "Sync Stats with iCloud")))
         #expect(SettingsPage.search("local browsing stats").contains(.init(page: .historyData, control: "Browsing Stats")))
         #expect(SettingsPage.search("profile link").isEmpty)
@@ -395,6 +395,9 @@ extension BrowserMenusTests {
         let link = SettingsPage.Control.linkThisProfile
         #expect(SettingsPage.search("profile link code", profileLinkControl: link) ==
                 [.init(page: .historyData, control: "Link This Profile")])
+        #else
+        #expect(SettingsPage.search("sync stats").isEmpty)
+        #expect(SettingsPage.search("local browsing stats").contains(.init(page: .historyData, control: "Local Browsing Stats")))
+        #endif
     }
 }
-#endif

@@ -1,3 +1,4 @@
+#if XENON_FEATURE_REPORT_SYNC || XENON_FEATURE_STATS_SYNC
 import CryptoKit
 import FeedbackIntakeClient
 import Foundation
@@ -189,3 +190,4 @@ actor EncryptedCloudStore {
         try checkpoint()
     }
 }
+#endif

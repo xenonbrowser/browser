@@ -42,7 +42,7 @@ public final class BrowsingTotals: @unchecked Sendable {
         /// The first and last moments counted, which say whether a cleared range touches the day in any time zone.
         var first: Date
         var last: Date
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         // A new visit after a clear is distinct from a stale copy of the day.
         var cleared: [UUID]?
         #endif
@@ -106,7 +106,7 @@ public final class BrowsingTotals: @unchecked Sendable {
     let queue = DispatchQueue(label: "xenon.browsingTotals", qos: .utility)
     private var current: (file: URL, days: Month, saved: Bool)?
 
-    #if XENON_FEATURE_REPORT_SYNC
+    #if XENON_FEATURE_STATS_SYNC
     var transfer = Transfer()
     #endif
 
@@ -154,7 +154,7 @@ public final class BrowsingTotals: @unchecked Sendable {
     public func eraseSites(in range: Range<Date>? = nil, matching sites: Sites = .all) {
         let adult = AdultSiteList.bundled.current
         queue.async { [self] in
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             // Reapplying saved exclusions during launch must not create a fresh marker each time.
             let marker = rememberRemoval(sites, range: range, adult: adult)
             #endif
@@ -164,7 +164,7 @@ public final class BrowsingTotals: @unchecked Sendable {
                     if days[key]?.eraseSites(where: { sites.matches($0, adult: adult) }) == true {
                         changed = true
                     }
-                    #if XENON_FEATURE_REPORT_SYNC
+                    #if XENON_FEATURE_STATS_SYNC
                     if let marker, marker.canAcknowledge(using: adult) {
                         days[key]?.cleared = (day.cleared ?? []) + [marker.id]
                         changed = true
@@ -193,7 +193,7 @@ public final class BrowsingTotals: @unchecked Sendable {
 
     public func eraseAll() {
         queue.async { [self] in
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             stopTransfer(remove: true)
             #endif
             current = nil
@@ -215,7 +215,7 @@ public final class BrowsingTotals: @unchecked Sendable {
         func include(_ month: Month) {
             for (key, day) in month where start.map({ key >= $0 }) ?? true { visit(key, day) }
         }
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         if includeShared {
             for month in transfer.others.values { include(month) }
         }
@@ -223,7 +223,7 @@ public final class BrowsingTotals: @unchecked Sendable {
         if let current { include(current.days) }
         let currentPath = current?.file.standardizedFileURL.path
         for file in months() where file.standardizedFileURL.path != currentPath {
-            #if XENON_FEATURE_REPORT_SYNC
+            #if XENON_FEATURE_STATS_SYNC
             if includeShared && transfer.others[Self.identity(file)] != nil { continue }
             #endif
             if let start, file.lastPathComponent.prefix(7) < start.prefix(7) { continue }

@@ -112,7 +112,11 @@
     "walkthroughPractice": "XenonUITests/SettingsUITests/testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage",
     "reportSent": "XenonTests/FeedbackHostedTests/testDoneKeepsFeedbackSentUntilItsSheetCloses",
     "reportConsent": "XenonTests/FeedbackHostedTests/testFeedbackFollowChoiceIsVoluntary",
-    "reportSync": "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+    "reportSync": [
+      "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+      "XenonTests/FeedbackHostedTests/testRestoreStatusAlsoShowsFailedFeed",
+      "XenonTests/FeedbackHostedTests/testReportSyncKeepsDetailsInPlace"
+    ],
     "startReport": "XenonTests/BrowserSessionTests/testPageReportIdentifiesTheStartPage",
     "privateReport": [
       "XenonTests/BrowserSessionTests/testPrivatePageReportOffersTheAddressAndCanOmitIt",
@@ -1672,6 +1676,11 @@
     ],
     "CertificateSummary": [],
     "DefaultBrowser": [],
+    "EncryptedCloudStore": [],
+    "PrivateCloudKit": [
+      "XenonTests/FeedbackHostedTests/testReportSyncRequiresConsentAndKeepsFollowingLocalWhenUnavailable",
+      "XenonTests/SettingsHostedTests/testStatsSyncAsksWhichCopyToKeep"
+    ],
     "FeedbackRelay": [
       "@reportJourneys"
     ],

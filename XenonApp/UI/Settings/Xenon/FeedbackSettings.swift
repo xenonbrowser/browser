@@ -111,6 +111,13 @@ struct FeedbackSettings: View {
                 #endif
             }
         }
+        #if XENON_FEATURE_REPORT_SYNC
+        .toolbar {
+            if let reports, reports.visible, !fromPrivate, browser.canShowReports {
+                ToolbarItem(placement: .topBarTrailing) { ReportSyncControl(reports: reports) }
+            }
+        }
+        #endif
         .task { await reports?.load() }
     }
 
@@ -149,7 +156,6 @@ struct FeedbackSettings: View {
             } message: {
                 Text("Your reports stay here and in iCloud. Other devices keep syncing. Pending changes will wait until you turn sync back on.")
             }
-            reports.syncNotice
         }
     }
     #endif

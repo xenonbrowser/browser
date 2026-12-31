@@ -66,8 +66,9 @@ with the app's identifier under `webcredentials`.
 
 ## My Reports private CloudKit validation
 
-The controls and transport belong to `REPORT_SYNC`. A normal Dev build compiles them without a CloudKit
-entitlement. Distribution selects neither by default. Nothing opts in at startup. Only confirmation in
+My Reports uses `REPORT_SYNC` and Browsing Stats uses `STATS_SYNC`. Either selection includes the shared
+encrypted transport. A normal Dev build compiles both without a CloudKit entitlement. Distribution
+selects neither by default. My Reports never opts in at startup. Only confirmation in
 Settings → Feedback can enroll this installation. Retry, foreground, unlock and archive or account changes
 can resume an existing transfer. Submission, feed refresh and notification delivery do not wait for iCloud.
 An account change pauses transfer. Return to the original account to resume.
@@ -80,13 +81,18 @@ A retained copy cannot be enrolled under another account.
    `-xcconfig Config/Dev.xcconfig`, and with `-xcconfig Config/ReportCloud.xcconfig`.
    Only the last selects `node_modules/.cache/ReportCloud.entitlements` and sets
    `XENON_REPORT_SYNC_CONTAINER` to `iCloud.dev.kil.xenon.dev`. Extensions keep their own entitlements.
-2. Only after separate owner authorization, associate that dedicated development container with
-   `dev.kil.xenon.dev`, enable CloudKit and refresh the Dev app's development profile. Use the last
-   override for the two-device build. Check the embedded profile, the expanded container in Info.plist
+2. For a My Reports rehearsal, use `node scripts/lib/features.mjs select REPORT_SYNC` to generate
+   the selection. In a temporary override include `Config/ReportCloud.xcconfig` first, then the
+   generated selection. Check that the only pending condition is `XENON_FEATURE_REPORT_SYNC`.
+   Verify the exported app with `node scripts/lib/features.mjs inspect "$APP" selected REPORT_SYNC`.
+   For a separate Browsing Stats rehearsal, substitute `STATS_SYNC` in both commands.
+3. Only after separate owner authorization, associate that dedicated development container with
+   `dev.kil.xenon.dev`, enable CloudKit and refresh the Dev app's development profile. Use the
+   temporary override for the two-device build. Check the embedded profile, the expanded container in Info.plist
    and `codesign -d --entitlements -` on the signed app. Require the Development environment and
    the matching private container. Check the ordinary Dev, distribution and extension products for
    absence of CloudKit entitlements. Never reuse the Dev container for distribution.
-3. In the private database use a custom zone per account, endpoint and collection. The only record
+4. In the private database use a custom zone per account, endpoint and collection. The only record
    type is `SealedValue`, with a single Bytes field `payload`. No query index, share, subscription or
    push payload is needed. Check the Development schema with disposable data. Record names are scoped
    digests. The envelope holds an opaque writer key ID and CryptoKit AES-GCM ciphertext with nonce and

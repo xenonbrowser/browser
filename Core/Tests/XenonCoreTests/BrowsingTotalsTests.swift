@@ -204,7 +204,7 @@ struct BrowsingTotalsTests {
     }
 }
 
-#if XENON_FEATURE_REPORT_SYNC
+#if XENON_FEATURE_STATS_SYNC
 extension BrowsingTotalsTests {
     @Test func failureHostsStayLocalAndRespectAnotherDevicesClear() async throws {
         let cloud = TestZone(), keys = InMemoryFeedbackReceiptStore()

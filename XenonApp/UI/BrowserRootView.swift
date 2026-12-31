@@ -227,6 +227,16 @@ struct BrowserRootView: View {
             if refreshReports { await reportInbox?.refresh() }
         }
         #if XENON_FEATURE_REPORT_SYNC
+        .task(id: refreshReports && reportInbox?.needsReportRetry == true) {
+            guard refreshReports, let reports = reportInbox else { return }
+            var delay = 2
+            while reports.needsReportRetry {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard !Task.isCancelled, refreshReports, reports.needsReportRetry else { return }
+                if !reports.syncingFeedback { _ = await reports.requestReportSync()?.value }
+                delay = min(delay * 2, 60)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: FeedbackReports.accountChanged)
             .merge(with: NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification))) { _ in
             if refreshReports { reportInbox?.requestReportSync() }

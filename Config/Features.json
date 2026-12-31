@@ -153,5 +153,31 @@
         "contains": "Choose Kintsugi"
       }
     ]
+  },
+  {
+    "id": "STATS_SYNC",
+    "name": "Browsing Stats sync",
+    "kind": "inseparable-multi-pr",
+    "reason": "Default-on cross-device totals need separate signed erasure and recovery checks before enabling them independently of opt-in My Reports.",
+    "owner": "XEN-927",
+    "activation": "XEN-1006",
+    "prerequisites": [
+      "XEN-989",
+      "XEN-990"
+    ],
+    "root": "Core/Sources/Features/STATS_SYNC",
+    "extensions": [],
+    "config": "STATS_SYNC.xcconfig",
+    "files": [],
+    "proof": [
+      {
+        "path": "Xenon",
+        "contains": "Sync Stats with iCloud"
+      },
+      {
+        "path": "Xenon",
+        "contains": "xenon.browsingTotals.cloud"
+      }
+    ]
   }
 ]

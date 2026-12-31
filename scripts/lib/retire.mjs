@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { git, SEMVER_RE, SHA_RE } from "./cli.mjs";
-import { buildFeatures, decisionsPath, firstHighlights, flag, json, manifest, mirrors, pipelineManifest, planAt, registry } from "./features.mjs";
+import { buildFeatures, decisionsPath, featureGuard, firstHighlights, flag, json, manifest, mirrors, pipelineManifest, planAt, registry } from "./features.mjs";
 
 const repository = "xenonbrowser/browser";
 const digest = value => hash("sha256", JSON.stringify(value));
@@ -103,7 +103,7 @@ function unwrap(path, condition) {
   for (const line of source.split(/(?<=\n)/u)) {
     const code = line.split("//", 1)[0].trim();
     const directive = /^#(if|elseif|else|endif)\b/u.exec(code)?.[1];
-    const selected = directive === "if" && code.split(/\s+/u).slice(1).join(" ") === condition;
+    const selected = directive === "if" && featureGuard(code).includes(condition);
     check(!token.test(line) || selected, manual(line));
     if (directive === "if") {
       stack.push({ keep, selected });

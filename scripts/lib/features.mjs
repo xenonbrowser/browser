@@ -291,6 +291,13 @@ function generateCore(core) {
 // Existing permanent switches.
 const existing = new Set(["XENON_DEV", "XENON_WIDGET", "XENON_PREVIEW_FEEDBACK", "XENON_PREVIEW_HIGHLIGHTS"]);
 
+// Shared code becomes permanent as soon as any one of its features ships.
+// Keep validation and retirement on exactly the same positive-only grammar.
+export function featureGuard(code) {
+  const match = /^\s*#if\s+(XENON_FEATURE_\w+(?:\s*\|\|\s*XENON_FEATURE_\w+)*|XENON_HIGHLIGHT_\w+)\s*$/u.exec(code);
+  return match ? match[1].split(/\s*\|\|\s*/u) : [];
+}
+
 function checkSources(pending, features, requireConnections) {
   const seen = new Set();
   const paths = globSync(["XenonApp/**/*.swift", "Extensions/**/*.swift", "Core/Sources/**/*.swift",
@@ -304,8 +311,7 @@ function checkSources(pending, features, requireConnections) {
       const tokens = swiftGuard ? /\bXENON_\w+/gu : /XENON_(?:FEATURE|HIGHLIGHT)_\w*/gu;
       for (const [condition] of code.matchAll(tokens)) {
         if (existing.has(condition)) continue;
-        const guard = /^\s*#if\s+(\w+)\s*$/u.exec(code)?.[1];
-        requireValue(path.endsWith(".swift") && path !== "Package.swift" && guard === condition && pending.has(condition),
+        requireValue(path.endsWith(".swift") && path !== "Package.swift" && featureGuard(code).includes(condition) && pending.has(condition),
           path + ": unregistered or misplaced " + condition);
         if (/^(XenonApp|Extensions|Core\/Sources\/XenonCore)\//u.test(path)) seen.add(condition);
       }

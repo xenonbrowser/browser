@@ -42,14 +42,34 @@ extension EncryptedCloudStore {
     func reconcile(_ reports: FeedbackReports, archive: ReportArchive, scope: String,
                    consent: UUID, rotate: Bool) async throws -> Bool {
         let remote = try await pull(scope: scope) { try await archive.requireConsent(consent) }
-        var received = [UUID: ReportTransfer.Snapshot]()
-        for (name, value) in remote {
-            try await check()
-            let item = try transfer(value, named: name)
-            try await reports.receive(item)
-            if case .followed(let snapshot) = item.record.content { received[item.record.id] = snapshot }
+        // Keychain delivery is independent of the CloudKit token. Compare both
+        // capabilities as well as the record before skipping a local import.
+        let before = try await archive.transfers()
+        var existing = [UUID: ReportTransfer]()
+        for item in before {
+            guard existing.updateValue(item, forKey: item.record.id) == nil else { throw CloudFailure.invalid }
         }
-        let local = try await archive.transfers()
+        var unchanged = [UUID: ReportTransfer]()
+        var received = [UUID: ReportTransfer.Snapshot]()
+        // Read the scoped Keychain items together, without suspending after
+        // checking consent. Revalidate before every mutation below.
+        try await check()
+        let incoming = try remote.map { name, value in
+            try Task.checkCancellation()
+            return try transfer(value, named: name)
+        }
+        for item in incoming {
+            if case .followed(let snapshot) = item.record.content {
+                received[item.record.id] = snapshot
+                if existing[item.record.id] == item {
+                    unchanged[item.record.id] = item
+                    continue
+                }
+            }
+            try await check()
+            try await reports.receive(item)
+        }
+        let local = unchanged.count == remote.count ? before : try await archive.transfers()
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         var values = [String: Value]()
@@ -74,7 +94,7 @@ extension EncryptedCloudStore {
             }
         }
         try await push(values, against: remote, rotate: rotate)
-        for transfer in local {
+        for transfer in local where unchanged[transfer.record.id] != transfer {
             try await check()
             try publishCapabilities(transfer, named: name(transfer.record.id))
         }

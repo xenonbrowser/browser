@@ -4,7 +4,7 @@ import Foundation
 /// The transport authenticates each record before import. Only this allowlist
 /// is encoded. Each capability travels in its own Keychain item, never in a
 /// record. A missing capability means "not here yet", never "erase".
-struct ReportTransfer: Sendable {
+struct ReportTransfer: Equatable, Sendable {
     struct Snapshot: Codable, Equatable, Sendable {
         let reference: String
         let date: Date

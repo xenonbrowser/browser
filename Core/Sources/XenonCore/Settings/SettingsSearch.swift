@@ -43,7 +43,7 @@ extension SettingsPage {
             if !following && page == .feedback { controls = controls.filter { $0.title == Control.sendFeedback } }
             if christmasWeek && page == .browserTheme { controls += holidayControls }
             for control in controls {
-                #if XENON_FEATURE_REPORT_SYNC
+                #if XENON_FEATURE_STATS_SYNC
                 if (control.title == Control.linkThisProfile || control.title == Control.profileLinkCode),
                    control.title != profileLinkControl { continue }
                 #endif

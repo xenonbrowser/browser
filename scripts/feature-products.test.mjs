@@ -55,7 +55,8 @@ function fixture(t) {
   assert.ok(existsSync(pinned), "Run pnpm xcodegen generate to provision XcodeGen first");
   symlinkSync(pinned, join(cache, "xcodegen"));
   mkdirSync(join(dir, "Config"));
-  for (const path of ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib", "Config/Dev.xcconfig"]) {
+  for (const path of ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib",
+    "Config/Dev.xcconfig", "Config/DevIdentity.xcconfig"]) {
     cpSync(path, join(dir, path), { recursive: true });
   }
   // No third-party resources or native bridge in this fixture.
@@ -420,14 +421,18 @@ print("offline-control")
 #endif
 #endif
 #else
-print("fallback")`);
+print("fallback")`) + `
+#if XENON_FEATURE_BETA || XENON_FEATURE_READER
+print("shared-reader-index")
+#endif
+`;
   commit("Connect the reader page", {
     [main]: source, "Config/Features.json": JSON.stringify(features),
     ".github/feature-flags.json": catalog,
     ".github/feature-notes.json": JSON.stringify([{ featureId: "reader", sourceId: "reader.launch", approved: true, summary: "Read offline." }]),
     ".gitignore": "node_modules/\nbuild/\n/Core/Sources/XenonCore/GeneratedFeatures/\n",
   });
-  generate();
+  assert.doesNotThrow(generate, "either registered feature can include a shared source");
   const sha = commit("Ship the reviewed declaration");
   const repository = "xenonbrowser/browser", featureId = "reader", appleBuildId = "apple-reader";
   const product = { appId: "42", bundleId: "dev.kil.xenon", platform: "IOS", version: "2.0.0", number: "9", sha };
@@ -486,6 +491,7 @@ test("retire preserves the enabled product and leaves other flags selectable", t
   };
   writeFileSync(join(dir, "build/Reader.xcconfig"), feature("select", "READER") + "\n");
   const before = product("-xcconfig", "build/Reader.xcconfig");
+  assert.match(before.output, /shared-reader-index/u);
   assert.deepEqual(before.flags, ["XENON_FEATURE_READER"]);
   assert.deepEqual(before.probes.at(-1), [true, true, true, true, true, false, true]);
   execFileSync(process.execPath, ["scripts/lib/features.mjs", "retire", "READER", "--stdin"], {

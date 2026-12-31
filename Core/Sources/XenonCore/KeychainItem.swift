@@ -22,7 +22,7 @@ public struct KeychainItem {
         synchronizable = true
     }
 
-    #if XENON_FEATURE_REPORT_SYNC
+    #if XENON_FEATURE_REPORT_SYNC || XENON_FEATURE_STATS_SYNC
     init(cloudAccount: String) {
         self.init(synchronizing: "dev.kil.xenon.dev.private-cloud.v1", account: cloudAccount)
     }

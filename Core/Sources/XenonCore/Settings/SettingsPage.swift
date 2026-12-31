@@ -91,7 +91,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let unrecordedSites = "Unrecorded Sites"
         public static let excludeAdultSites = "Automatically Exclude Adult Sites"
         public static let lockHistory = "Lock History"
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         public static let browsingTotals = "Browsing Stats"
         public static let syncStats = "Sync Stats with iCloud"
         public static let linkThisProfile = "Link This Profile"

@@ -37,7 +37,7 @@ struct HistoryDataSettings: View {
 extension BrowserStore.Profile {
     /// Search needs only the visible label, never the profile's code.
     var profileLinkControl: String? {
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         guard id != nil, countsTotals, syncsStats else { return nil }
         return statsLink == nil ? SettingsPage.Control.linkThisProfile : SettingsPage.Control.profileLinkCode
         #else
@@ -50,7 +50,7 @@ private struct BrowsingTotalsToggle: View {
     @Environment(BrowserStore.self) private var browser
     @State private var confirming = false
 
-    #if XENON_FEATURE_REPORT_SYNC
+    #if XENON_FEATURE_STATS_SYNC
     @State private var stoppingSync = false
     @State private var linking = false
     @State private var code = ""
@@ -78,7 +78,7 @@ private struct BrowsingTotalsToggle: View {
                 browser.haptics.play(.discard)
             }
         } message: { Text(consequence) }
-        #if XENON_FEATURE_REPORT_SYNC
+        #if XENON_FEATURE_STATS_SYNC
         settingToggle(SettingsPage.Control.syncStats, isOn: Binding { profile.syncsStats } set: { on in
             if on { profile.setSyncsStats(true) } else { stoppingSync = true }
         }, "Combine stats from your devices, including earlier days. Your device encrypts your stats before saving them to your iCloud. Only your devices can read them.")
@@ -105,7 +105,7 @@ private struct BrowsingTotalsToggle: View {
         #endif
     }
 
-    #if XENON_FEATURE_REPORT_SYNC
+    #if XENON_FEATURE_STATS_SYNC
     @ViewBuilder private func profileLink(_ title: String) -> some View {
         let profile = browser.profile
         if let link = profile.statsLink {

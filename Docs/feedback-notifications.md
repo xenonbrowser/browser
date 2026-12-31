@@ -72,7 +72,9 @@ can of course contain a link someone typed.
 Xenon encrypts each reference, message, shared site name, dates and publisher history before writing to
 private CloudKit. Separate iCloud Keychain items carry the encryption keys and the read and revoke secrets.
 On another device, use the same iCloud account with Keychain, unlock it and opt in. A report can appear
-before its receipt arrives. Retry after Keychain catches up. No report is resubmitted. Imported events
+before its receipt arrives. Xenon checks again automatically while the regular browser is active.
+Tap the cloud in the Feedback or My Reports toolbar for progress and recovery options.
+No report is resubmitted. Imported events
 do not generate alerts. Each installation checks new events against its publisher pins and uses its own
 build, channel, read state, mute and notification choices. Recovery does not extend the service's retention.
 If all copies of the keys are lost, support cannot restore the archive.
