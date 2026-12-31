@@ -58,7 +58,8 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 /// A notification's delivery choice is independent of the operation it describes.
 public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
     case undoClose, popUps, addressRefused, loadCutShort, reader, appLinkFailure, unexpectedClose
-    case bookmarkSaved, bookmarkRemoved, favoriteAdded, favoriteRemoved, readingAdded, readingRemoved, changesSaved, visitRemoved
+    case bookmarkSaved, bookmarkRemoved, folderRemoved, favoriteAdded, favoriteRemoved
+    case readingAdded, readingRemoved, changesSaved, visitRemoved
     case translating, translated, translationFailed
     case downloading, downloadComplete, downloadFailed, systemDownload
 
@@ -71,8 +72,8 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
     public var bannerGroup: Group? {
         switch self {
         case .undoClose, .popUps, .addressRefused, .loadCutShort, .reader, .appLinkFailure, .unexpectedClose: .browsing
-        case .bookmarkSaved, .bookmarkRemoved, .favoriteAdded, .favoriteRemoved, .readingAdded, .readingRemoved,
-             .changesSaved, .visitRemoved: .library
+        case .bookmarkSaved, .bookmarkRemoved, .folderRemoved, .favoriteAdded, .favoriteRemoved,
+             .readingAdded, .readingRemoved, .changesSaved, .visitRemoved: .library
         case .translating, .translated, .translationFailed: .translation
         case .downloading, .downloadComplete, .downloadFailed: .downloads
         case .systemDownload: nil
@@ -96,6 +97,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
         case .unexpectedClose: "Unexpected Close"
         case .bookmarkSaved: "Bookmark saved"
         case .bookmarkRemoved: "Bookmark removed"
+        case .folderRemoved: "Folder deleted"
         case .favoriteAdded: "Added to Favorites"
         case .favoriteRemoved: "Favorite removed"
         case .readingAdded: "Added to Reading List"
@@ -115,7 +117,7 @@ public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
     /// Zero inherits the common duration. A negative value keeps the notice until its event ends.
     public var initialDuration: Int {
         switch self {
-        case .undoClose, .popUps, .downloadComplete, .appLinkFailure, .bookmarkSaved, .bookmarkRemoved,
+        case .undoClose, .popUps, .downloadComplete, .appLinkFailure, .bookmarkSaved, .bookmarkRemoved, .folderRemoved,
              .favoriteAdded, .favoriteRemoved, .readingAdded, .readingRemoved, .changesSaved, .visitRemoved: 0
         default: -1
         }

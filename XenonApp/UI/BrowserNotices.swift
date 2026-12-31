@@ -295,14 +295,14 @@ struct LibraryNotice: View {
             if let notice = browser.library.notice {
                 let dismiss: @MainActor () -> Void = { if browser.library.notice?.id == notice.id { browser.library.notice = nil } }
                 NoticePill(symbol: notice.section.symbol, trigger: notice.id, dismiss: dismiss) {
-                    Text(notice.kind.title)
+                    Text(notice.title)
                     BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
                         guard browser.library.notice?.id == notice.id else { return }
                         notice.perform(browser.library)
                     }
                     BrowserControl(dismissing: "Dismiss", action: dismiss)
                 }
-                .noticeLifetime(notice.kind, id: notice.id, says: notice.kind.title, action: notice.action,
+                .noticeLifetime(notice.kind, id: notice.id, says: notice.title, action: notice.action,
                                 dismiss: dismiss)
             }
         }

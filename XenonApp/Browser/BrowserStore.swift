@@ -17,7 +17,8 @@ final class BrowserStore {
         /// Counts writes made through `setFlag`.
         private var defaultsRevision = 0
         let windows = NSHashTable<BrowserStore>.weakObjects()
-        let folderRenamed = PassthroughSubject<(Bookmark.Path) -> Bookmark.Path, Never>()
+        /// Where each path leads after a folder is renamed, moved, or deleted in favor of its parent.
+        let folderMoved = PassthroughSubject<(Bookmark.Path) -> Bookmark.Path, Never>()
         let snapshots: BrowserSnapshots
         let defaultBrowser: DefaultBrowser
         let id: UUID?

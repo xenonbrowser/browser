@@ -26,6 +26,7 @@
     "EdgeToolbarUITests/testToolbarTrayScrollsFromAButtonWithoutAddingIt": {"boundary": "e2e-smoke", "reason": "Exercise touch arbitration between tray scrolling and dragging a tool into the browser."},
     "EdgeToolbarUITests/testTopAddressRestsBesideTheClockOnTheDuoCover": {"boundary": "duo-hinge", "reason": "The address must clear the real cover clock and status band."},
     "EdgeToolbarUITests/testTopAddressTakesTheRowOfAHiddenStatusBarOnAnIPad": {"boundary": "system-ui", "reason": "iPadOS owns the menu and status row while the address keyboard appears and disappears."},
+    "LibraryUITests/testDraggedBookmarksChangePlacesAndGoIntoAFolder": {"boundary": "system-ui", "reason": "Only the system's own drag shows whether the list or the folder under the finger takes a row."},
     "LibraryUITests/testLibraryActionsUseTheDuoRail": {"boundary": "duo-hinge", "reason": "The library rail must fit the actual cover window and its system insets."},
     "LibraryUITests/testLibraryFilterClosesWithoutDiscardingTheQuery": {"boundary": "e2e-smoke", "reason": "Search the library and reopen its filter to check results across sheet transitions."},
     "PageToolsUITests/testFullPageScreenshotOpensShareSheet": {"boundary": "system-ui", "reason": "The full-page capture must reach the remote iOS share sheet."},

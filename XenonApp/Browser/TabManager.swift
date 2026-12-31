@@ -353,6 +353,15 @@ final class TabManager {
         return tab
     }
 
+    /// Opens every page in a tab of its own and shows the first. Several stay together in this profile. Only a single
+    /// page asks to follow its website to another one.
+    func openTabs(_ pages: [Bookmark], isPrivate: Bool) {
+        guard let first = pages.first else { return }
+        newTab(isPrivate: isPrivate, url: first.url, routed: pages.count > 1)
+        // The others load once they are shown, and go by their saved names until then.
+        for page in pages.dropFirst() { insertTab(isPrivate: isPrivate, select: false, url: page.url).title = page.title }
+    }
+
     /// Automatic pages, once selected, behave like any other tab but do not announce a user action.
     @discardableResult
     func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil,
