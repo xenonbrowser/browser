@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1291,7 +1291,7 @@ test("Pipeline archives use the confirmed Store base and exclude never-published
 });
 
 // Preload only the transport. Importing either CLI here would hide a startup cycle.
-function distributionCommand({ releases, assets, feed }) {
+function distributionCommand({ releases, assets, feed }, mode = "reconcile") {
   writeFileSync("responses.json", JSON.stringify({ releases, assets, feed }));
   writeFileSync("transport.mjs", `
     import { readFileSync, writeFileSync } from "node:fs";
@@ -1315,10 +1315,41 @@ function distributionCommand({ releases, assets, feed }) {
       return Response.json(release);
     };
   `);
-  return spawnSync(process.execPath, ["--import", "./transport.mjs", join(import.meta.dirname, "distribution.mjs"), "reconcile"], {
-    encoding: "utf8", env: { GITHUB_TOKEN: "fixture", XENON_PUBLIC_FEED: "https://pipeline.example/feed", DRY_RUN: "false" },
+  return spawnSync(process.execPath, ["--import", "./transport.mjs", join(import.meta.dirname, "distribution.mjs"), mode], {
+    encoding: "utf8", env: { GIT_ALLOW_PROTOCOL: "file", GITHUB_TOKEN: "fixture", XENON_PUBLIC_FEED: "https://pipeline.example/feed", DRY_RUN: "false" },
   });
 }
+
+test("fixes JSON dates each fragment by its first-parent committer, never by its author", t => {
+  const { git, commit, sha } = uploadFixture(t);
+  git("switch", "-qc", "topic");
+  commit(3, "Pin tabs.");
+  commit(4, "Internal change.", { skip: "Internal only." });
+  git("switch", "-q", "main");
+  const landedAt = "2026-01-02T03:04:05.000Z";
+  execFileSync("git", ["merge", "-q", "--no-ff", "topic", "-m", `Pin tabs (#5)\n\nThis reverts commit ${sha}.`], {
+    env: { ...gitEnv, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T22:04:05-05:00" },
+  });
+  const merge = git("rev-parse", "HEAD");
+  // A readable commit with no committer date still has a PR, an author date and a fragment.
+  const raw = git("cat-file", "commit", commit(6, "Save groups.")).replace(/^(committer .*>) .*$/mu, "$1");
+  const undated = execFileSync("git", ["hash-object", "--literally", "-t", "commit", "-w", "--stdin"],
+    { input: raw + "\n", env: gitEnv, encoding: "utf8" }).trim();
+  git("update-ref", "refs/heads/main", undated);
+  git("update-ref", "refs/remotes/origin/main", undated);
+  git("config", `url.${process.cwd()}.insteadOf`, "https://github.com/xenonbrowser/browser.git");
+  const result = distributionCommand({ releases: [], feed: { schema: 1, versions: [] } }, "fixes");
+  assert.equal(result.status, 0, result.stderr);
+  const { changes } = JSON.parse(result.stdout);
+  assert.deepEqual(changes.filter(c => c.commit === merge).map(c => [c.fragment, c.pr, c.state, c.landedAt]), [
+    ["XEN-3.json", 5, "present", landedAt],
+    ["XEN-4.json", 5, "skipped", landedAt],
+  ]);
+  assert.equal(changes.find(c => c.commit === sha).state, "removed");
+  const missing = changes.find(c => c.commit === undated);
+  assert.equal(missing.state, "present");
+  assert.ok(!Object.hasOwn(missing, "landedAt"));
+});
 
 test("Pipeline confirms the exact public build and keeps a newer private rebuild out of the changelog", async t => {
   const fixture = notesFixture(t);
