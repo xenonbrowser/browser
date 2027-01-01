@@ -526,7 +526,8 @@ final class LibraryHostedTests: HostedView {
             @Bindable var browsing: LibraryBrowsing
             var body: some View { NavigationStack { Form { Text("Row") }.listFilter("Search", query: $browsing.query) } }
         }
-        let window = try hostWindow(Page(browsing: browsing).environment(\.paneFold, fold))
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(Page(browsing: browsing).environment(\.paneFold, fold))
         try await awaitElement("Row", in: window)
         let size = CGSize(width: 951, height: 669)
         fold.update(BrowserWindow(size: size, folds: true, division: CGRect(x: 455, y: 0, width: 40, height: 669)))
