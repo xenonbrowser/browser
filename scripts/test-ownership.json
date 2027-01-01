@@ -1108,7 +1108,12 @@
       "XenonTests/SessionAppearanceTests/testOnlyAPageThatIsNotDarkContinuesInWhiteBelowItsEnd",
       "XenonTests/SessionAppearanceTests/testTurningOnDarkPageKeepsAnUnchangedBandColour",
       "XenonTests/BrowserSessionTests/testInterruptedFirstNavigationRetiresItsCover",
-      "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad"
+      "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad",
+      "XenonTests/BrowserSessionTests/testNativeDeadlineRetiresCoverWithoutAWebKitReplyAndOpensThePageOnceItsRulesArrive",
+      "XenonTests/BrowserSessionTests/testNativeDeadlineLeavesARestoredPageLoadingBeforeWebKitReportsItsStart",
+      "XenonTests/BrowserSessionTests/testNativeDeadlineOffersRecoveryOnceNothingIsLeftToLoad",
+      "XenonTests/BrowserSessionTests/testAPageThatFailsAfterTheNativeDeadlineShowsItsError",
+      "XenonTests/PageToolsHostedTests/testAPageStillWaitingToOpenAtTheLaunchDeadlineShowsThatItIsLoading"
     ],
     "Browser/TabReaderController": [
       "@reader",

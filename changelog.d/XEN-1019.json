@@ -1,0 +1,3 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Pages that are still opening when Xenon starts slowly no longer show Connection Timed Out."}
+]}

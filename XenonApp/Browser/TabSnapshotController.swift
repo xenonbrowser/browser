@@ -80,7 +80,8 @@ final class TabSnapshotController: TabController {
             guard !Task.isCancelled, let self, let tab = self.tab, !hasDrawn, !tab.isSceneBackgrounded() else { return }
             if tab.committed {
                 revealPage()
-            } else if !tab.holdsLoad, tab.currentNavigation != nil, tab.loadedWebView?.isLoading == true {
+            } else if tab.holdsLoad || tab.loadedWebView?.isLoading == true {
+                // Xenon or WebKit is still opening the page. Only an error WebKit reports can fail it.
                 revealPage(preservingLaunchScroll: true)
             } else {
                 tab.interruptFirstLoad("The page took too long to open.")

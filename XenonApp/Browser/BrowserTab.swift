@@ -254,7 +254,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var observations: [NSKeyValueObservation] = []
     /// Nil until the profile's blocking rules arrive. A load submitted before then is held for them.
     @Published private var privacySettings: PrivacySettings?
-    private var pendingLoad: PendingLoad?
+    @Published private var pendingLoad: PendingLoad?
     private(set) var reconstruction: WKNavigation?
     private(set) var currentNavigation: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
@@ -264,9 +264,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var attemptedProcessRecovery = false
     private var attemptedBackgroundRecovery = false
     private var recovering = false
-    /// The launch deadline failed a page the tab was holding for its privacy rules. It never reached the network,
-    /// so it opens when the rules arrive.
-    private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false {
         didSet {
@@ -870,7 +867,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // A retry stopped over the page it covers leaves that page on screen.
         guard !snapshots.hasDrawn || !hasRenderedDocument else { return restoreTitle() }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
-        heldForRules = pendingLoad != nil && (privacySettings == nil || incomingLink != nil)
         pendingLoad = nil
         retireNavigation()
         showNavigationFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
@@ -925,12 +921,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Cleans an address submitted before the saved settings were read, now that they say whether to. Its page has not
     /// been requested, so the clean one takes its place. A restored page keeps its saved address.
     func cleanHeldLoad() {
-        let waiting = pendingLoad?.countsAsVisit == true && pendingLoad?.history == nil
-        guard let held = waiting ? pendingLoad?.url : heldForRules && !recovering ? url : nil else { return }
-        let destination = cleanedForLoad(held)
-        guard destination != held else { return }
+        guard let held = pendingLoad, held.countsAsVisit, held.history == nil else { return }
+        let destination = cleanedForLoad(held.url)
+        guard destination != held.url else { return }
         let signIn = pageDialogs?.addressSignIn?.credential
-        queueLoad(destination, prefersBundled: pendingLoad?.prefersBundled ?? true, countsAsVisit: true, searchQuery: pendingSearchQuery)
+        queueLoad(destination, prefersBundled: held.prefersBundled, countsAsVisit: true, searchQuery: pendingSearchQuery)
         if let signIn, let url { dialogs.addressSignIn = (url, signIn) }
     }
 
@@ -950,7 +945,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         startedNavigation = false
         attemptedBundledRecovery = false
         recovering = false
-        heldForRules = false
         submittingForm = false
         snapshots.clearLaunchPicture()
         cleanedLoads = [url]
@@ -1292,6 +1286,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if webView.url != nil {
             navigation = webView.reload()
         } else if let url {
+            // A page still waiting to open keeps its Back and Forward, and stays a restored page if it is one.
+            if holdsLoad { return resumePendingLoad() }
             return queueLoad(url, prefersBundled: true, countsAsVisit: countsAsVisit)
         } else {
             return
@@ -1859,30 +1855,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         privacySettings = settings
         if let webView = loadedWebView { applyPrivacy(to: webView) }
         if let view = reader.webView { installContentRules(on: view.configuration.userContentController, for: displayedPage) }
-        retryHeldLoad()
-    }
-
-    /// Opens a page whose cover ended while it still waited to be requested.
-    private func retryHeldLoad() {
-        guard heldForRules, privacySettings != nil, incomingLink == nil else { return }
-        heldForRules = false
-        // A restored page stays a restored page here: the retry keeps it from counting as a new visit.
-        retryFailedNavigation()
     }
 
     /// The incoming link stays in Xenon, so its page can load.
     func keepIncomingLink() {
         guard incomingLink != nil else { return }
         incomingLink = nil
-        if heldForRules { retryHeldLoad() } else { resumePendingLoad() }
+        resumePendingLoad()
     }
 
     /// An app took the incoming link, so its page is never requested. False if the page is no longer waiting.
     func dropHeldLoad() -> Bool {
-        guard holdsLoad || heldForRules else { return false }
+        guard holdsLoad else { return false }
         incomingLink = nil
         pendingLoad = nil
-        heldForRules = false
         return true
     }
 
