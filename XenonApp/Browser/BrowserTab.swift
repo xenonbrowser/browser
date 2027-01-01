@@ -76,8 +76,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let error: PageError
         /// The page WebKit still holds under the error, because the failed load never replaced it.
         let previousPage: URL?
+        /// The step this error stands at, when WebKit's own list went back to the page under it.
+        var step: WKBackForwardListItem?
     }
-    @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBack() } }
+    @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBackAndForward() } }
     private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { failedNavigation?.error.rawMessage }
@@ -1647,21 +1649,36 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// WebKit's own Back skips the page under an error, since it never left that page.
-    private func syncCanGoBack() {
-        let can = failedNavigation?.previousPage != nil || loadedWebView?.canGoBack == true
-        if canGoBack != can { canGoBack = can }
+    private func syncCanGoBackAndForward() {
+        let hasStep = failedNavigation?.step != nil
+        let back = hasStep ? !navigationHistory(backwards: true).isEmpty
+            : failedNavigation?.previousPage != nil || loadedWebView?.canGoBack == true
+        let forward = hasStep ? !navigationHistory(backwards: false).isEmpty : loadedWebView?.canGoForward == true
+        if canGoBack != back { canGoBack = back }
+        if canGoForward != forward { canGoForward = forward }
+    }
+
+    private func clearFailedNavigation() {
+        guard failedNavigation != nil else { return }
+        addressInput = nil
+        pendingSearchQuery = nil
+        failedNavigation = nil
     }
 
     func goBack() {
         guard let webView = loadedWebView else { return }
+        if failedNavigation?.step != nil {
+            if let item = navigationHistory(backwards: true).first { go(to: item) }
+            return
+        }
         let previousPage = failedNavigation?.previousPage
         guard previousPage != nil || webView.canGoBack else { return }
-        if failedNavigation != nil {
-            addressInput = nil
-            pendingSearchQuery = nil
-            failedNavigation = nil
-        }
+        clearFailedNavigation()
         guard let previousPage else { return pick(webView.goBack()) }
+        returnToPageUnderError(previousPage, in: webView)
+    }
+
+    private func returnToPageUnderError(_ previousPage: URL, in webView: WKWebView) {
         guard hasRenderedDocument else {
             url = previousPage
             restoreTitle()
@@ -1692,6 +1709,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func goForward() {
+        if failedNavigation?.step != nil {
+            if let item = navigationHistory(backwards: false).first { go(to: item) }
+            return
+        }
         guard let webView = loadedWebView, webView.canGoForward else { return }
         pick(webView.goForward())
     }
@@ -1702,8 +1723,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         historyPick = (navigation, Self.publicURL(address))
     }
 
+    /// The steps behind or ahead of the page or error on screen, the nearest first.
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
         guard let history = loadedWebView?.backForwardList else { return [] }
+        if let step = failedNavigation?.step {
+            let steps = history.backList + [history.currentItem].compactMap(\.self) + history.forwardList
+            guard let index = steps.firstIndex(where: { $0 === step }) else { return [] }
+            return backwards ? steps[..<index].reversed() : Array(steps[(index + 1)...])
+        }
         guard backwards else { return history.forwardList }
         let covered = failedNavigation?.previousPage == nil ? nil : history.currentItem
         return [covered].compactMap { $0 } + history.backList.reversed()
@@ -1714,8 +1741,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func go(to item: WKBackForwardListItem) {
-        if item === loadedWebView?.backForwardList.currentItem { return goBack() }
-        pick(loadedWebView?.go(to: item))
+        guard let webView = loadedWebView else { return }
+        let isUnderError = item === webView.backForwardList.currentItem
+        if failedNavigation?.step != nil {
+            clearFailedNavigation()
+            if isUnderError { return returnToPageUnderError(Self.publicURL(item.url), in: webView) }
+        } else if isUnderError {
+            return goBack()
+        }
+        pick(webView.go(to: item))
     }
 
     static let ionDriftBestScoreKey = "xenon.ionDrift.bestScore"
@@ -1914,12 +1948,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 }
             },
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.syncCanGoBack() }
+                MainActor.assumeIsolated { self?.syncCanGoBackAndForward() }
             },
-            webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
-                MainActor.assumeIsolated {
-                    if self?.loadedWebView === webView { self?.canGoForward = webView.canGoForward }
-                }
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.syncCanGoBackAndForward() }
             },
             webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.objectWillChange.send() }
@@ -2393,6 +2425,18 @@ extension BrowserTab: WKNavigationDelegate {
                 }
                 return (.cancel, preferences)
             }
+        }
+        // A list that came back in another web view no longer holds a form's answer. WebKit asks to go to that step,
+        // then asks to send its form again. Send Again reloads the answer without going to a step first.
+        if navigationAction.navigationType == .formResubmitted, navigationAction.targetFrame?.isMainFrame == true,
+           restoredKeep == .whileOpen, historyDestination == page {
+            let step = webView.backForwardList.currentItem
+            historyDestination = nil
+            submittingForm = false
+            restoreDisplayedPage(in: webView)
+            showEndedProcess(of: Self.publicURL(url))
+            failedNavigation?.step = step
+            return (.cancel, preferences)
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil

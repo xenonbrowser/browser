@@ -1144,7 +1144,7 @@ extension BrowserSessionTests {
     }
 
     /// Waits for the error page that `action` ends on.
-    @MainActor private func failing(_ tab: BrowserTab, action: @MainActor () async throws -> Void) async rethrows {
+    @MainActor func failing(_ tab: BrowserTab, action: @MainActor () async throws -> Void) async rethrows {
         let failed = expectation(description: "The error page came up")
         let observer = tab.objectWillChange.receive(on: DispatchQueue.main).first { _ in
             MainActor.assumeIsolated { tab.pageError != nil }
