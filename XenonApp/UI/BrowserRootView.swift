@@ -1109,6 +1109,8 @@ enum BrowserSheet: String, Identifiable {
         let report = UUID()
         /// The Library changes this as another of its lists is chosen.
         var destination: BrowserSheet
+        /// Shared by the copies of this, so a fold keeps the filter and open folders of the Library.
+        let browsing = LibraryBrowsing()
         /// Only a followed report and general feedback can open without one, over an empty tab overview.
         let tab: BrowserTab?
         var reportID: UUID?

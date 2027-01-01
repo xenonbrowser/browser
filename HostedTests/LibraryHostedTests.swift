@@ -470,6 +470,27 @@ final class LibraryHostedTests: HostedView {
         XCTAssertTrue(tabs.selectedTab === other)
     }
 
+    /// A fold moves the Library to another presentation, which builds its list again.
+    func testFoldingKeepsOpenFoldersAndTheLibraryFilter() async throws {
+        let (host, _) = try await folders()
+        let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
+        func library(folded: Bool) throws -> UIWindow {
+            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, folded: folded))
+        }
+        var window = try library(folded: false)
+        try await press("News", in: window)
+        try await awaitElement("Page 0, page0.test", in: window)
+        window = try library(folded: true)
+        try await awaitElement("Page 0, page0.test", in: window)
+
+        try await press("Filter", in: window)
+        try await field(in: window) { $0.isFirstResponder }.insertText("Page 2")
+        try await awaitNoElement("Page 0, page0.test", in: window)
+        window = try library(folded: false)
+        try await awaitElement("Page 2, page2.test", in: window)
+        try await awaitNoElement("Page 0, page0.test", in: window)
+    }
+
     func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {
         let local = Calendar.current
         let day = local.startOfDay(for: Date(timeIntervalSinceReferenceDate: 720014400))
