@@ -262,7 +262,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var attemptedBundledRecovery = false
     private var bundledLoad: (navigation: WKNavigation, url: URL)?
     private var attemptedProcessRecovery = false
-    private var attemptedBackgroundRecovery = false
+    /// The load under way already had its one retry after a lost connection or a trip to the background.
+    private var retriedLoad = false
     private var recovering = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false {
@@ -347,6 +348,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let prefersBundled: Bool
         let countsAsVisit: Bool
         var deferredUntilForeground = false
+        /// The step back or forward this load asks for again. A load of its address would drop the pages ahead of it.
+        var step: WKBackForwardListItem?
         var history: HeldHistory?
         /// The read under way for a stored history.
         var historyRead: UUID?
@@ -651,8 +654,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The person cleared these pages. The open tab can still go back to them, but they are not saved again.
     func forgetHistory(where matches: @escaping @Sendable ([URL]) -> Bool) {
-        if let list = loadedWebView?.backForwardList {
-            let items = list.backList + [list.currentItem].compactMap(\.self) + list.forwardList
+        if let items = loadedWebView?.backForwardList.items {
             for item in items where matches(Self.addresses(of: item)) { forgottenPages.add(item) }
         }
         switch pendingLoad?.history {
@@ -737,6 +739,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         reconstruction = nil
         restoringInteraction = false
         navigationSuspendedInBackground = false
+        retriedLoad = false
         cancelPageWork()
     }
 
@@ -805,7 +808,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         processRiskGrace = nil
         // A previous recovery may still be waiting for a resource on this new trip.
         attemptedProcessRecovery = false
-        attemptedBackgroundRecovery = false
+        retriedLoad = false
         if currentNavigation != nil, !finished {
             navigationSuspendedInBackground = true
         }
@@ -903,7 +906,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
-        attemptedBackgroundRecovery = false
         clearBackgroundSuspension()
         let destination = cleanedForLoad(url)
         queueLoad(destination, prefersBundled: prefersBundled, countsAsVisit: true,
@@ -1003,8 +1005,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         let navigation: WKNavigation?
-        if pendingLoad.prefersBundled,
-           let bundled = loadBundledChangelog(for: Self.publicURL(pendingLoad.url), in: webView) {
+        // The tab can have given up that web view, or its page dropped the step, while this load waited.
+        if let step = pendingLoad.step, webView.backForwardList.items.contains(step), let returning = webView.go(to: step) {
+            navigation = returning
+        } else if pendingLoad.prefersBundled,
+                  let bundled = loadBundledChangelog(for: Self.publicURL(pendingLoad.url), in: webView) {
             navigation = bundled
         } else {
             guard privacySettings != nil else { return }
@@ -1251,8 +1256,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let webView = loadedWebView, webView.isLoading, !committed, failedNavigation == nil, let url {
             // A form or an authorization result on its way is never asked for twice.
             guard !submittingForm, !holdsCallback else { return }
-            // WebKit selects the entry it is going back or forward to before the page arrives.
-            if historyDestination == url, let item = webView.backForwardList.currentItem {
+            if let item = historyStep(to: url) {
                 retireNavigation()
                 return pick(webView.go(to: item))
             }
@@ -1294,6 +1298,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         track(navigation, restoring: !countsAsVisit, picked: displayedPage)
         reloadsByAddress = cutShort
+    }
+
+    /// The step back or forward under way to an address. WebKit selects its entry before the page arrives.
+    private func historyStep(to address: URL) -> WKBackForwardListItem? {
+        historyDestination == address ? loadedWebView?.backForwardList.currentItem : nil
     }
 
     private func restartPendingLoad(of target: URL) {
@@ -1741,7 +1750,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
         guard let history = loadedWebView?.backForwardList else { return [] }
         if let step = failedNavigation?.step {
-            let steps = history.backList + [history.currentItem].compactMap(\.self) + history.forwardList
+            let steps = history.items
             guard let index = steps.firstIndex(where: { $0 === step }) else { return [] }
             return backwards ? steps[..<index].reversed() : Array(steps[(index + 1)...])
         }
@@ -1789,7 +1798,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func retryFailedNavigation(countsAsVisit: Bool) {
         guard canRetryFailedNavigation, let destination = failedNavigation?.error.destination else { return }
         attemptedProcessRecovery = false
-        attemptedBackgroundRecovery = false
         clearBackgroundSuspension()
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
                   addressInput: addressInput, searchQuery: pendingSearchQuery)
@@ -2002,6 +2010,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 }
 
+private extension WKBackForwardList {
+    /// The whole list, the oldest step first.
+    var items: [WKBackForwardListItem] { backList + [currentItem].compactMap(\.self) + forwardList }
+}
+
 private extension Clock<Duration> {
     func stopwatch() -> () -> Duration {
         let start = now
@@ -2102,7 +2115,6 @@ extension BrowserTab: WKNavigationDelegate {
         finished = true
         recovering = false
         attemptedProcessRecovery = false
-        attemptedBackgroundRecovery = false
         navigationSuspendedInBackground = false
         clearBackgroundSuspension()
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
@@ -2241,29 +2253,33 @@ extension BrowserTab: WKNavigationDelegate {
         showNavigationFailure(error, destination: destination, provisional: false)
     }
 
-    private static func isBackgroundTransientError(_ error: NSError) -> Bool {
-        if error.domain == NSURLErrorDomain {
-            return [
-                NSURLErrorTimedOut,
-                NSURLErrorCannotFindHost,
-                NSURLErrorCannotConnectToHost,
-                NSURLErrorNetworkConnectionLost,
-                NSURLErrorDNSLookupFailed,
-                NSURLErrorNotConnectedToInternet,
-                NSURLErrorCancelled,
-            ].contains(error.code)
+    /// The connection closed under the request. iOS closes the ones an app held in the background, and the next load
+    /// can still be sent on one of them although the device is online.
+    private static func isConnectionDrop(_ error: NSError) -> Bool {
+        switch error.domain {
+        case NSURLErrorDomain: error.code == NSURLErrorNetworkConnectionLost
+        case NSPOSIXErrorDomain: [Int(ECONNABORTED), Int(ECONNRESET), Int(ENOTCONN)].contains(error.code)
+        default: false
         }
-        if error.domain == NSPOSIXErrorDomain {
-            // ECONNABORTED, ECONNRESET, ENOTCONN occur when iOS tears down suspended sockets.
-            return [Int(ECONNABORTED), Int(ECONNRESET), Int(ENOTCONN)].contains(error.code)
-        }
-        return false
     }
 
-    private func deferOrRecoverBackgroundFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
-        guard isSceneBackgrounded() || navigationSuspendedInBackground else { return false }
-        guard Self.isBackgroundTransientError(error),
-              !loadedFromForm, !submittingForm,
+    private static func isBackgroundTransientError(_ error: NSError) -> Bool {
+        isConnectionDrop(error) || error.domain == NSURLErrorDomain && [
+            NSURLErrorTimedOut,
+            NSURLErrorCannotFindHost,
+            NSURLErrorCannotConnectToHost,
+            NSURLErrorDNSLookupFailed,
+            NSURLErrorNotConnectedToInternet,
+            NSURLErrorCancelled,
+        ].contains(error.code)
+    }
+
+    /// Loads once more what a trip to the background interrupted, or a page whose connection dropped before it arrived.
+    private func deferOrRetryFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
+        guard isSceneBackgrounded() || navigationSuspendedInBackground || (!committed && Self.isConnectionDrop(error)),
+              Self.isBackgroundTransientError(error),
+              // A link from a form's answer is an ordinary load until its own page replaces that answer.
+              !submittingForm, !(committed && loadedFromForm),
               !isPrivateLocked(),
               canKeepPage,
               let destination,
@@ -2271,22 +2287,19 @@ extension BrowserTab: WKNavigationDelegate {
               ["http", "https", ReleaseNotes.bundledScheme].contains(scheme)
         else { return false }
         let countsAsVisit = !restoring && !recovering && !committed
-        if isSceneBackgrounded() {
+        let backgrounded = isSceneBackgrounded(), step = historyStep(to: Self.publicURL(destination))
+        guard backgrounded || !retriedLoad else { return false }
+        if backgrounded || step != nil || !isDisplayedInWindow() {
             retireNavigation()
             pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                      deferredUntilForeground: true)
-            return true
-        }
-        guard !attemptedBackgroundRecovery else { return false }
-        attemptedBackgroundRecovery = true
-        if isDisplayedInWindow() {
+                                      deferredUntilForeground: true, step: step)
+            resumePendingLoad()
+        } else {
             queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, picked: pickedAddress != nil,
                       addressInput: addressInput, searchQuery: pendingSearchQuery)
-        } else {
-            retireNavigation()
-            pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                      deferredUntilForeground: true)
         }
+        // Starting a load gives it a retry of its own, and this one was the retry.
+        retriedLoad = !backgrounded
         return true
     }
 
@@ -2316,13 +2329,13 @@ extension BrowserTab: WKNavigationDelegate {
                 return resumeDisplayedDocument(at: displayedPage)
             }
             if error.code == NSURLErrorCancelled, !hasRenderedDocument,
-               deferOrRecoverBackgroundFailure(error, destination: failedURL, restoring: restoring) {
+               deferOrRetryFailure(error, destination: failedURL, restoring: restoring) {
                 return
             }
             interruptFirstLoad("Loading stopped.")
             return
         }
-        if deferOrRecoverBackgroundFailure(error, destination: failedURL, restoring: restoring) {
+        if deferOrRetryFailure(error, destination: failedURL, restoring: restoring) {
             return
         }
         if let failedURL,
@@ -2348,13 +2361,13 @@ extension BrowserTab: WKNavigationDelegate {
         let failedURL = failingURL(from: nsErr)
         if nsErr.code == NSURLErrorCancelled {
             if !hasRenderedDocument,
-               deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
+               deferOrRetryFailure(nsErr, destination: failedURL, restoring: restoring) {
                 return
             }
             interruptFirstLoad("Loading stopped.")
             return
         }
-        if deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
+        if deferOrRetryFailure(nsErr, destination: failedURL, restoring: restoring) {
             return
         }
         // The page took this load's place already. Only an error may cover it when it has nothing to show.
