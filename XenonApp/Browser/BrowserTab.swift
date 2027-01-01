@@ -351,6 +351,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let prefersBundled: Bool
         let countsAsVisit: Bool
         var deferredUntilForeground = false
+        /// The step back or forward this load asks for again. A load of its address would drop the pages ahead of it.
+        var step: WKBackForwardListItem?
         var history: HeldHistory?
         /// The read under way for a stored history.
         var historyRead: UUID?
@@ -655,8 +657,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The person cleared these pages. The open tab can still go back to them, but they are not saved again.
     func forgetHistory(where matches: @escaping @Sendable ([URL]) -> Bool) {
-        if let list = loadedWebView?.backForwardList {
-            let items = list.backList + [list.currentItem].compactMap(\.self) + list.forwardList
+        if let items = loadedWebView?.backForwardList.items {
             for item in items where matches(Self.addresses(of: item)) { forgottenPages.add(item) }
         }
         switch pendingLoad?.history {
@@ -741,6 +742,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         reconstruction = nil
         restoringInteraction = false
         navigationSuspendedInBackground = false
+        retriedLoad = false
         cancelPageWork()
     }
 
@@ -908,7 +910,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
-        retriedLoad = false
         clearBackgroundSuspension()
         let destination = cleanedForLoad(url)
         queueLoad(destination, prefersBundled: prefersBundled, countsAsVisit: true,
@@ -1010,8 +1011,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         let navigation: WKNavigation?
-        if pendingLoad.prefersBundled,
-           let bundled = loadBundledChangelog(for: Self.publicURL(pendingLoad.url), in: webView) {
+        // The tab can have given up that web view, or its page dropped the step, while this load waited.
+        if let step = pendingLoad.step, webView.backForwardList.items.contains(step), let returning = webView.go(to: step) {
+            navigation = returning
+        } else if pendingLoad.prefersBundled,
+                  let bundled = loadBundledChangelog(for: Self.publicURL(pendingLoad.url), in: webView) {
             navigation = bundled
         } else {
             guard privacySettings != nil else { return }
@@ -1721,7 +1725,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         restoreTitle()
         reconstruction = nil
         recovering = false
-        retriedLoad = false
         addressInput = nil
         pendingSearchQuery = nil
         committed = true
@@ -1751,7 +1754,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
         guard let history = loadedWebView?.backForwardList else { return [] }
         if let step = failedNavigation?.step {
-            let steps = history.backList + [history.currentItem].compactMap(\.self) + history.forwardList
+            let steps = history.items
             guard let index = steps.firstIndex(where: { $0 === step }) else { return [] }
             return backwards ? steps[..<index].reversed() : Array(steps[(index + 1)...])
         }
@@ -1822,7 +1825,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
         retireNavigation()
-        retriedLoad = false
         pickedAddress = nil
         if let sanitizedDestination = classified.destination {
             url = sanitizedDestination
@@ -2022,6 +2024,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 }
 
+private extension WKBackForwardList {
+    /// The whole list, the oldest step first.
+    var items: [WKBackForwardListItem] { backList + [currentItem].compactMap(\.self) + forwardList }
+}
+
 private extension Clock<Duration> {
     func stopwatch() -> () -> Duration {
         let start = now
@@ -2056,7 +2063,6 @@ extension BrowserTab: WKNavigationDelegate {
         drewDocument = false
         idleTime = nil
         committed = true
-        retriedLoad = false
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
         let item = webView.backForwardList.currentItem
@@ -2295,25 +2301,19 @@ extension BrowserTab: WKNavigationDelegate {
               ["http", "https", ReleaseNotes.bundledScheme].contains(scheme)
         else { return false }
         let countsAsVisit = !restoring && !recovering && !committed
-        if isSceneBackgrounded() {
+        let backgrounded = isSceneBackgrounded(), step = historyStep(to: Self.publicURL(destination))
+        guard backgrounded || !retriedLoad else { return false }
+        if backgrounded || step != nil || !isDisplayedInWindow() {
             retireNavigation()
             pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                      deferredUntilForeground: true)
-            return true
-        }
-        guard !retriedLoad else { return false }
-        retriedLoad = true
-        if !isDisplayedInWindow() {
-            retireNavigation()
-            pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                      deferredUntilForeground: true)
-        } else if let step = historyStep(to: Self.publicURL(destination)), let navigation = loadedWebView?.go(to: step) {
-            // A new load of the same address would drop the pages ahead of it.
-            track(navigation, restoring: !countsAsVisit, picked: pickedAddress)
+                                      deferredUntilForeground: true, step: step)
+            resumePendingLoad()
         } else {
             queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, picked: pickedAddress != nil,
                       addressInput: addressInput, searchQuery: pendingSearchQuery)
         }
+        // Starting a load gives it a retry of its own, and this one was the retry.
+        retriedLoad = !backgrounded
         return true
     }
 

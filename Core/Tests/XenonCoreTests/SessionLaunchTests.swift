@@ -1447,10 +1447,15 @@ extension BrowserSessionTests {
             view.evaluateJavaScript("location.href = '/broken'", completionHandler: nil)
         }
         XCTAssertNil(tab.pageError)
-        let retry = try XCTUnwrap(tab.currentNavigation)
+        func drop() {
+            tab.webView(view, didFailProvisionalNavigation: tab.currentNavigation,
+                        withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: broken]))
+        }
+        tab.reload()
+        drop()
+        XCTAssertNil(tab.pageError, "Reload in place of the retry is a load of its own")
         view.stopLoading()
-        tab.webView(view, didFailProvisionalNavigation: retry,
-                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: broken]))
+        drop()
         XCTAssertEqual(tab.pageError?.kind, .offline)
         XCTAssertNil(tab.currentNavigation, "A second drop must not start a third load")
         XCTAssertEqual(tab.standIn.failures, [.offline], "The drop before the retry is no failure of its own")
@@ -1462,7 +1467,7 @@ extension BrowserSessionTests {
             }
         }) else { return }
         XCTAssertEqual(site.pages.count("/next"), 2)
-        XCTAssertLessThanOrEqual(site.pages.count("/broken"), 2)
+        XCTAssertLessThanOrEqual(site.pages.count("/broken"), 3)
         await browser.tabManager.noteLeaving().value
     }
 
@@ -1549,8 +1554,10 @@ extension BrowserSessionTests {
         try await rendered("the request for \(path)") {
             site.pages.count(path) > before && tab.currentNavigation != nil && tab.currentNavigation !== last
         }
-        let address = try site.pages.url(path)
-        tab.webView(try XCTUnwrap(tab.loadedWebView), didFailProvisionalNavigation: tab.currentNavigation,
+        let address = try site.pages.url(path), view = try XCTUnwrap(tab.loadedWebView)
+        // A hidden tab's retry waits to be shown, so nothing else ends the request the site holds.
+        if !tab.isDisplayedInWindow() { view.stopLoading() }
+        tab.webView(view, didFailProvisionalNavigation: tab.currentNavigation,
                     withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: address]))
     }
 

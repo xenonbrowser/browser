@@ -195,20 +195,35 @@ extension BrowserSessionTests {
         let site = try HeldSite()
         let (_, browser, screen) = try await backForwardWindow()
         let tab = try await openThreePages(of: site.pages, in: browser, on: screen)
+        func display() {
+            browser.tabManager.select(tab)
+            show(tab, on: screen)
+            browser.returnToForeground()
+        }
         // A tab that gave up its web view asks the server for the pages behind it.
         tab.evictPage()
-        guard await completedNavigation(of: tab, action: {
-            self.show(tab, on: screen)
-            browser.returnToForeground()
-        }) else { return }
+        guard await completedNavigation(of: tab, action: display) else { return }
         guard try await completedNavigation(of: tab, action: {}, during: {
             try await loseConnection(of: tab, to: "/two", on: site) { tab.goBack() }
         }) else { return }
         XCTAssertEqual(tab.url?.path, "/two")
         XCTAssertEqual(site.pages.count("/two"), 3, "The step back was asked for once more")
-        let list = try XCTUnwrap(tab.loadedWebView).backForwardList
+        var list = try XCTUnwrap(tab.loadedWebView).backForwardList
         XCTAssertEqual(list.backList.map(\.url.path), ["/one"])
         XCTAssertEqual(list.forwardList.map(\.url.path), ["/three"])
+
+        tab.evictPage()
+        guard await completedNavigation(of: tab, action: display) else { return }
+        try await loseConnection(of: tab, to: "/one", on: site) {
+            tab.goBack()
+            browser.tabManager.newTab()
+        }
+        XCTAssertTrue(tab.holdsLoad, "A hidden tab waits to be shown")
+        guard await completedNavigation(of: tab, action: display) else { return }
+        list = try XCTUnwrap(tab.loadedWebView).backForwardList
+        XCTAssertEqual(list.currentItem?.url.path, "/one")
+        XCTAssertEqual(list.backList.map(\.url.path), [])
+        XCTAssertEqual(list.forwardList.map(\.url.path), ["/two", "/three"])
         await browser.tabManager.noteLeaving().value
     }
 
