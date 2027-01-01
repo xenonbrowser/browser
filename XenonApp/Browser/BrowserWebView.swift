@@ -62,6 +62,7 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: PageHost, context: Context) {
+        host.motion = context.environment.browserAnimation
         #if DEBUG || XENON_DEV
         tab.webViewUpdates += 1
         #endif
@@ -182,12 +183,13 @@ struct BrowserWebView: UIViewRepresentable {
         // The second pane can surface WebKit's document through the host even when the web view
         // hides its elements. Use the displayed page's flag for that traversal too.
         override var accessibilityElements: [Any]? {
-            get { page?.accessibilityElementsHidden == true ? [] : super.accessibilityElements }
+            get { foldCover != nil || page?.accessibilityElementsHidden == true ? [] : super.accessibilityElements }
             set { super.accessibilityElements = newValue }
         }
 
         /// Keep the live document mounted at its own scroll position under Reader.
         func show(_ view: WKWebView, over source: WKWebView, coordinator: Coordinator) {
+            endFold()
             if let page, page !== view {
                 page.findInteraction?.dismissFindNavigator()
                 page.scrollView.delegate = nil
@@ -199,6 +201,9 @@ struct BrowserWebView: UIViewRepresentable {
                 insertSubview(view, aboveSubview: source)
             }
             reader = view === source ? nil : view
+            // A web view coming from a controller may still autoresize before this host sees the fold.
+            // Only layoutPageIfReady should give it the destination size.
+            view.autoresizingMask = []
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.scrollView.delegate = coordinator
             setNeedsLayout()
@@ -238,18 +243,82 @@ struct BrowserWebView: UIViewRepresentable {
         private var extraHeight: CGFloat = 0
         /// What the pane shows, and takes touches with, meanwhile.
         private var still: UIView?
-        var isPageCovered: Bool { still != nil }
+        var isPageCovered: Bool { still != nil || foldCover != nil }
+
+        /// Never let a tap land on a page the person cannot see.
+        static func place(_ cover: UIView, above page: WKWebView, in host: UIView) {
+            cover.frame = page.frame
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.isUserInteractionEnabled = true
+            cover.accessibilityElementsHidden = true
+            host.insertSubview(cover, aboveSubview: page)
+        }
+
+        weak var foldingTab: BrowserTab?
+        var motion: Animation?
+        private var display: ToolbarLayout?
+        private var foldCover: UIView?
+        private var foldDeadline: Task<Void, Never>?
+
+        private func endFold() {
+            foldingTab = nil
+            foldDeadline?.cancel()
+            foldDeadline = nil
+            foldCover?.removeFromSuperview()
+            foldCover = nil
+        }
+
+        /// Check the whole window at the width change. A split pane can be narrow on either display,
+        /// and SwiftUI can deliver the new toolbar choice after UIKit has already laid out the page.
+        private func resize(_ page: WKWebView, to frame: CGRect) {
+            let previous = display
+            display = window.map { ToolbarLayout(window: $0.bounds.size) }
+            guard let tab = foldingTab, let previous, let display, previous != display || foldCover != nil,
+                  !page.bounds.isEmpty else {
+                page.frame = frame
+                return
+            }
+            // Further width corrections need a fresh paint, but must not extend the same fold's deadline.
+            if previous != display {
+                foldDeadline?.cancel()
+                foldDeadline = Task { [weak self, clock = tab.clock] in
+                    do { try await clock.sleep(for: .seconds(2)) } catch { return }
+                    if !Task.isCancelled { self?.endFold() }
+                }
+            }
+            foldCover?.removeFromSuperview()
+            let shield = UIView()
+            shield.backgroundColor = page.underPageBackgroundColor ?? tab.bandColour
+            tab.snapshots.releaseHeldPage()
+            if let still {
+                tab.cancelScreenshot()
+                still.removeFromSuperview()
+                self.still = nil
+            }
+            page.frame = frame
+            Self.place(shield, above: page, in: self)
+            foldCover = shield
+            let start = CACurrentMediaTime()
+            page.takeSnapshot(with: .layoutProbe) { [weak self, weak shield] image, _ in
+                guard let self, let shield, foldCover === shield, image != nil else { return }
+                // Never spend longer fading a ready page in than WebKit spent drawing it.
+                guard let motion, CACurrentMediaTime() - start >= Spring.browser.settlingDuration / 2 else {
+                    return endFold()
+                }
+                UIView.animate(motion.speed(2)) {
+                    shield.alpha = 0
+                } completion: { [weak self] in
+                    if self?.foldCover === shield { self?.endFold() }
+                }
+            }
+        }
 
         /// Lays the page out as on a taller screen, behind a picture of how it looks now.
         func lengthenPage(by height: CGFloat) -> Bool {
             guard let page else { return false }
             if still == nil {
                 guard let picture = page.snapshotView(afterScreenUpdates: false) else { return false }
-                picture.frame = page.frame
-                picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                picture.isUserInteractionEnabled = true
-                picture.accessibilityElementsHidden = true
-                insertSubview(picture, aboveSubview: page)
+                Self.place(picture, above: page, in: self)
                 still = picture
             }
             extraHeight = height
@@ -401,7 +470,13 @@ struct BrowserWebView: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             DiagnosticLog.record("tab[\(tabShortID)] PageHost.didMoveToWindow win=\(window != nil) bounds=\(NSCoder.string(for: bounds))")
-            if window != nil { layoutPageIfReady() }
+            if let window {
+                display = ToolbarLayout(window: window.bounds.size)
+                layoutPageIfReady()
+            } else {
+                endFold()
+                display = nil
+            }
         }
 
         override func layoutSubviews() {
@@ -415,7 +490,8 @@ struct BrowserWebView: UIViewRepresentable {
                 // WebKit keeps sticky elements below the cover without moving
                 // the scroll view or taking over an in-flight gesture.
                 let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + extraHeight)
-                if page.frame != frame { page.frame = frame }
+                if page.frame.width != frame.width { resize(page, to: frame) }
+                else if page.frame != frame { page.frame = frame }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
                 let scroll = page.scrollView
                 // Restoring the entire camera inset during a scroll makes WebKit drag fixed
@@ -497,6 +573,7 @@ struct BrowserWebView: UIViewRepresentable {
 
         /// A page that shows through the band takes the touches that land on it there.
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if let foldCover, bounds.contains(point) { return foldCover }
             let hit = super.hitTest(point, with: event)
             guard hit === self, let scroll = page?.scrollView, !scroll.clipsToBounds else {
                 return hit

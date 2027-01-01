@@ -4,6 +4,19 @@ import XCTest
 @testable import Xenon
 import XenonCore
 
+extension HostedView {
+    /// Block the next resize on the panel fixture’s /hold response.
+    func holdNextResize(in web: WKWebView) async throws {
+        _ = try await web.evaluateJavaScript("""
+            addEventListener('resize', () => {
+              const request = new XMLHttpRequest();
+              request.open('GET', '/hold', false);
+              request.send();
+            }, { once: true }); 0
+            """)
+    }
+}
+
 final class ViewportHostedTests: HostedView {
     private func showPage(buttons: String = "handle,tabs", page: LocalPageFixture? = nil,
                           size: CGSize = HostedSize.phone) async throws -> (UIWindow, WKWebView) {
@@ -26,6 +39,83 @@ final class ViewportHostedTests: HostedView {
         try await awaitCondition("Article mounted in the browser") { web.window === window && !web.bounds.isEmpty }
         try await awaitElement("Tabs", in: window)
         return (window, web)
+    }
+
+    func testFoldingHidesTheOldWidthUntilThePageDraws() async throws {
+        try await checkFoldCover(expire: false)
+    }
+
+    func testFoldCoverExpiresWhileThePageIsStillBlocked() async throws {
+        try await checkFoldCover(expire: true)
+    }
+
+    private func checkFoldCover(expire: Bool) async throws {
+        let clock = CoverClock(expected: nil)
+        let browser = try await HostedBrowser(in: self, clock: clock) {
+            $0.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        }
+        let hold = DispatchSemaphore(value: 0)
+        defer { hold.signal() }
+        let site = try LocalPageFixture.panel(fixed: false, hold: hold)
+        try await browser.load(site)
+        let window = try browser.mount(.browser, variant: .init(size: HostedSize.duoOuter))
+        let tab = try XCTUnwrap(browser.browser.tabManager.selectedTab)
+        let web = try XCTUnwrap(tab.loadedWebView)
+        try await awaitCondition("Outer page mounted") { web.window === window && web.bounds.width == window.bounds.width }
+        let pane = try XCTUnwrap(web.superview as? BrowserWebView.PageHost)
+        _ = try await web.evaluateJavaScript("""
+            document.documentElement.style.background = document.body.style.background = '#101820';
+            document.body.innerHTML = `<main></main><style>
+              main { position: absolute; inset: 25% 0; background: lime }
+              @media(min-width: 550px) { main { background: blue } }
+            </style>`; 0
+            """)
+        let center = CGPoint(x: 200, y: 300)
+        _ = try await windowPixels(window, at: [center], matching: { $0[0].green > 200 && $0[0].red < 50 })
+        try await awaitCondition("Dark page background reported") {
+            var red: CGFloat = 0
+            return web.underPageBackgroundColor?.getRed(&red, green: nil, blue: nil, alpha: nil) == true
+                && abs(red * 255 - 16) < 1
+        }
+        for (index, size) in [HostedSize.duoInner, HostedSize.duoOuter].enumerated() {
+            try await holdNextResize(in: web)
+            if index == 1 {
+                tab.snapshots.holdPage(of: web)
+                XCTAssertTrue(tab.snapshots.showHeldPage(over: web, live: true))
+            }
+            tab.noteFolding()
+            window.frame.size = size
+            window.layoutIfNeeded()
+            try await awaitCondition("Resize handler blocked") { site.count("/hold") == index + 1 }
+            let points = [center, CGPoint(x: size.width - 12, y: size.height / 2)]
+            for point in points {
+                let hit = try XCTUnwrap(pane.hitTest(point, with: nil))
+                XCTAssertFalse(hit.isDescendant(of: web), "A fold must intercept taps on the old layout")
+                XCTAssertEqual(hit.frame, pane.bounds)
+            }
+            for pixel in try await windowPixels(window, at: points) {
+                XCTAssertEqual(pixel.red, 16, accuracy: 2, "Old page visible during fold")
+                XCTAssertEqual(pixel.green, 24, accuracy: 2)
+                XCTAssertEqual(pixel.blue, 32, accuracy: 2)
+            }
+            if expire {
+                try await awaitCondition("Two-second fold deadline armed") { clock.deadlines.contains(.seconds(2)) }
+                clock.advance()
+            } else {
+                hold.signal()
+            }
+            try await awaitCondition("Page accepts taps again") {
+                pane.hitTest(center, with: nil)?.isDescendant(of: web) == true
+            }
+            if expire {
+                XCTAssertEqual(site.traffic("/hold").responses, 0)
+                hold.signal()
+            }
+            _ = try await windowPixels(window, at: points, matching: { pixels in
+                pixels.allSatisfy { (index == 0 ? $0.blue : $0.green) > 200 && $0.red < 50 }
+            })
+            if expire { break }
+        }
     }
 
     func testZoomPickerReflectsTheSitesZoom() async throws {
