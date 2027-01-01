@@ -181,8 +181,8 @@ extension BrowserSessionTests {
         tab.webView(view, didFailProvisionalNavigation: nil, withError: URLError(.cancelled))
         XCTAssertNil(tab.snapshots.launchPicture)
         XCTAssertTrue(tab.snapshots.hasDrawn)
-        XCTAssertNotNil(tab.lastError)
-        XCTAssertEqual(tab.title, "waiting.example", "The failed tab must be identifiable in Tabs")
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.title, "waiting.example", "The empty tab must be identifiable in Tabs")
     }
 
     func testSceneChangeReturnsBeforeSnapshotObserversRun() async throws {
@@ -1276,7 +1276,8 @@ extension BrowserSessionTests {
         XCTAssertNil(tab.lastError)
         tab.webView(view, didFailProvisionalNavigation: replacement, withError: handoff)
         XCTAssertTrue(tab.snapshots.hasDrawn)
-        XCTAssertNotNil(tab.lastError)
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.standIn.failures, [])
     }
 
     func testBackgroundedRestoreDefersLoadingUntilReturnToForeground() async throws {

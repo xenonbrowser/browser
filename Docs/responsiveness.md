@@ -4,8 +4,9 @@ A stalled page must always have an exit. On iPhone and iPad, keep Tabs (tap and 
 address editing, Return and Report a Problem independent of a renderer, a snapshot and the storage worker.
 Show a cached preview or a placeholder immediately. The first cover has a three-second native deadline, including
 when the page never calls back. It uncovers a page that is still waiting to open or still loading. Only an error
-WebKit reports can fail that page. Show recovery for an interrupted first navigation. Never bypass privacy rules,
-replay a form or add a history visit to recover a renderer.
+WebKit reports can fail that page. A first load that is stopped, becomes a download or gets an empty reply leaves an
+empty tab at its address, with no error, and only the person asks for it again. Never bypass privacy rules, replay a
+form or add a history visit to recover a renderer.
 
 | Boundary | Budget | How to verify |
 | --- | --- | --- |

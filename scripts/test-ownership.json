@@ -317,6 +317,12 @@
       "XenonTests/BrowserSessionTests/testReloadCommandStartsALoadingPageAgain",
       "XenonTests/BrowserSessionTests/testStopCommandStopsOnlyALoadingPage"
     ],
+    "emptyTab": [
+      "XenonTests/BrowserSessionTests/testANewTabOnADownloadOrAnEmptyReplyShowsNoFailure",
+      "XenonTests/BrowserSessionTests/testStoppingAFirstLoadLeavesAnEmptyTabThatReloadsItsAddress",
+      "XenonTests/BrowserSessionTests/testATabLeftEmptyAsksAgainOnlyWhenReloaded",
+      "XenonTests/PageToolsHostedTests/testATabLeftEmptyInDarkModeStaysDark"
+    ],
     "reloads": [
       "@loadingCommands",
       "XenonTests/BrowserSessionTests/testReloadCommandRestartsThePageOnItsWay",
@@ -744,7 +750,7 @@
         "goForward()": ["@addressNavigation"],
         "reload()": ["@reloads"],
         "answerFormReload()": ["@reloads"],
-        "stop()": ["@reloads"],
+        "stop()": ["@reloads", "@emptyTab"],
         "reloadOrStop()": ["@reloads"],
         "retryFailedNavigation()": ["@backRecovery"],
         "toggleDarkPage()": ["@darkPages"],
@@ -1045,6 +1051,7 @@
       "@reportFix",
       "@formSignIn",
       "@shared",
+      "@emptyTab",
       "@addressNavigation",
       "@library",
       "XenonTests/BrowserPrivacyTests/testOnlyMainFrameLinksCanHandOffToApps",

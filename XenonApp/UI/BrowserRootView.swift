@@ -970,7 +970,8 @@ private struct BrowserPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                     .overlay {
-                        if !tab.snapshots.hasDrawn {
+                        // WebKit draws white where it has no page, in dark mode too.
+                        if !tab.snapshots.hasDrawn || tab.isLeftEmpty {
                             ZStack {
                                 XenonTheme.window
                                 if let picture = tab.snapshots.launchPicture { PagePicture(image: picture) }

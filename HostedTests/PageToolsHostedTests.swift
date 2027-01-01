@@ -210,6 +210,22 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertEqual(site.count("/opened"), 1)
     }
 
+    /// WebKit draws white where it has no page, which glares in a dark browser.
+    func testATabLeftEmptyInDarkModeStaysDark() async throws {
+        let host = try await HostedBrowser(in: self)
+        let site = try LocalPageFixture(noContent: "/empty") { _ in ("text/html", Data()) }
+        let tab = host.browser.tabManager.newTab(url: try site.url("/empty"))
+        let window = try host.mount(.browser, variant: .init(style: .dark))
+        try await awaitCondition("The empty reply ended the load") {
+            site.count("/empty") == 1 && tab.snapshots.hasDrawn && tab.loadedWebView?.isLoading == false
+        }
+        XCTAssertNil(tab.pageError)
+        // WebKit paints its empty page a few frames after the load ends.
+        _ = try await XCTUnwrap(tab.loadedWebView).takeSnapshot(configuration: nil)
+        let page = try await windowPixels(window, at: [CGPoint(x: window.bounds.midX, y: window.bounds.midY)])[0]
+        XCTAssertLessThan(max(page.red, page.green, page.blue), 60)
+    }
+
     func testShareCleansTheAddressOnlyWhenPressed() async throws {
         let host = try await toolbarBrowser("tabs,handle,share")
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
