@@ -191,6 +191,27 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testADropOnTheWayBackKeepsThePagesAhead() async throws {
+        let site = try HeldSite()
+        let (_, browser, screen) = try await backForwardWindow()
+        let tab = try await openThreePages(of: site.pages, in: browser, on: screen)
+        // A tab that gave up its web view asks the server for the pages behind it.
+        tab.evictPage()
+        guard await completedNavigation(of: tab, action: {
+            self.show(tab, on: screen)
+            browser.returnToForeground()
+        }) else { return }
+        guard try await completedNavigation(of: tab, action: {}, during: {
+            try await loseConnection(of: tab, to: "/two", on: site) { tab.goBack() }
+        }) else { return }
+        XCTAssertEqual(tab.url?.path, "/two")
+        XCTAssertEqual(site.pages.count("/two"), 3, "The step back was asked for once more")
+        let list = try XCTUnwrap(tab.loadedWebView).backForwardList
+        XCTAssertEqual(list.backList.map(\.url.path), ["/one"])
+        XCTAssertEqual(list.forwardList.map(\.url.path), ["/three"])
+        await browser.tabManager.noteLeaving().value
+    }
+
     func testAnUnloadedTabWithASentFormStillSendsWhatThePersonAsksFor() async throws {
         let site = try formSite()
         let (_, browser, screen) = try await backForwardWindow()

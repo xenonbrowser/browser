@@ -9,6 +9,31 @@ import os
 @testable import Xenon
 import XenonCore
 
+/// Pages with a form and a cookie, on a site that can hold one request. WebKit sends a GET again by itself when a server
+/// closes its connection, so only a held request lets a test lose the connection once.
+final class HeldSite: Sendable {
+    let pages: LocalPageFixture
+    private let held: OSAllocatedUnfairLock<String?>
+    private let gate: DispatchSemaphore
+
+    init() throws {
+        let held = OSAllocatedUnfairLock<String?>(initialState: nil), gate = DispatchSemaphore(value: 0)
+        (self.held, self.gate) = (held, gate)
+        pages = try LocalPageFixture(setsCookies: ["/page": "visitor=private"]) { path in
+            let holds = held.withLock { held in
+                guard held == path else { return false }
+                held = nil
+                return true
+            }
+            if holds, gate.wait(timeout: .now() + 15) != .success { XCTFail("\(path) was never released") }
+            return ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8))
+        }
+    }
+
+    func hold(_ path: String) { held.withLock { $0 = path } }
+    func release() { gate.signal() }
+}
+
 extension BrowserSessionTests {
     func testOnlyOneWindowOffersAnInterruptedForegroundSession() async throws {
         let fixture = try BrowserFixture()
@@ -1393,6 +1418,140 @@ extension BrowserSessionTests {
             tab.webView(view, didFailProvisionalNavigation: foreground, withError: failure)
             XCTAssertNotNil(tab.lastError, "A genuine foreground failure must still show recovery immediately")
         }
+    }
+
+    func testADropAfterTheReturnToForegroundRetriesOnceAndCountsOneVisit() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let view = try XCTUnwrap(tab.loadedWebView), next = try local.url("/next")
+        // Nothing is loading during the trip, so iOS closes only idle connections.
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        try await completedNavigation(of: tab) {
+            let navigation = try XCTUnwrap(view.load(URLRequest(url: next)))
+            tab.webView(view, didStartProvisionalNavigation: navigation)
+            tab.webView(view, didFailProvisionalNavigation: navigation,
+                        withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: next]))
+            XCTAssertNil(tab.pageError, "A dropped connection must not read as offline before one retry")
+        }
+        XCTAssertEqual(tab.url, next)
+        XCTAssertEqual(local.count("/next"), 1)
+        XCTAssertEqual(browser.profile.history.first { $0.url == next }?.visitCount, 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testASecondDropShowsTheFailurePageAndTheNextLoadGetsItsOwnRetry() async throws {
+        let (browser, tab, site) = try await heldPage()
+        let view = try XCTUnwrap(tab.loadedWebView), broken = try site.pages.url("/broken")
+        try await loseConnection(of: tab, to: "/broken", on: site) {
+            view.evaluateJavaScript("location.href = '/broken'", completionHandler: nil)
+        }
+        XCTAssertNil(tab.pageError)
+        let retry = try XCTUnwrap(tab.currentNavigation)
+        view.stopLoading()
+        tab.webView(view, didFailProvisionalNavigation: retry,
+                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: broken]))
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        XCTAssertNil(tab.currentNavigation, "A second drop must not start a third load")
+        XCTAssertEqual(tab.standIn.failures, [.offline], "The drop before the retry is no failure of its own")
+
+        tab.goBack()
+        guard try await completedNavigation(of: tab, action: {}, during: {
+            try await loseConnection(of: tab, to: "/next", on: site) {
+                view.evaluateJavaScript("location.href = '/next'", completionHandler: nil)
+            }
+        }) else { return }
+        XCTAssertEqual(site.pages.count("/next"), 2)
+        XCTAssertLessThanOrEqual(site.pages.count("/broken"), 2)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testADroppedFormIsNotSentAgainButALinkFromItsAnswerRetries() async throws {
+        let (browser, tab, site) = try await heldPage()
+        let view = try XCTUnwrap(tab.loadedWebView), submit = "document.forms[0].submit()"
+        try await loseConnection(of: tab, to: "/sent", on: site) { view.evaluateJavaScript(submit, completionHandler: nil) }
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        XCTAssertNil(tab.currentNavigation)
+        view.stopLoading()
+        tab.goBack()
+        guard await completedNavigation(of: tab, action: { view.evaluateJavaScript(submit, completionHandler: nil) }) else { return }
+        XCTAssertEqual(site.pages.submissions("/sent").map { $0.prefix(4) }, ["POST", "POST"], "One for each time it was sent")
+        guard try await completedNavigation(of: tab, action: {}, during: {
+            try await loseConnection(of: tab, to: "/next", on: site) {
+                view.evaluateJavaScript("location.href = '/next'", completionHandler: nil)
+            }
+        }) else { return }
+        XCTAssertEqual(tab.url?.path, "/next")
+        XCTAssertEqual(site.pages.count("/sent"), 2)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testADropOnTheWayBackToAFormsAnswerDoesNotAskForItAgain() async throws {
+        let (browser, tab, site) = try await heldPage()
+        let view = try XCTUnwrap(tab.loadedWebView)
+        for script in ["document.forms[0].submit()", "location.href = '/next'"] {
+            guard await completedNavigation(of: tab, action: {
+                view.evaluateJavaScript(script, completionHandler: nil)
+            }) else { return }
+        }
+        // WebKit keeps the answer in memory until its process ends, and then asks the site for it.
+        try endProcess(of: view)
+        try await loseConnection(of: tab, to: "/sent", on: site) { tab.goBack() }
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        XCTAssertNil(tab.currentNavigation)
+        view.stopLoading()
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testADroppedPrivateLoadRetriesInItsOwnStoreAndNeverBehindTheLock() async throws {
+        let (browser, tab, site) = try await heldPage(isPrivate: true)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        XCTAssertFalse(view.configuration.websiteDataStore.isPersistent)
+        guard try await completedNavigation(of: tab, action: {}, during: {
+            try await loseConnection(of: tab, to: "/next", on: site) {
+                view.evaluateJavaScript("location.href = '/next'", completionHandler: nil)
+            }
+        }) else { return }
+        XCTAssertTrue(tab.loadedWebView === view)
+        XCTAssertEqual(site.pages.sentCookies("/next"), ["visitor=private", "visitor=private"])
+
+        await browser.privacy.setPrivateLock(true)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(tab.isPrivateLocked())
+        try await loseConnection(of: tab, to: "/locked", on: site) {
+            view.evaluateJavaScript("location.href = '/locked'", completionHandler: nil)
+        }
+        XCTAssertFalse(tab.holdsLoad)
+        XCTAssertNil(tab.currentNavigation, "A locked tab must not ask for the page again")
+        await browser.tabManager.noteLeaving().value
+    }
+
+    /// A tab at `/page` of a site that can hold a request.
+    private func heldPage(isPrivate: Bool = false) async throws -> (BrowserStore, BrowserTab, HeldSite) {
+        let fixture = try BrowserFixture()
+        addTeardownBlock { fixture.remove() }
+        let site = try HeldSite()
+        addTeardownBlock { withExtendedLifetime(site) {} }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.privacy.prepareContentRules()
+        let tab = browser.tabManager.newTab(isPrivate: isPrivate, url: try site.pages.url("/page"))
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        return (browser, tab, site)
+    }
+
+    /// Reports that the load `action` starts lost its connection, while the site still holds its request.
+    func loseConnection(of tab: BrowserTab, to path: String, on site: HeldSite, action: () -> Void) async throws {
+        let before = site.pages.count(path), last = tab.currentNavigation
+        site.hold(path)
+        defer { site.release() }
+        action()
+        try await rendered("the request for \(path)") {
+            site.pages.count(path) > before && tab.currentNavigation != nil && tab.currentNavigation !== last
+        }
+        let address = try site.pages.url(path)
+        tab.webView(try XCTUnwrap(tab.loadedWebView), didFailProvisionalNavigation: tab.currentNavigation,
+                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: address]))
     }
 
     func testReturningToWorkRecoversOnlyThePageWhoseProcessEnded() async throws {
