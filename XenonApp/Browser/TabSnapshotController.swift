@@ -12,6 +12,12 @@ final class TabSnapshotController: TabController {
     @Published private(set) var launchPicture: UIImage?
     /// How far down that page was scrolled.
     private var launchScroll: Double?
+    /// Where the person was reading. WebKit returns a page to its top just before it reports that the page's
+    /// process ended, so this is noted a turn late.
+    private var readingPlace: (document: Int, top: Double)?
+    private var notesPlace = false
+    /// The page is loading again after its process ended. It stays covered until it is long enough to open where it was.
+    private var waitsForLength = false
     private var coverTimeout: Task<Void, Never>?
 
     /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
@@ -60,8 +66,43 @@ final class TabSnapshotController: TabController {
         launchScroll ?? (webView.scrollView.contentOffset.y + webView.scrollView.contentInset.top)
     }
 
+    /// The person's own scroll replaces a position still owed to the page.
+    func noteScroll(in webView: WKWebView) {
+        if hasDrawn, launchScroll != nil, webView.scrollView.isDragging { clearLaunchPicture() }
+        guard !notesPlace else { return }
+        notesPlace = true
+        Task { [weak self, weak webView] in
+            guard let self else { return }
+            notesPlace = false
+            guard let tab, let webView, tab.loadedWebView === webView else { return }
+            let scroll = webView.scrollView
+            // The page loads again unzoomed.
+            let zoom = scroll.minimumZoomScale / max(scroll.zoomScale, 0.01)
+            readingPlace = (tab.documents, (scroll.contentOffset.y + scroll.contentInset.top) * zoom)
+        }
+    }
+
+    /// How far down the page was when its process ended. Ask before its document is replaced.
+    var lostTop: Double {
+        guard let tab else { return 0 }
+        return launchScroll ?? (tab.committed && readingPlace?.document == tab.documents ? readingPlace?.top : nil) ?? 0
+    }
+
+    /// Covers a page whose process ended until it is back where it was. A page at its top opens there by itself.
+    func coverReload(scrolledTo top: Double) {
+        guard top > 0 else { return }
+        launchScroll = top
+        waitsForLength = true
+        hasDrawn = false
+    }
+
+    func pageGrew(in webView: WKWebView) {
+        if waitsForLength, tab?.committed == true, reachesPosition { uncoverFirstPage(in: webView) }
+    }
+
     func clearLaunchPicture() {
         launchScroll = nil
+        waitsForLength = false
         if launchPicture != nil { launchPicture = nil }
     }
 
@@ -79,7 +120,7 @@ final class TabSnapshotController: TabController {
             do { try await clock.sleep(for: .seconds(3)) } catch { return }
             guard !Task.isCancelled, let self, let tab = self.tab, !hasDrawn, !tab.isSceneBackgrounded() else { return }
             if tab.committed {
-                revealPage()
+                revealPage(preservingLaunchScroll: waitsForLength && !reachesPosition)
             } else if tab.holdsLoad || tab.loadedWebView?.isLoading == true {
                 // Xenon or WebKit is still opening the page. Only an error WebKit reports can fail it.
                 revealPage(preservingLaunchScroll: true)
@@ -92,6 +133,11 @@ final class TabSnapshotController: TabController {
     func cancelCoverDeadline() {
         coverTimeout?.cancel()
         coverTimeout = nil
+    }
+
+    private var reachesPosition: Bool {
+        guard let launchScroll, let scroll = tab?.loadedWebView?.scrollView else { return true }
+        return launchScroll <= scroll.contentSize.height - scroll.bounds.height
     }
 
     @discardableResult
@@ -124,7 +170,7 @@ final class TabSnapshotController: TabController {
 
     /// WebKit can return the new page to the top after the load finishes, on its first drawn frame.
     func pageFinished(in webView: WKWebView) {
-        if hasDrawn, launchScroll != nil { uncoverFirstPage(in: webView) }
+        if hasDrawn || waitsForLength, launchScroll != nil { uncoverFirstPage(in: webView) }
         if hasDrawn { capturePagePreview() }
     }
 
@@ -142,12 +188,13 @@ final class TabSnapshotController: TabController {
         webView.afterDrawnFrame { [weak self, weak webView] _ in
             guard let self, let tab = self.tab, let webView, !hasDrawn || launchScroll != nil, tab.documents == document,
                   tab.currentNavigation === navigation, tab.loadedWebView === webView else { return }
+            if waitsForLength, !tab.finished, !reachesPosition { return }
             if !hasDrawn {
                 revealPage()
             } else if tab.pageError == nil, restorePosition() || tab.finished {
                 // A drawn frame follows WebKit's return to the top for the new page, so this position holds.
                 // A page too short for it keeps it owed until the load finishes.
-                launchScroll = nil
+                clearLaunchPicture()
             }
         }
     }

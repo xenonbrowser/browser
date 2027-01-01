@@ -1053,6 +1053,11 @@
       "XenonTests/BrowserSessionTests/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
       "XenonTests/BrowserSessionTests/testFoldingReloadsAPageWhoseProcessEndedOnceWithoutAnotherVisit",
       "XenonTests/BrowserSessionTests/testFoldingNeverSendsAFormAgain",
+      "XenonTests/BrowserSessionTests/testALostFormResultOnScreenNeverSendsTheFormAgain",
+      "XenonTests/BrowserSessionTests/testAHingeAtRestLeavesAStoppedPageOnItsError",
+      "XenonTests/BrowserSessionTests/testProcessLossGraceExpiresSoLaterForegroundCrashShowsRecovery",
+      "XenonTests/BrowserSessionTests/testFollowingALinkLetsTheNextPageReloadToo",
+      "XenonTests/BrowserSessionTests/testBackgroundWebContentTerminationRecoversVisibleTabAndDefersHiddenTab",
       "XenonTests/BrowserSessionTests/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
       "XenonTests/BrowserFlowHostedTests/testAutomaticPopUpWaitsForOpenInPrivateTab",
       "XenonUITests/XenonUITests/testTappedLinksAndSignInWindowsOpenWithoutAPrompt",
@@ -1116,7 +1121,11 @@
       "XenonTests/BrowserSessionTests/testNativeDeadlineLeavesARestoredPageLoadingBeforeWebKitReportsItsStart",
       "XenonTests/BrowserSessionTests/testNativeDeadlineOffersRecoveryOnceNothingIsLeftToLoad",
       "XenonTests/BrowserSessionTests/testAPageThatFailsAfterTheNativeDeadlineShowsItsError",
-      "XenonTests/PageToolsHostedTests/testAPageStillWaitingToOpenAtTheLaunchDeadlineShowsThatItIsLoading"
+      "XenonTests/PageToolsHostedTests/testAPageStillWaitingToOpenAtTheLaunchDeadlineShowsThatItIsLoading",
+      "XenonTests/BrowserSessionTests/testAPageLostOnScreenReloadsWhereItWas",
+      "XenonTests/BrowserSessionTests/testAPageLostInTheBackgroundReloadsWhereItWas",
+      "XenonTests/BrowserSessionTests/testAReloadedPageThatCameBackShorterRestsAtItsEnd",
+      "XenonTests/BrowserSessionTests/testAReloadedPageStaysCoveredUntilItReachesWhereItWas"
     ],
     "Browser/TabReaderController": [
       "@reader",
