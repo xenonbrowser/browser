@@ -43,6 +43,7 @@ struct WebsiteDataSettings: View {
                 }
             }
         }
+        .holdsFold(selecting)
         .websiteSearch(.websiteData, query: $query, searching: $searching, focus: $searchFocused) {
             BrowserControl(title: selecting ? "Done selecting" : "Select websites",
                            symbol: selecting ? "checkmark" : "checklist") {

@@ -59,6 +59,7 @@ private struct ListFilter<Pickers: View, Chips: View>: ViewModifier {
             }
         }
         .animation(motion, value: hasChoices)
+        .holdsFold(showing || hasChoices || !query.isEmpty)
     }
 }
 

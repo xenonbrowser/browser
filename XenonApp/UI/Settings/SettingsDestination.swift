@@ -74,7 +74,6 @@ extension SettingsView {
             }
         }
         .environment(\.routesSettings, true)
-        .environment(\.paneFold, settings.fold)
     }
 
     /// The page itself, the same whether the list or a search leads to it.

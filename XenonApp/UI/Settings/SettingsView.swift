@@ -32,7 +32,7 @@ struct SettingsView: View {
         var websiteData: String?
         let fold = PaneFold()
         var window = BrowserWindow(size: .zero, folds: false) {
-            didSet { fold.update(window.division) }
+            didSet { fold.update(window) }
         }
         var action: Action?
         #if DEBUG && targetEnvironment(simulator)

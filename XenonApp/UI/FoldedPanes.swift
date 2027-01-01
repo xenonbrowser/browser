@@ -19,12 +19,30 @@ extension GeometryProxy {
 @MainActor @Observable
 final class PaneFold {
     private(set) var isFolded = false
+    /// Whether the surface behind the panes has shrunk to the card of the open Duo's sheet. iOS covers a fold with its
+    /// own blur, but shows the Duo open bare, so the panes lead back to the sheet.
+    private(set) var isGathered = false
+    /// Whether that card is empty, between the panes and the sheet's own content.
+    private(set) var isBare = false
+    /// Where the open Duo puts a sheet, upright and on its side.
+    @ObservationIgnored private var places: [CGSize: CGRect] = [:]
+    @ObservationIgnored private var last = CGRect.null
+    @ObservationIgnored private var size = CGSize.zero
+    @ObservationIgnored var showsPanes = false
     @ObservationIgnored private var halfOpen = false
     @ObservationIgnored private var holds = 0
 
-    func update(_ division: CGRect?) {
-        halfOpen = division != nil
-        settle()
+    private var motion: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .spring(.browser) }
+
+    /// The place the sheet left, or will take.
+    var sheet: CGRect? { places[size] }
+
+    func update(_ window: BrowserWindow) {
+        size = window.size
+        keepPlace()
+        halfOpen = window.division != nil
+        // iOS reports the fold while it animates the window. A view it lays out then grows from nothing.
+        Task { settle() }
     }
 
     /// An editor over the panes keeps its draft only while the presentation under it stays, so the swap waits for it.
@@ -33,14 +51,53 @@ final class PaneFold {
         settle()
     }
 
+    func sheetMoved(to place: CGRect) {
+        last = place
+        keepPlace()
+    }
+
+    /// iOS centers the sheet of an open Duo, and moves it to one half before it reports the fold. After a turn either
+    /// the sheet or the window can report first.
+    private func keepPlace() {
+        if abs(last.midX - size.width / 2) < 1, last.minY < size.height / 2 { places[size] = last }
+    }
+
+    func sheetAppeared() {
+        // The swap itself is not animated, and the sheet still appears in it.
+        Task { withAnimation(motion.map { _ in .easeOut(duration: Spring.browser.duration / 2) }) { isBare = false } }
+    }
+
     private func settle() {
-        guard holds == 0, isFolded != halfOpen else { return }
-        withTransaction(\.disablesAnimations, true) { isFolded = halfOpen }
+        guard holds == 0 else { return }
+        if isFolded, halfOpen {
+            if isGathered { withAnimation(motion) { (isGathered, isBare) = (false, false) } }
+        } else if isFolded, showsPanes, sheet != nil, let motion {
+            // The panes stay readable while the card shrinks, so it is empty only for the swap.
+            withAnimation(.easeIn(duration: Spring.browser.duration)) { isBare = true }
+            withAnimation(motion, completionCriteria: .logicallyComplete) { isGathered = true } completion: { [self] in
+                // The Duo can fold again before the card is back.
+                if !halfOpen, holds == 0 { swap() }
+            }
+        } else if isFolded != halfOpen {
+            swap()
+        }
+    }
+
+    private func swap() {
+        withTransaction(\.disablesAnimations, true) {
+            isFolded = halfOpen
+            (isBare, isGathered) = (isGathered, false)
+        }
     }
 }
 
+/// The half of the window a view fills beside another.
+enum PaneHalf { case list, page }
+
 extension EnvironmentValues {
     @Entry var paneFold: PaneFold?
+    /// Set in both halves, which share the surface behind them.
+    @Entry var paneHalf: PaneHalf?
     /// Closes the presentation from every page of its stack.
     @Entry var pageClose: (() -> Void)?
     /// The first page beside a list has nothing to go back to.
@@ -55,6 +112,7 @@ extension EnvironmentValues {
 struct FoldedPanes<Choices: View, Page: View>: View {
     @Environment(\.browserWindow) private var window
     @Environment(\.browserTheme) private var theme
+    @Environment(\.paneFold) private var fold
     /// Whether the keyboard types into the page rather than the list.
     @State private var typesOnPage = false
     let close: () -> Void
@@ -78,14 +136,19 @@ struct FoldedPanes<Choices: View, Page: View>: View {
                     .frame(height: lifted ? 0 : nil, alignment: .top)
                     .opacity(lifted ? 0 : 1)
                     .accessibilityHidden(lifted)
+                    .environment(\.paneHalf, .list)
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
                 page()
+                    .environment(\.paneHalf, .page)
                     .environment(\.pageClose, close)
                     .frame(height: lifted ? halves.first.height : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .accessibilityElement(children: .contain)
             }
+            .opacity(fold?.isBare == true ? 0 : 1)
+            .modifier(PaneSurface(theme: theme, showsSky: !lifted, skyWidth: beside ? halves.second.minX : nil,
+                                  space: space.frame(in: .global)))
             // SwiftUI reports no focus for the list's field, which is in its bar.
             .onReceive(beganTyping) { note in
                 // Once lifted the page is all there is to type in.
@@ -94,7 +157,6 @@ struct FoldedPanes<Choices: View, Page: View>: View {
             }
         }
         .background {
-            theme.surfaceCanvas.ignoresSafeArea()
             // A shortcut on a control in the bar never fires.
             Button(action: close) { Color.clear }
                 .frame(width: 1, height: 1)
@@ -103,6 +165,8 @@ struct FoldedPanes<Choices: View, Page: View>: View {
                 .accessibilityHidden(true)
         }
         .accessibilityAction(.escape, close)
+        .onAppear { fold?.showsPanes = true }
+        .onDisappear { fold?.showsPanes = false }
     }
 
     private static func even(_ size: CGSize) -> (first: CGRect, second: CGRect) {
@@ -110,6 +174,59 @@ struct FoldedPanes<Choices: View, Page: View>: View {
             .divided(atDistance: max(size.width, size.height) / 2, from: size.width > size.height ? .minXEdge : .minYEdge)
         return (halves.slice, halves.remainder)
     }
+}
+
+/// The one surface behind both halves. While the panes trade places with the sheet it has the sheet's shape.
+private struct PaneSurface: ViewModifier {
+    @Environment(\.paneFold) private var fold
+    @Environment(\.colorScheme) private var scheme
+    let theme: XenonTheme
+    /// The title of a page is drawn on the plain surface, so the sky stops before one beside the list and leaves one
+    /// that covers it.
+    let showsSky: Bool
+    let skyWidth: CGFloat?
+    let space: CGRect
+
+    func body(content: Content) -> some View {
+        let sheet = fold?.isGathered == true ? fold?.sheet : nil
+        // Past the safe area and the keyboard, and below the window, where a sheet has no corners.
+        let window = space.insetBy(dx: -1000, dy: -1000)
+        let card = sheet.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: window.maxY - $0.minY) } ?? window
+        content
+            .background(alignment: .topLeading) {
+                theme.surfaceCanvas.ignoresSafeArea()
+                ZStack(alignment: .topLeading) {
+                    theme.settingsCanvas
+                    theme.sheetSky(height: 176)
+                        .mask {
+                            LinearGradient(stops: [.init(color: .black, location: skyWidth == nil ? 1 : 0.6), .init(color: .clear, location: 1)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
+                        .frame(width: skyWidth)
+                        .ignoresSafeArea()
+                        .opacity(showsSky ? 1 : 0)
+                }
+                .opacity(fold?.isBare == true ? 0 : 1)
+            }
+            .clipShape(PaneCard(frame: card.offsetBy(dx: -space.minX, dy: -space.minY), radius: sheet == nil ? 0 : 38))
+            .background {
+                // The open Duo's sheet dims the page around it.
+                Color.black.opacity(sheet == nil ? 0 : scheme == .dark ? 0.48 : 0.2).ignoresSafeArea()
+            }
+    }
+}
+
+/// The edge of the panes, from the card of a sheet to the whole window.
+private struct PaneCard: Shape {
+    var frame: CGRect
+    var radius: CGFloat
+
+    var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
+        get { .init(frame.animatableData, radius) }
+        set { (frame.animatableData, radius) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path { Path(roundedRect: frame, cornerRadius: radius) }
 }
 
 /// A row that shows its page in the other half and stays marked while that page is up.
@@ -144,8 +261,24 @@ private struct PanePresenter<Item: Identifiable, Panel: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: side(folded: false), onDismiss: dismissed) { panel($0, false) }
-            .fullScreenCover(item: side(folded: true), onDismiss: dismissed) { panel($0, true) }
+            .sheet(item: side(folded: false), onDismiss: dismissed) { item in
+                // Another sheet has its own shape and never parts.
+                let parting = folds(item) ? fold : nil
+                panel(item, false)
+                    .environment(\.paneFold, fold)
+                    .opacity(parting?.isBare == true ? 0 : 1)
+                    .background {
+                        Color.clear
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { parting?.sheetMoved(to: $0) }
+                            .ignoresSafeArea()
+                    }
+                    .onAppear { parting?.sheetAppeared() }
+            }
+            .fullScreenCover(item: side(folded: true), onDismiss: dismissed) { item in
+                panel(item, true)
+                    .environment(\.paneFold, fold)
+                    .presentationBackground(.clear)
+            }
     }
 
     private func isFolded(_ item: Item) -> Bool { fold?.isFolded == true && folds(item) }
@@ -179,6 +312,11 @@ extension View {
     /// How tall a sheet can stand. Like a laptop, a Duo leaves it the lower half.
     func sheetDetents(_ detents: Set<PresentationDetent> = [.large]) -> some View {
         modifier(SheetDetents(detents: detents))
+    }
+
+    /// Keeps the presentation while a page in it holds a draft, a filter or a selection that a new one would lose.
+    func holdsFold(_ holding: Bool = true) -> some View {
+        background { if holding { FoldHold() } }
     }
 
     /// An editor or picker that opens over Settings, the Library or a page. It keeps its own way back and close.
@@ -215,13 +353,21 @@ private struct SheetDetents: ViewModifier {
 }
 
 private struct NestedPresentation: ViewModifier {
-    @Environment(\.paneFold) private var fold
-
     func body(content: Content) -> some View {
         content
+            .environment(\.paneHalf, nil)
             .environment(\.pageClose, nil)
             .environment(\.isPaneRoot, false)
             .environment(\.routesSettings, false)
+            .holdsFold()
+    }
+}
+
+private struct FoldHold: View {
+    @Environment(\.paneFold) private var fold
+
+    var body: some View {
+        Color.clear
             .onAppear { fold?.hold(true) }
             .onDisappear { fold?.hold(false) }
     }

@@ -16,11 +16,15 @@ struct LibraryView: View {
     let showing: BrowserSheet.Presentation
     /// Whether the names of the lists fill one half of a half-open Duo.
     var folded = false
-    var didRecover: () -> Void = {}
+    /// A page is up in the browser. What the Library stands on leaves too.
+    var didOpen: () -> Void = {}
 
     private var selection: BrowserSheet { showing.destination }
     private var choice: Binding<BrowserSheet> {
-        Binding { selection } set: { presentation?.destination = $0 }
+        Binding { selection } set: {
+            if $0 != selection { showing.browsing.leaveList() }
+            presentation?.destination = $0
+        }
     }
 
     var body: some View {
@@ -62,12 +66,13 @@ struct LibraryView: View {
                 .settingsPage(selection.libraryTitle)
                 .sheetSurface(theme)
         } else {
-            LibraryList(kind: selection, tab: tab, browsing: showing.browsing, selection: choice, finish: { dismiss() }, recovered: {
+            let finish = {
                 dismiss()
-                didRecover()
-            }) { url in
+                didOpen()
+            }
+            LibraryList(kind: selection, tab: tab, browsing: showing.browsing, selection: choice, close: { dismiss() }, finish: finish) { url in
                 browser.openLink(url, in: tab, prefersBundled: true)
-                dismiss()
+                finish()
             }
             .skySheet(selection.libraryTitle, theme: theme, skyHeight: selection == .recentlyClosed ? 129 : 176)
             .animation(motion, value: selection)
@@ -385,6 +390,12 @@ final class LibraryBrowsing {
     var sorting = false
 
     nonisolated init() {}
+
+    /// Another list has other rows to pick and sort.
+    func leaveList() {
+        picked = nil
+        sorting = false
+    }
 }
 
 struct LibraryList: View {
@@ -399,8 +410,9 @@ struct LibraryList: View {
     @Environment(\.pageClose) private var pageClose
     var selection: Binding<BrowserSheet>?
     private var embedded: Bool { selection != nil }
+    var close: () -> Void = {}
+    /// A row opened its page.
     var finish: () -> Void = {}
-    var recovered: () -> Void = {}
     var match: LibraryRows.Match = LibraryList.matches
     let open: (URL) -> Void
     @State private var clearing = false
@@ -664,8 +676,6 @@ struct LibraryList: View {
                     pages
                         .id(kind)
                         .transition(.opacity)
-                        // The names take the place of the picker that holds the first header below the sky.
-                        .padding(.top, pageClose == nil ? 0 : 28)
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 0) {
                                 if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
@@ -698,11 +708,6 @@ struct LibraryList: View {
                   !Task.isCancelled, request == search else { return }
             filtered = (request, rows)
         }
-        // The list below .id(kind) is replaced before it can observe a collection change.
-        .onChange(of: kind) {
-            browsing.sorting = false
-            browsing.picked = nil
-        }
         .onChange(of: browser.profile.libraryRevision) {
             browsing.picked?.keep(browser.profile.bookmarks, browser.profile.folders)
         }
@@ -722,6 +727,7 @@ struct LibraryList: View {
                 .sheetSurface(theme)
                 .nestedSheet([.medium, .large])
         }
+        .holdsFold(naming)
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
@@ -802,7 +808,7 @@ struct LibraryList: View {
                 let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
                                      symbol: "arrow.uturn.backward", url: entry.url) {
                     browser.tabManager.reopen(entry)
-                    recovered()
+                    finish()
                 }
                 if let url = entry.url, let tab {
                     row.pageActions(entry.title, url, tab: tab, finish: finish)
@@ -994,7 +1000,7 @@ struct LibraryList: View {
         }
         if embedded {
             ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
-                BrowserControl(dismissing: "Close", action: finish)
+                BrowserControl(dismissing: "Close", action: close)
             }
         }
     }

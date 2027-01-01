@@ -438,7 +438,7 @@ final class LibraryHostedTests: HostedView {
         defer { release.signal() }
         var closed = false
         let window = try host.mount(NavigationStack {
-            LibraryList(kind: .bookmarks, selection: .constant(.bookmarks), finish: { closed = true },
+            LibraryList(kind: .bookmarks, selection: .constant(.bookmarks), close: { closed = true },
                         match: { query, title, address in
                 if query == "z", title == "Page 0" {
                     started.fulfill()
@@ -489,6 +489,51 @@ final class LibraryHostedTests: HostedView {
         window = try library(folded: false)
         try await awaitElement("Page 2, page2.test", in: window)
         try await awaitNoElement("Page 0, page0.test", in: window)
+    }
+
+    /// Beside their names every list can follow another, in a Library that opened from the tab overview too.
+    func testListsBesideTheirNamesDropThePickedRowsAndReportAnOpenedPage() async throws {
+        struct Shelf: View {
+            @State var shown: BrowserSheet.Presentation?
+            let didOpen: () -> Void
+
+            var body: some View {
+                if let shown { LibraryView(presentation: $shown, showing: shown, folded: true, didOpen: didOpen) }
+            }
+        }
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([HistoryEntry(title: "Visit", url: try XCTUnwrap(URL(string: "https://visit.test")))],
+                              key: BrowserStore.Keys.history)
+        }
+        let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
+        shown.browsing.picked = BookmarkSelection()
+        var opened = false
+        let window = try host.mount(Shelf(shown: shown) { opened = true })
+        try await press("Downloads", in: window)
+        try await press("History", in: window)
+        let visit = try await control("Visit,", in: window, prefix: true)
+        XCTAssertNil(shown.browsing.picked, "History must not show the bookmarks that were picked")
+        XCTAssertTrue(visit.accessibilityActivate())
+        try await awaitCondition("the overview to hear of the page") { opened }
+    }
+
+    /// A page of Settings keeps its own filter, which a move to the other presentation would clear.
+    func testAFilteredPageStaysWhereItIsUntilTheFilterClears() async throws {
+        let fold = PaneFold()
+        let browsing = LibraryBrowsing()
+        browsing.query = "page"
+        struct Page: View {
+            @Bindable var browsing: LibraryBrowsing
+            var body: some View { NavigationStack { Form { Text("Row") }.listFilter("Search", query: $browsing.query) } }
+        }
+        let window = try hostWindow(Page(browsing: browsing).environment(\.paneFold, fold))
+        try await awaitElement("Row", in: window)
+        let size = CGSize(width: 951, height: 669)
+        fold.update(BrowserWindow(size: size, folds: true, division: CGRect(x: 455, y: 0, width: 40, height: 669)))
+        try await settledElement("Row", in: window)
+        XCTAssertFalse(fold.isFolded, "A fold must leave a filtered page in place")
+        browsing.query = ""
+        try await awaitCondition("the move after the filter cleared") { fold.isFolded }
     }
 
     func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {

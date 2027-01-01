@@ -37,7 +37,7 @@ final class SettingsUITests: BrowserUITests {
         toolbars.waitForFrame { $0.minX > fold }
 
         try setDuoPosture(.open)
-        XCTAssertFalse(result.exists, "An open Duo shows one page at a time")
+        XCTAssertTrue(settles { !result.exists }, "An open Duo shows one page at a time")
         toolbars.waitForRest()
         toolbars.buttons.firstMatch.tapAfterFold()
         XCTAssertTrue(result.appears(), "Unfolding must keep the search")

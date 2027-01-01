@@ -32,6 +32,15 @@ extension XenonTheme {
             }
             .ignoresSafeArea()
     }
+
+    /// The landscape behind the title of a sheet.
+    func sheetSky(height: CGFloat) -> some View {
+        horizon(live: true).frame(height: height)
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height / 2)
+            }
+    }
 }
 
 /// A single style for every Form in the Settings stack, including links pushed from another form.
@@ -80,6 +89,7 @@ private struct SettingsSurface: ViewModifier {
     let overSky: Bool
     @Environment(\.browserTheme) private var theme
     @Environment(\.pageClose) private var close
+    @Environment(\.paneHalf) private var paneHalf
 
     func body(content: Content) -> some View {
         content
@@ -90,8 +100,61 @@ private struct SettingsSurface: ViewModifier {
             }
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
-            .background { if !overSky { theme.settingsCanvas } }
+            .background { if !overSky, paneHalf == nil { theme.settingsCanvas } }
             .modifier(SettingHelpPresenter())
+    }
+}
+
+private struct SheetSurface: ViewModifier {
+    let theme: XenonTheme
+    @Environment(\.paneHalf) private var paneHalf
+
+    func body(content: Content) -> some View {
+        if paneHalf == nil {
+            content.presentationBackground { theme.surfaceCanvas }.sheetPlacement()
+        } else {
+            content
+        }
+    }
+}
+
+private struct SkySheet: ViewModifier {
+    let title: String?
+    let theme: XenonTheme
+    let skyHeight: CGFloat
+    @Environment(\.paneHalf) private var paneHalf
+
+    func body(content: Content) -> some View {
+        content
+            .sheetSurface(theme)
+            .scrollContentBackground(.hidden)
+            .mask {
+                // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
+                // above that edge, so rows fade in from there to 10 points below it and stay hidden behind the rest.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
+                }
+                .padding(.top, -6)
+                // Fade at the sheet's edge, not above the home indicator, where it can hide the next section's header.
+                .ignoresSafeArea(.container, edges: .bottom)
+            }
+            .background {
+                if paneHalf == nil {
+                    Color.clear
+                        .overlay(alignment: .top) { theme.sheetSky(height: skyHeight) }
+                        .ignoresSafeArea()
+                }
+            }
+            .toolbar {
+                // Beside a list the page has no sky, so it keeps the bar's own title.
+                if let title, paneHalf != .page {
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                    ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                        .ownBackground()
+                }
+            }
     }
 }
 
@@ -200,49 +263,11 @@ private struct SettingHelp: PreferenceKey {
 extension View {
     /// The scroll view's bottom safe area changes when the opening spring finishes.
     /// Anchor the landscape to the sheet itself so it travels with the whole presentation.
-    func sheetSurface(_ theme: XenonTheme) -> some View {
-        presentationBackground { theme.surfaceCanvas }.sheetPlacement()
-    }
+    func sheetSurface(_ theme: XenonTheme) -> some View { modifier(SheetSurface(theme: theme)) }
 
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
     @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
-        if let theme {
-            self
-                .sheetSurface(theme)
-                .scrollContentBackground(.hidden)
-                .mask {
-                    // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
-                    // above that edge, so rows fade in from there to 10 points below it and stay hidden behind the rest.
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
-                    }
-                    .padding(.top, -6)
-                    // Fade at the sheet's edge, not above the home indicator, where it can hide the next section's header.
-                    .ignoresSafeArea(.container, edges: .bottom)
-                }
-                .background {
-                    Color.clear
-                        .overlay(alignment: .top) {
-                            theme.horizon(live: true).frame(height: skyHeight)
-                                .overlay(alignment: .top) {
-                                    LinearGradient(colors: [theme.secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
-                                        .frame(height: skyHeight / 2)
-                                }
-                        }
-                        .ignoresSafeArea()
-                }
-                .toolbar {
-                    if let title {
-                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                        ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
-                            .ownBackground()
-                    }
-                }
-        } else {
-            self
-        }
+        if let theme { modifier(SkySheet(title: title, theme: theme, skyHeight: skyHeight)) } else { self }
     }
 
     /// A page that draws its own sky keeps the bar, without the background or the scroll edge that would veil it.
@@ -445,5 +470,6 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
         .toolbar(removing: .title)
         .navigationBarBackButtonHidden()
         .background { SettingsBackSwipe().allowsHitTesting(false) }
+        .holdsFold(searching || !query.isEmpty)
     }
 }
