@@ -38,6 +38,8 @@ const literals = [
 ];
 
 for (const [name, layout, violation, message] of [
+  ["PageHost", { owner: "BrowserWebView", indent: "  " }, "func resize() { page.takeSnapshot(with: nil) { _, _ in } }",
+    "Keep a fold independent of WebKit except for the asynchronous layout probe."],
   ["Profile", { owner: "BrowserStore", indent: "\t" }, "func late() { image.jpegData(1) }", "Defer image work and library decoding until controls are usable."],
   ["Profile", { indent: "  " }, "func late() { queue.sync { } }", "Never join storage from a scene or clear action."],
   ["SiteIcons", { indent: "\t" }, "func warm(late: Int) { fetch(late) }", "Warm icons from the device alone."],

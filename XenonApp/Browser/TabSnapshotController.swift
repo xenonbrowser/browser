@@ -209,6 +209,7 @@ final class TabSnapshotController: TabController {
     func holdPage(of webView: WKWebView, response: URL? = nil) {
         if response == nil { releaseHeldPage() }
         guard heldPage == nil, let tab, tab.hasRenderedDocument, tab.pageError == nil, webView.window != nil,
+              (webView.superview as? BrowserWebView.PageHost)?.isPageCovered != true,
               let destination = response ?? tab.dialogs.mainFrameDestination ?? webView.url else { return }
         let page = BrowserTab.publicURL(destination)
         guard page == tab.displayedPage || tab.wantsDarkPage(page, in: webView) else { return }
@@ -241,12 +242,7 @@ final class TabSnapshotController: TabController {
             releaseHeldPage()
             return false
         }
-        picture.frame = webView.frame
-        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
-        picture.isUserInteractionEnabled = true
-        picture.accessibilityElementsHidden = true
-        host.insertSubview(picture, aboveSubview: webView)
+        BrowserWebView.PageHost.place(picture, above: webView, in: host)
         let limit = heldPageWaitsForPictures || live ? 1000 : 300
         heldPageDeadline = Task { [weak self, clock = tab.clock] in
             do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }

@@ -840,6 +840,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// The page moves between the displays with its scene active, and iOS can end its process on the way.
     func noteFolding() {
+        (displayedWebView?.superview as? BrowserWebView.PageHost)?.foldingTab = self
         guard hasRenderedDocument else { return }
         processAtRisk = true
         processRiskGrace?.cancel()

@@ -206,8 +206,7 @@ extension BrowserTab {
         let (zoom, offset) = (scroll.zoomScale, scroll.contentOffset)
         // WebKit reports sizes from the page's own process. Just after a load, a rotation or a resize they still
         // describe the layout before it, or none. A snapshot returns once the page has drawn at its current size.
-        let drawn = WKSnapshotConfiguration()
-        drawn.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let drawn = WKSnapshotConfiguration.layoutProbe
         _ = try await view.takeSnapshot(configuration: drawn)
         guard current() else { throw CancellationError() }
         /// A snapshot acknowledges the new viewport even if an inner scroller disappeared
@@ -365,6 +364,15 @@ extension BrowserTab {
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             root.present(alert, animated: true)
         }
+    }
+}
+
+extension WKSnapshotConfiguration {
+    /// Wait for WebKit to draw the current viewport without copying the whole page.
+    static var layoutProbe: WKSnapshotConfiguration {
+        let probe = WKSnapshotConfiguration()
+        probe.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        return probe
     }
 }
 

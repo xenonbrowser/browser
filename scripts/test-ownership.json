@@ -465,6 +465,10 @@
       "XenonTests/EdgeToolbarHostedTests/testHiddenToolbarsLeaveTheHostPillAboveASitesHeader",
       "XenonTests/SessionViewportTests/testAHostPillHoldsAFixedHeaderBelowItInALowerPaneUntilTapped"
     ],
+    "foldCover": [
+      "XenonTests/ViewportHostedTests/testFoldingHidesTheOldWidthUntilThePageDraws",
+      "XenonTests/ViewportHostedTests/testFoldCoverExpiresWhileThePageIsStillBlocked"
+    ],
     "duoResize": [
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnAddressKeyboard",
@@ -835,6 +839,7 @@
       "@pagePrint"
     ],
     "Browser/PageOutput": [
+      "@foldCover",
       "@pagePrint",
       "@privateShare",
       "XenonTests/PageToolsHostedTests/testCopyLinkStaysOnDeviceOnlyInPrivateTabs",
@@ -1045,6 +1050,7 @@
       "@widgetTheme"
     ],
     "Browser/BrowserTab": [
+      "@foldCover",
       "@troubleshooting",
       "@backForward",
       "XenonTests/SessionAppearanceTests/testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance",
@@ -1119,6 +1125,7 @@
       "@pageQuestions"
     ],
     "Browser/TabSnapshotController": [
+      "@foldCover",
       "XenonTests/BrowserSessionTests/testPostUncoverDiagnosticsOnlyDescribeXenonPagesWithoutSignInDetails",
       "@tabs",
       "@pageAttachment",
@@ -1147,6 +1154,7 @@
       "@translatedListen"
     ],
     "Browser/BrowserWebView": [
+      "@foldCover",
       "@pageAccessibility",
       "XenonTests/ViewportHostedTests/testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck",
       "@pageViewport",
