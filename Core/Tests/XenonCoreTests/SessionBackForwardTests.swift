@@ -137,18 +137,17 @@ extension BrowserSessionTests {
     }
 
     func testReopeningATabNeverSendsItsFormAgain() async throws {
-        let site = try LocalPageFixture { path in ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8)) }
-        func sent() -> Int { site.submissions("/sent").filter { $0.hasPrefix("POST") }.count }
+        let site = try formSite()
         for later in [false, true] {
             let (_, browser, screen) = try await backForwardWindow()
             let tab = browser.tabManager.newTab(url: try site.url("/page"))
             await completedNavigation(of: tab) { self.show(tab, on: screen) }
-            let before = sent()
+            let before = posts(to: site)
             await completedNavigation(of: tab) {
                 tab.loadedWebView?.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
             }
             if later { try await completedNavigation(of: tab) { tab.load(try site.url("/later")) } }
-            XCTAssertEqual(sent(), before + 1)
+            XCTAssertEqual(posts(to: site), before + 1)
             browser.tabManager.close(tab)
             browser.tabManager.undoClose()
             let reopened = try XCTUnwrap(browser.tabManager.selectedTab)
@@ -156,9 +155,56 @@ extension BrowserSessionTests {
             XCTAssertEqual(reopened.url?.path, later ? "/later" : "/sent")
             // With a page after the form's answer, Back could reach that answer.
             if reopened.canGoBack { await completedNavigation(of: reopened) { reopened.goBack() } }
-            XCTAssertEqual(sent(), before + 1, later ? "Back sent the form again" : "Reopening sent the form again")
+            XCTAssertEqual(posts(to: site), before + 1, later ? "Back sent the form again" : "Reopening sent the form again")
             await browser.tabManager.noteLeaving().value
         }
+    }
+
+    func testBackAndForwardInAnUnloadedTabNeverSendAFormAgain() async throws {
+        let site = try formSite()
+        let (_, browser, screen) = try await backForwardWindow()
+        let tab = try await unloadedTab(sendingAFormTo: site, in: browser, on: screen)
+        func assertEnded(line: UInt = #line) {
+            XCTAssertEqual(tab.pageError?.kind, .crashed, line: line)
+            XCTAssertEqual(tab.url?.path, "/sent", line: line)
+            XCTAssertEqual(posts(to: site), 1, "The form was sent again", line: line)
+        }
+        await failing(tab) { tab.goBack() }
+        assertEnded()
+        XCTAssertTrue(tab.canGoForward, "The page after the form's answer is ahead")
+        guard await completedNavigation(of: tab, action: { tab.goBack() }) else { return }
+        XCTAssertEqual(tab.url?.path, "/page", "Another Back opens the page before the form's answer")
+        await failing(tab) { tab.goForward() }
+        assertEnded()
+        // WebKit goes back to the page under the error once its process hears the refusal.
+        let view = try XCTUnwrap(tab.loadedWebView)
+        try await rendered("WebKit is back at the page") { view.backForwardList.currentItem?.url.path == "/page" }
+        tab.goBack()
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(tab.url?.path, "/page")
+        XCTAssertFalse(view.isLoading, "The page is still there, so nothing loads")
+        await failing(tab) { tab.goForward() }
+        assertEnded()
+        guard await completedNavigation(of: tab, action: { tab.goForward() }) else { return }
+        XCTAssertEqual(tab.url?.path, "/later", "Another Forward opens the page after it")
+        XCTAssertEqual(posts(to: site), 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testAnUnloadedTabWithASentFormStillSendsWhatThePersonAsksFor() async throws {
+        let site = try formSite()
+        let (_, browser, screen) = try await backForwardWindow()
+        let tab = try await unloadedTab(sendingAFormTo: site, in: browser, on: screen)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: { view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil) }) else { return }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(posts(to: site), 2, "A new form is sent")
+        tab.reload()
+        let question = try XCTUnwrap(tab.formReload)
+        guard await completedNavigation(of: tab, action: { tab.answerFormReload(question, send: true) }) else { return }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(posts(to: site), 3, "Send Again sends it")
+        await browser.tabManager.noteLeaving().value
     }
 
     func testEveryRemovalDeletesTheFileAndLeavingDoesNotWriteItAgain() async throws {
@@ -368,6 +414,30 @@ extension BrowserSessionTests {
         try LocalPageFixture { path in
             ("text/html", Data("<meta name='viewport' content='width=device-width'><title>\(path)</title><body style='margin:0;height:4000px'>\(path)".utf8))
         }
+    }
+
+    private func formSite() throws -> LocalPageFixture {
+        try LocalPageFixture { path in ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8)) }
+    }
+
+    private func posts(to site: LocalPageFixture) -> Int { site.submissions("/sent").filter { $0.hasPrefix("POST") }.count }
+
+    /// A tab at `/later`, with the answer to the form on `/page` behind it, that gave up its web view and came back.
+    private func unloadedTab(sendingAFormTo site: LocalPageFixture, in browser: BrowserStore, on screen: UIWindow) async throws -> BrowserTab {
+        let tab = browser.tabManager.newTab(url: try site.url("/page"))
+        await completedNavigation(of: tab) { self.show(tab, on: screen) }
+        await completedNavigation(of: tab) {
+            tab.loadedWebView?.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        }
+        try await completedNavigation(of: tab) { tab.load(try site.url("/later")) }
+        tab.evictPage()
+        XCTAssertNil(tab.loadedWebView)
+        await completedNavigation(of: tab) {
+            self.show(tab, on: screen)
+            browser.returnToForeground()
+        }
+        XCTAssertEqual(tab.loadedWebView?.backForwardList.backList.map(\.url.path), ["/page", "/sent"])
+        return tab
     }
 
     private func show(_ tab: BrowserTab, on screen: UIWindow) {
