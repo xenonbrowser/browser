@@ -432,7 +432,7 @@ final class BrowserProfiles: ObservableObject {
         let defaults = preferences(for: id)
         let profile = BrowserStore.Profile(
             id: id, updates: original.updates, defaults: defaults, cachesDirectory: cache, supportsMultipleScenes: original.supportsMultipleScenes,
-            kagiSession: credentials(id), websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
+            kagiSession: credentials(id), network: original.network, websiteDataStore: WKWebsiteDataStore(forIdentifier: id),
             siteIcons: SiteIcons(directory: cache.appending(path: "SiteIcons")), support: original.support,
             filterLists: original.filterLists.separate(
                 defaults: defaults, directory: root.appending(path: "FilterLists"),

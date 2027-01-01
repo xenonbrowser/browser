@@ -72,7 +72,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether the controls stand on their other edges for a moment, clear of what they rest over. Their stored
     /// places stay as they are; the next page brings them back there.
     @Published var controlsAside = false
-    /// A load that ended without its page. Only the person asks for that address again.
+    /// A load that ended without its page. Only the person asks for that address again, unless it `retriesByItself`.
     private struct FailedNavigation {
         /// Nil when nothing went wrong: a first load that was stopped, became a download or had an empty reply.
         /// The tab stays empty at its address.
@@ -81,8 +81,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let previousPage: URL?
         /// The step this error stands at, when WebKit's own list went back to the page under it.
         var step: WKBackForwardListItem?
+        /// The step back or forward that failed. A retry of its address alone would drop the pages ahead of it.
+        let failedStep: WKBackForwardListItem?
+        /// The page could not be reached, and asking for it again sends nothing. Xenon may retry it by itself.
+        let retriesByItself: Bool
+        /// The connection may have returned since. The page is asked for once, now or when its tab is next shown.
+        var retryIsDue = false
     }
     @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBackAndForward() } }
+    /// Counts retries of a failure page, so the page leaves with the controls' motion.
+    @Published private(set) var failureRetries = 0
+    /// The failure page's game is running. Only the person ends it.
+    var isPlayingIonDrift = false
     private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { pageError?.rawMessage }
@@ -865,6 +875,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else if !snapshots.hasDrawn, url != nil, loadedWebView != nil, failedNavigation == nil {
             snapshots.startCoverDeadline()
         }
+        retryFailureIfDue()
+    }
+
+    /// Xenon came back to the front, or the device has a network again.
+    func connectionMayHaveReturned() {
+        guard failedNavigation?.retriesByItself == true, !isPlayingIonDrift else { return }
+        failedNavigation?.retryIsDue = true
+        retryFailureIfDue()
+    }
+
+    private func retryFailureIfDue() {
+        guard failedNavigation?.retryIsDue == true, !isSceneBackgrounded(), isDisplayedInWindow(), !isPrivateLocked()
+        else { return }
+        retryFailedNavigation()
     }
 
     private func startProcessRiskGrace() {
@@ -955,6 +979,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         picked: Bool = true,
         addressInput: String? = nil,
         searchQuery: String? = nil,
+        step: WKBackForwardListItem? = nil,
         followsProcessLoss: Bool = false
     ) {
         retireNavigation()
@@ -978,7 +1003,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         faviconURL = nil
         failedNavigation = nil
         pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit,
-                                  followsProcessLoss: followsProcessLoss)
+                                  step: step, followsProcessLoss: followsProcessLoss)
         resumePendingLoad()
     }
 
@@ -1323,6 +1348,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         track(navigation, restoring: !countsAsVisit, picked: displayedPage)
         reloadsByAddress = cutShort
     }
+
+    /// Asking again for the load under way would send a form again. A link from a form's answer is an ordinary load
+    /// until its own page replaces that answer.
+    private var repeatsForm: Bool { submittingForm || committed && loadedFromForm }
 
     /// The step back or forward under way to an address. WebKit selects its entry before the page arrives.
     private func historyStep(to address: URL) -> WKBackForwardListItem? {
@@ -1827,8 +1856,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         attemptedProcessRecovery = false
         processReload = nil
         clearBackgroundSuspension()
+        failureRetries += 1
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
-                  addressInput: addressInput, searchQuery: pendingSearchQuery)
+                  addressInput: addressInput, searchQuery: pendingSearchQuery, step: failedNavigation?.failedStep)
         recovering = false
     }
 
@@ -1865,7 +1895,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 title = host
             }
         }
-        failedNavigation = FailedNavigation(error: error, previousPage: previous == destination ? nil : previous)
+        failedNavigation = FailedNavigation(
+            error: error,
+            previousPage: previous == destination ? nil : previous,
+            failedStep: provisional && !repeatsForm ? destination.flatMap(historyStep) : nil,
+            retriesByItself: [.offline, .timedOut].contains(error?.kind) && !repeatsForm
+        )
         controls = .shown
         snapshots.clearLaunchPicture()
         snapshots.revealPage()
@@ -2332,8 +2367,7 @@ extension BrowserTab: WKNavigationDelegate {
     private func deferOrRetryFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
         guard isSceneBackgrounded() || navigationSuspendedInBackground || (!committed && Self.isConnectionDrop(error)),
               Self.isBackgroundTransientError(error),
-              // A link from a form's answer is an ordinary load until its own page replaces that answer.
-              !submittingForm, !(committed && loadedFromForm),
+              !repeatsForm,
               !isPrivateLocked(),
               canKeepPage,
               let destination,

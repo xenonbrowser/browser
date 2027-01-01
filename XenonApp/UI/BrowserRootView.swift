@@ -987,12 +987,16 @@ private struct BrowserPage: View {
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }
-            if let error = tab.pageError {
-                PageErrorView(tab: tab, error: error, margins: margins)
-                    .id(tab.id)
-                    .browserPageFrame(size, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
-                                      showTabs: showTabs)
+            ZStack {
+                if let error = tab.pageError {
+                    PageErrorView(tab: tab, error: error, margins: margins)
+                        .id(tab.id)
+                        .browserPageFrame(size, topInset: bleed.top, clearsWindowControls: clearsWindowControls,
+                                          showTabs: showTabs)
+                        .transition(.asymmetric(insertion: .opacity.animation(motion), removal: .opacity))
+                }
             }
+            .animation(motion, value: tab.failureRetries)
         }
         .overlay(alignment: .topLeading) { PageLoadIndicator(tab: tab, waiting: tab.holdsLoad) }
     }

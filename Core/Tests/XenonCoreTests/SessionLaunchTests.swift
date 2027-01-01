@@ -1629,6 +1629,173 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
+    func testAFailurePageLoadsAgainWhenXenonReturnsToTheFront() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let page = try local.url("/page")
+        func visits() -> Int? { browser.profile.history.first { $0.url == page }?.visitCount }
+        guard await completedNavigation(of: tab, action: tab.reload) else { return }
+        XCTAssertEqual(visits(), 2)
+        tab.reload()
+        fail(tab, at: page)
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        guard await completedNavigation(of: tab, action: {
+            browser.noteBackgrounding()
+            XCTAssertNotNil(tab.pageError, "Nothing loads in the background")
+            browser.returnToForeground()
+            XCTAssertNil(tab.pageError, "The return to the front retries the page")
+        }) else { return }
+        XCTAssertEqual(tab.url, page)
+        XCTAssertEqual(local.count("/page"), 3)
+        XCTAssertEqual(visits(), 3, "A reload counts once, whether or not it failed first")
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testAFailurePageLoadsAgainOncePerReturnOfTheNetwork() async throws {
+        let network = NetworkPath()
+        let (browser, tab, local) = try await foldingPage(network: network)
+        defer { withExtendedLifetime(local) {} }
+        let next = try local.url("/next")
+        func networkReturns() {
+            network.note(usable: false)
+            network.note(usable: true)
+        }
+        tab.load(next)
+        fail(tab, at: next, as: .timedOut)
+        XCTAssertEqual(tab.pageError?.kind, .timedOut)
+        network.note(usable: true)
+        XCTAssertNotNil(tab.pageError, "The network never went away")
+        networkReturns()
+        XCTAssertNil(tab.pageError)
+        fail(tab, at: next)
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        browser.tabManager.resumeDisplayedTabs()
+        network.note(usable: true)
+        XCTAssertNotNil(tab.pageError, "A failed retry waits for the next return")
+        XCTAssertNil(tab.currentNavigation)
+
+        networkReturns()
+        XCTAssertNil(tab.pageError)
+        fail(tab, at: next)
+        guard await completedNavigation(of: tab, action: networkReturns) else { return }
+        XCTAssertEqual(tab.url, next)
+        XCTAssertEqual(local.count("/next"), 1)
+        XCTAssertEqual(browser.profile.history.first { $0.url == next }?.visitCount, 1, "The page the person opened is visited once")
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testAHiddenFailurePageLoadsAgainOnceItIsShown() async throws {
+        let network = NetworkPath()
+        let (browser, tab, local) = try await foldingPage(network: network)
+        defer { withExtendedLifetime(local) {} }
+        let next = try local.url("/next")
+        tab.load(next)
+        fail(tab, at: next)
+        let other = browser.tabManager.newTab()
+        network.note(usable: false)
+        network.note(usable: true)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertNotNil(tab.pageError, "A hidden tab waits to be shown")
+        XCTAssertNil(tab.currentNavigation)
+
+        browser.tabManager.select(tab)
+        XCTAssertNil(tab.pageError)
+        fail(tab, at: next)
+        browser.tabManager.select(other)
+        browser.tabManager.select(tab)
+        XCTAssertNotNil(tab.pageError, "Both returns together allow one retry")
+
+        browser.tabManager.select(other)
+        network.note(usable: false)
+        network.note(usable: true)
+        guard await completedNavigation(of: tab, action: { browser.tabManager.select(tab) }) else { return }
+        XCTAssertEqual(local.count("/next"), 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testOnlyAPageThatCouldNotBeReachedLoadsAgainByItself() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let next = try local.url("/next")
+        func returnToFront() {
+            browser.noteBackgrounding()
+            browser.returnToForeground()
+        }
+        let ended = NSError(domain: WKError.errorDomain, code: WKError.webContentProcessTerminated.rawValue)
+        for (error, kind) in [(URLError(.serverCertificateUntrusted) as NSError, PageErrorKind.certificate), (ended, .crashed)] {
+            tab.load(next)
+            fail(tab, at: next, with: error)
+            returnToFront()
+            XCTAssertEqual(tab.pageError?.kind, kind)
+        }
+
+        tab.load(next)
+        fail(tab, at: next)
+        tab.isPlayingIonDrift = true
+        returnToFront()
+        XCTAssertNotNil(tab.pageError, "The game goes on")
+        tab.isPlayingIonDrift = false
+        returnToFront()
+        XCTAssertNil(tab.pageError)
+        fail(tab, at: next)
+
+        let stopped = browser.tabManager.newTab(url: next)
+        _ = stopped.displayWebView()
+        XCTAssertTrue(stopped.stop())
+        returnToFront()
+        XCTAssertNil(stopped.currentNavigation, "A load the person stopped stays stopped")
+        XCTAssertEqual(local.count("/next"), 0)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testADroppedFormIsNotSentAgainWhenXenonReturnsToTheFront() async throws {
+        let (browser, tab, site) = try await heldPage()
+        let view = try XCTUnwrap(tab.loadedWebView)
+        try await loseConnection(of: tab, to: "/sent", on: site) {
+            view.evaluateJavaScript("document.forms[0].submit()", completionHandler: nil)
+        }
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        XCTAssertNil(tab.currentNavigation)
+        XCTAssertEqual(site.pages.submissions("/sent").map { $0.prefix(4) }, ["POST"])
+        view.stopLoading()
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testALockedPrivateFailurePageLoadsAgainOnlyOnceUnlocked() async throws {
+        let (browser, tab, site) = try await heldPage(isPrivate: true)
+        await browser.privacy.setPrivateLock(true)
+        let next = try site.pages.url("/next")
+        tab.load(next)
+        fail(tab, at: next)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(tab.isPrivateLocked())
+        XCTAssertNotNil(tab.pageError, "A locked tab asks for nothing")
+        XCTAssertNil(tab.currentNavigation)
+        await browser.privacy.unlockPrivate()
+        XCTAssertNil(tab.pageError, "Unlocking shows the tab")
+        try await rendered("the page after the unlock") { tab.finished && tab.url == next }
+        XCTAssertEqual(site.pages.count("/next"), 1)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    /// Ends the load under way before its request leaves.
+    private func fail(_ tab: BrowserTab, at address: URL, as code: URLError.Code = .notConnectedToInternet) {
+        fail(tab, at: address, with: URLError(code) as NSError)
+    }
+
+    private func fail(_ tab: BrowserTab, at address: URL, with error: NSError) {
+        guard let view = tab.loadedWebView, let navigation = tab.currentNavigation else {
+            return XCTFail("No load is under way")
+        }
+        tab.webView(view, didFailProvisionalNavigation: navigation, withError:
+            NSError(domain: error.domain, code: error.code, userInfo: [NSURLErrorFailingURLErrorKey: address]))
+        view.stopLoading()
+    }
+
     /// A tab at `/page` of a site that can hold a request.
     private func heldPage(isPrivate: Bool = false) async throws -> (BrowserStore, BrowserTab, HeldSite) {
         let fixture = try BrowserFixture()
@@ -1643,7 +1810,8 @@ extension BrowserSessionTests {
     }
 
     /// Reports that the load `action` starts lost its connection, while the site still holds its request.
-    func loseConnection(of tab: BrowserTab, to path: String, on site: HeldSite, action: () -> Void) async throws {
+    func loseConnection(of tab: BrowserTab, to path: String, on site: HeldSite,
+                        as code: URLError.Code = .networkConnectionLost, action: () -> Void) async throws {
         let before = site.pages.count(path), last = tab.currentNavigation
         site.hold(path)
         defer { site.release() }
@@ -1655,7 +1823,7 @@ extension BrowserSessionTests {
         // A hidden tab's retry waits to be shown, so nothing else ends the request the site holds.
         if !tab.isDisplayedInWindow() { view.stopLoading() }
         tab.webView(view, didFailProvisionalNavigation: tab.currentNavigation,
-                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: address]))
+                    withError: URLError(code, userInfo: [NSURLErrorFailingURLErrorKey: address]))
     }
 
     func testReturningToWorkRecoversOnlyThePageWhoseProcessEnded() async throws {
@@ -2189,13 +2357,14 @@ extension BrowserSessionTests {
             contentWorld: .defaultClient)
     }
 
-    private func foldingPage() async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
+    private func foldingPage(network: NetworkPath = NetworkPath()) async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
         let fixture = try BrowserFixture()
         addTeardownBlock { fixture.remove() }
         let local = try LocalPageFixture { path in
             ("text/html", Data("<title>\(path)</title><form method='post' action='/sent'></form>".utf8))
         }
-        let browser = await fixture.browser()
+        let browser = fixture.launch(network: network)
+        await browser.tabManager.finishRestoration()
         await browser.privacy.prepareContentRules()
         let tab = browser.tabManager.newTab(url: try local.url("/page"))
         await completedNavigation(of: tab) { _ = tab.displayWebView() }

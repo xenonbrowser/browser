@@ -45,6 +45,7 @@ final class BrowserStore {
         }
 
         @ObservationIgnored private var memoryWarnings: AnyCancellable?
+        @ObservationIgnored private var networkReturns: AnyCancellable?
         @ObservationIgnored private var trimGeneration = 0
 
         /// The profile owns every window, including workspaces parked by a profile switch
@@ -557,6 +558,7 @@ final class BrowserStore {
         let supportsMultipleScenes: Bool
         let kagiSession: KagiSession
         let clock: any Clock<Duration>
+        let network: NetworkPath
         let websiteDataStore: WKWebsiteDataStore
         let siteIcons: SiteIcons
         let support: SupportStore
@@ -623,6 +625,7 @@ final class BrowserStore {
             supportsMultipleScenes: Bool,
             kagiSession: KagiSession = .device,
             clock: any Clock<Duration> = ContinuousClock(),
+            network: NetworkPath = .shared,
             websiteDataStore: WKWebsiteDataStore = .default(),
             siteIcons: SiteIcons = .shared,
             support: SupportStore = .shared,
@@ -644,6 +647,7 @@ final class BrowserStore {
             self.supportsMultipleScenes = supportsMultipleScenes
             self.kagiSession = kagiSession
             self.clock = clock
+            self.network = network
             self.websiteDataStore = websiteDataStore
             downloads.websiteDataStore = websiteDataStore
             self.siteIcons = siteIcons
@@ -722,6 +726,9 @@ final class BrowserStore {
             #endif
             memoryWarnings = NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
                 .sink { [weak self] _ in self?.trimBackgroundTabs(memoryWarning: true) }
+            networkReturns = network.returned.sink { [weak self] in
+                for window in self?.windows.allObjects ?? [] { window.connectionMayHaveReturned() }
+            }
             updateAdultSites()
             downloads.finished = { [weak self] source in
                 guard let self, !PrivacyController.isUnrecorded(source?.host, manual: unrecordedSites,
@@ -2012,7 +2019,12 @@ final class BrowserStore {
                 tab.clearBackgroundSuspension()
             }
             tabManager.resumeDisplayedTabs()
+            connectionMayHaveReturned()
         }
+    }
+
+    func connectionMayHaveReturned() {
+        for tab in tabManager.tabs { tab.connectionMayHaveReturned() }
     }
 
     /// Where the hinge of an iPhone Duo last counted as moved, in degrees.

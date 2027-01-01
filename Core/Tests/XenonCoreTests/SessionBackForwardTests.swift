@@ -224,6 +224,20 @@ extension BrowserSessionTests {
         XCTAssertEqual(list.currentItem?.url.path, "/one")
         XCTAssertEqual(list.backList.map(\.url.path), [])
         XCTAssertEqual(list.forwardList.map(\.url.path), ["/two", "/three"])
+
+        // The failure page's retry is the same step.
+        tab.evictPage()
+        guard await completedNavigation(of: tab, action: display) else { return }
+        try await loseConnection(of: tab, to: "/two", on: site, as: .notConnectedToInternet) { tab.goForward() }
+        XCTAssertEqual(tab.pageError?.kind, .offline)
+        guard await completedNavigation(of: tab, action: {
+            browser.noteBackgrounding()
+            browser.returnToForeground()
+        }) else { return }
+        list = try XCTUnwrap(tab.loadedWebView).backForwardList
+        XCTAssertEqual(list.currentItem?.url.path, "/two")
+        XCTAssertEqual(list.backList.map(\.url.path), ["/one"])
+        XCTAssertEqual(list.forwardList.map(\.url.path), ["/three"])
         await browser.tabManager.noteLeaving().value
     }
 
