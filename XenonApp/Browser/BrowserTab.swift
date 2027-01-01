@@ -2407,8 +2407,11 @@ extension BrowserTab: WKNavigationDelegate {
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
-        guard !Self.blocksNavigation(to: url) else { return (.cancel, preferences) }
-        if url.scheme?.lowercased() == "blob" {
+        // A page may fill its frames with content it made. The same address may not replace the page itself.
+        let fillsFrame = navigationAction.targetFrame?.isMainFrame == false && !navigationAction.shouldPerformDownload
+            && ["data", "blob"].contains(url.scheme?.lowercased())
+        guard fillsFrame || !Self.blocksNavigation(to: url) else { return (.cancel, preferences) }
+        if !fillsFrame, url.scheme?.lowercased() == "blob" {
             // Only WebKit's first load of the document the opener gave this new window.
             guard openerID != nil, documents == 0, ownLoad == url,
                   navigationAction.targetFrame?.isMainFrame == true else { return (.cancel, preferences) }
@@ -2465,7 +2468,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         // Xenon's own loads have no source frame. One loaded again below is still going where the person asked.
         let picked = (navigationAction.sourceFrame as WKFrameInfo?) == nil ? pickedAddress : nil
-        guard Self.canDisplay(url) else {
+        guard fillsFrame || Self.canDisplay(url) else {
             // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
             // frame nil for a load Xenon starts.
             if (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame != false,

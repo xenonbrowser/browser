@@ -2281,6 +2281,31 @@ extension BrowserSessionTests {
         XCTAssertNil(source.popUps.blockedPopUps.noticeID)
     }
 
+    func testPageShowsTheDataAndBlobFramesItMakes() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data(#"""
+            <body><script>
+            const heard = [], says = kind => `<script>parent.postMessage('${kind}', '*')<\/script>`;
+            addEventListener('message', event => { heard.push(event.data); document.title = heard.sort().join(' '); });
+            const show = address => Object.assign(document.body.appendChild(document.createElement('iframe')), address);
+            show({src: 'data:text/html,' + encodeURIComponent(says('data'))});
+            show({src: URL.createObjectURL(new Blob([says('blob')], {type: 'text/html'}))});
+            show({srcdoc: says('srcdoc')});
+            </script>
+            """#.utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        let heard = XCTKVOExpectation(keyPath: "title", object: view, expectedValue: "blob data srcdoc")
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        _ = await XCTWaiter().fulfillment(of: [heard], timeout: 15)
+        XCTAssertEqual(view.title, "blob data srcdoc", "Frames whose scripts reached the page")
+        XCTAssertEqual(tab.url, page)
+    }
+
     func testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

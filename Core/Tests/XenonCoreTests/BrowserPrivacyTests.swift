@@ -150,6 +150,12 @@ final class BrowserPrivacyTests: XCTestCase {
             (BrowserEntry.link("private").absoluteString, "const a = document.createElement('a'); a.href = address; a.click()"),
             ("data:text/plain,example", "location.href = address"),
             (blobAddress, "location.href = address"),
+            ("data:text/plain,example", "const a = document.createElement('a'); a.href = address; a.click()"),
+            (blobAddress, "const a = document.createElement('a'); a.href = address; a.click()"),
+            ("data:text/plain,example", "const a = frames[0].document.links[0]; a.href = address; a.click()"),
+            ("data:text/plain,example", "const a = frames[0].document.createElement('a'); a.href = address; a.download = 'a.txt'; a.click()"),
+            (BrowserEntry.link("private").absoluteString, "frames[0].location.href = address"),
+            ("xenon://private", "frames[0].location.href = address"),
             ("https://other.test/frame", "const a = frames[0].document.links[0]; a.href = address; a.click()"),
         ] {
             let capture = NavigationCapture()
@@ -163,6 +169,29 @@ final class BrowserPrivacyTests: XCTestCase {
             handed.removeAll()
             XCTAssertNil(tab.linkPrompt, address)
         }
+    }
+
+    /// WebKit refuses a website's file frame by itself and asks Xenon only about one on a local page.
+    func testAFrameCannotOpenAFile() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        view.navigationDelegate = nil
+        defer { view.navigationDelegate = tab }
+        view.loadHTMLString("<title>Local</title>", baseURL: URL(fileURLWithPath: "/"))
+        guard await pageProcessAnswers(view) else { return }
+        try await rendered("Local page") { view.title == "Local" && !view.isLoading }
+        let capture = NavigationCapture()
+        capture.policyTab = tab
+        capture.matchingScheme = "file"
+        view.navigationDelegate = capture
+        _ = try await view.evaluateJavaScript("document.body.appendChild(document.createElement('iframe')).src = 'file:///private/note'")
+        await fulfillment(of: [capture.captured], timeout: 15)
+        XCTAssertEqual(capture.action?.request.url?.absoluteString, "file:///private/note")
+        XCTAssertEqual(capture.action?.targetFrame?.isMainFrame, false)
+        XCTAssertEqual(capture.policy, .cancel)
     }
 
     func testOnlyXenonCanEnterTheBundledChangelog() async throws {
@@ -1594,6 +1623,33 @@ final class BrowserPrivacyTests: XCTestCase {
         await completedNavigation(of: privateTab) { browser.privacy.refreshPrivacy() }
         XCTAssertEqual(local.count("/allowed.png?slot=private"), 4)
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 2)
+    }
+
+    func testAdRulesReachAPagesDataFrame() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (local, filters) = try imageRuleFixture(fixture)
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.privacy.prepareContentRules()
+        XCTAssertEqual(browser.profile.preferences.privacy.shieldLevel, .standard)
+        let page = try local.url("/front")
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let view = tab.displayWebView()
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        let answer = try await underHostCeiling("The data frame asked for its images") {
+            try await view.callAsyncJavaScript(#"""
+                const answer = new Promise(done => addEventListener('message', event => done(event.data), {once: true}));
+                document.body.appendChild(document.createElement('iframe')).src = 'data:text/html,' + encodeURIComponent(`<script>
+                  const ask = path => new Promise(done => Object.assign(new Image(),
+                    {onload: () => done(path + ' loaded'), onerror: () => done(path + ' blocked'), src: '${location.origin}' + path}));
+                  Promise.all(['/blocked.png?slot=frame', '/allowed.png?slot=frame'].map(ask)).then(all => parent.postMessage(all, '*'));
+                <\/script>`);
+                return await answer;
+                """#, arguments: [:], contentWorld: .page) as? [String]
+        }
+        XCTAssertEqual(answer, ["/blocked.png?slot=frame blocked", "/allowed.png?slot=frame loaded"])
+        XCTAssertEqual(local.count("/blocked.png?slot=frame"), 0)
+        XCTAssertEqual(local.count("/allowed.png?slot=frame"), 1)
     }
 
     /// The private Block Ads and Trackers switch covers the downloaded lists. Every other protection has its own switch.
