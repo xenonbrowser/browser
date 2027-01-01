@@ -2043,7 +2043,11 @@ extension BrowserSessionTests {
         await browser.tabManager.noteLeaving().value
     }
 
-    func testFoldingNeverSendsAFormAgain() async throws {
+    func testFoldingNeverSendsAFormAgain() async throws { try await checkFormIsSentOnce(folding: true) }
+
+    func testALostFormResultOnScreenNeverSendsTheFormAgain() async throws { try await checkFormIsSentOnce(folding: false) }
+
+    private func checkFormIsSentOnce(folding: Bool) async throws {
         let (browser, tab, local) = try await foldingPage()
         defer { withExtendedLifetime(local) {} }
         let view = try XCTUnwrap(tab.loadedWebView)
@@ -2052,7 +2056,7 @@ extension BrowserSessionTests {
         }) else { return }
         XCTAssertEqual(local.count("/sent"), 1)
 
-        browser.noteHinge(from: 0, to: 20)
+        if folding { browser.noteHinge(from: 0, to: 20) }
         tab.webViewWebContentProcessDidTerminate(view)
         XCTAssertEqual(tab.pageError?.kind, .crashed)
         XCTAssertFalse(view.isLoading)
@@ -2065,10 +2069,123 @@ extension BrowserSessionTests {
         defer { withExtendedLifetime(local) {} }
         // Half open on a table, the hinge still reports small changes.
         for (old, new) in [(90.0, 94.0), (94.0, 89.0), (89.0, 93.0)] { browser.noteHinge(from: old, to: new) }
-        tab.webViewWebContentProcessDidTerminate(try XCTUnwrap(tab.loadedWebView))
+        let view = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: { tab.webViewWebContentProcessDidTerminate(view) }) else { return }
+        XCTAssertNil(tab.pageError, "A page on screen reloads once before its error shows")
+        XCTAssertEqual(local.count("/page"), 2)
+        XCTAssertEqual(browser.profile.history.first(where: { $0.url == tab.url })?.visitCount, 1)
+
+        tab.webViewWebContentProcessDidTerminate(view)
         XCTAssertEqual(tab.pageError?.kind, .crashed)
-        XCTAssertEqual(local.count("/page"), 1)
+        XCTAssertEqual(tab.standIn.failures, [.crashed])
+        XCTAssertEqual(local.count("/page"), 2)
         await browser.tabManager.noteLeaving().value
+    }
+
+    func testFollowingALinkLetsTheNextPageReloadToo() async throws {
+        let (browser, tab, local) = try await foldingPage()
+        defer { withExtendedLifetime(local) {} }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        guard await completedNavigation(of: tab, action: { tab.webViewWebContentProcessDidTerminate(view) }),
+              await completedNavigation(of: tab, action: {
+                  view.evaluateJavaScript("""
+                      const link = document.createElement('a');
+                      link.href = '/next';
+                      document.body.append(link);
+                      link.click()
+                      """, completionHandler: nil)
+              }),
+              await completedNavigation(of: tab, action: { tab.webViewWebContentProcessDidTerminate(view) }) else { return }
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(local.count("/next"), 2)
+        await browser.tabManager.noteLeaving().value
+    }
+
+    func testAPageLostOnScreenReloadsWhereItWas() async throws { try await checkReloadedPosition() }
+
+    func testAPageLostInTheBackgroundReloadsWhereItWas() async throws { try await checkReloadedPosition(inBackground: true) }
+
+    func testAReloadedPageThatCameBackShorterRestsAtItsEnd() async throws { try await checkReloadedPosition(height: 2500) }
+
+    func testAReloadedPageStaysCoveredUntilItReachesWhereItWas() async throws { try await checkReloadedPosition(growsLate: true) }
+
+    /// Ends the process of a page scrolled 1,800 points down. `height` is how tall the page comes back.
+    private func checkReloadedPosition(inBackground: Bool = false, height: Int = 6000, growsLate: Bool = false) async throws {
+        let rest = DispatchSemaphore(value: 0)
+        defer { rest.signal() }
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        // WebKit draws nothing until a page has more than a few words to show.
+        let opening = String(repeating: "The path follows the river into the hills. ", count: 12)
+        let local = try LocalPageFixture { path in
+            if path == "/rest.js" {
+                if !Self.signalled(rest) { XCTFail("The rest of the page was never released") }
+                return ("text/javascript", Data())
+            }
+            let first = requests.withLock { $0 += 1; return $0 == 1 }
+            let wait = growsLate && !first ? "<script src='/rest.js'></script>" : ""
+            return ("text/html", Data("""
+                <!doctype html><meta name='viewport' content='width=device-width'><title>Story</title>
+                <body style='margin:0'><p>\(opening)</p>\(wait)<div style='height:\(first ? 6000 : height)px'></div>
+                """.utf8))
+        }
+        let page = try local.url("/story")
+        // The cover's deadline never passes, so only the page can take the cover away.
+        let tab = BrowserTab(clock: CoverClock(), websiteDataStore: .nonPersistent()).hosted()
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        var backgrounded = false
+        tab.standIn.isSceneBackgrounded = { backgrounded }
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
+        try await rendered("the whole page") { view.scrollView.contentSize.height > 5000 }
+        // The toolbar's room below the page is part of how far it scrolls.
+        view.scrollView.contentInset.bottom = 76
+        view.scrollView.contentOffset.y = 1800
+        try await drawFrames(in: view)
+
+        var shownAt: CGFloat?
+        let observer = tab.snapshots.$hasDrawn.dropFirst().filter { $0 }.sink { _ in shownAt = view.scrollView.contentOffset.y }
+        defer { observer.cancel() }
+        if inBackground {
+            backgrounded = true
+            tab.noteBackgrounding()
+            try endProcess(of: view)
+        }
+        guard try await completedNavigation(of: tab, action: {
+            guard inBackground else {
+                try self.endProcess(of: view)
+                return XCTAssertNil(tab.pageError, "A page on screen must reload before its error shows")
+            }
+            backgrounded = false
+            tab.resumeAfterForeground()
+        }, during: {
+            guard growsLate else { return }
+            try await rendered("the page's first part") { tab.committed }
+            try await drawFrames(in: view)
+            XCTAssertFalse(tab.snapshots.hasDrawn, "A page too short for its position must not show its top")
+            rest.signal()
+        }) else { return }
+        try await rendered("the reloaded page") { tab.snapshots.hasDrawn }
+        try await drawFrames(in: view)
+        XCTAssertEqual(local.count("/story"), 2)
+        XCTAssertFalse(view.canGoBack, "Back must not lead to the page that was lost")
+        let expected = min(1800, view.scrollView.contentSize.height - view.bounds.height + 76)
+        XCTAssertGreaterThan(expected, 0)
+        XCTAssertEqual(view.scrollView.contentOffset.y, expected, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(shownAt, "The page was never covered"), expected, accuracy: 2, "The page must not show its top first")
+        // Returning from the background opens a grace period of its own.
+        guard !inBackground else { return }
+        try endProcess(of: view)
+        XCTAssertEqual(tab.pageError?.kind, .crashed, "A page that ends again right after its reload must not loop")
+        XCTAssertFalse(view.isLoading)
+        XCTAssertEqual(local.count("/story"), 2)
+    }
+
+    private func drawFrames(in view: WKWebView) async throws {
+        _ = try await view.callAsyncJavaScript(
+            "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))",
+            contentWorld: .defaultClient)
     }
 
     private func foldingPage() async throws -> (BrowserStore, BrowserTab, LocalPageFixture) {
@@ -2112,10 +2229,17 @@ extension BrowserSessionTests {
             await fulfillment(of: [graceEnded], timeout: 15)
             await Task.yield()
 
+            for reloads in 1...2 {
+                guard await completedNavigation(of: tab, action: { tab.webViewWebContentProcessDidTerminate(view) }) else { return }
+                XCTAssertNil(tab.pageError)
+                XCTAssertEqual(local.count("/idle"), 1 + reloads)
+                clock.pass(.seconds(reloads == 1 ? 30 : 29))
+            }
             tab.webViewWebContentProcessDidTerminate(view)
-            XCTAssertNotNil(tab.lastError, "A crash after the grace window must present recovery instead of reloading")
+            XCTAssertEqual(tab.pageError?.kind, .crashed, "A page that ends within 30 seconds of its reload must not loop")
             XCTAssertTrue(tab.canRetryFailedNavigation)
-            XCTAssertEqual(local.count("/idle"), 1)
+            XCTAssertFalse(view.isLoading)
+            XCTAssertEqual(local.count("/idle"), 3)
         }
     }
 

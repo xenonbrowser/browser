@@ -264,6 +264,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var attemptedProcessRecovery = false
     /// The load under way already had its one retry after a lost connection or a trip to the background.
     private var retriedLoad = false
+    /// How long ago Xenon last loaded this tab's page again because its process ended. Nil once the person goes elsewhere.
+    private var processReload: (() -> Duration)?
     private var recovering = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false {
@@ -350,6 +352,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         var deferredUntilForeground = false
         /// The step back or forward this load asks for again. A load of its address would drop the pages ahead of it.
         var step: WKBackForwardListItem?
+        var followsProcessLoss = false
         var history: HeldHistory?
         /// The read under way for a stored history.
         var historyRead: UUID?
@@ -906,6 +909,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if !routed, host?.openInProfile(url, from: self, newWindow: false) == true { return }
         willOpenPage.send()
         attemptedProcessRecovery = false
+        processReload = nil
         clearBackgroundSuspension()
         let destination = cleanedForLoad(url)
         queueLoad(destination, prefersBundled: prefersBundled, countsAsVisit: true,
@@ -937,7 +941,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         countsAsVisit: Bool,
         picked: Bool = true,
         addressInput: String? = nil,
-        searchQuery: String? = nil
+        searchQuery: String? = nil,
+        followsProcessLoss: Bool = false
     ) {
         retireNavigation()
         committed = false
@@ -959,7 +964,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.pendingSearchQuery = searchQuery
         faviconURL = nil
         failedNavigation = nil
-        pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit)
+        pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit,
+                                  followsProcessLoss: followsProcessLoss)
         resumePendingLoad()
     }
 
@@ -1005,6 +1011,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         let navigation: WKNavigation?
+        var reloadsEntry = false
         // The tab can have given up that web view, or its page dropped the step, while this load waited.
         if let step = pendingLoad.step, webView.backForwardList.items.contains(step), let returning = webView.go(to: step) {
             navigation = returning
@@ -1015,13 +1022,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             guard privacySettings != nil else { return }
             if isPrivate, pendingLoad.url.host?.lowercased() == "kagi.com", host?.isWaitingForToken == true { return }
             let url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: host?.kagiToken) : pendingLoad.url
-            navigation = webView.load(URLRequest(url: url))
+            // Loading the address of the lost page anew would leave the same page one step behind it for Back.
+            reloadsEntry = pendingLoad.followsProcessLoss && webView.backForwardList.currentItem?.url == url
+            navigation = reloadsEntry ? webView.reload() : webView.load(URLRequest(url: url))
         }
         self.pendingLoad = nil
+        if pendingLoad.followsProcessLoss { processReload = clock.stopwatch() }
         webProcessWarmup?.cancel()
         webProcessWarmup = nil
         traceNavigation("load", in: webView)
         track(navigation, restoring: !pendingLoad.countsAsVisit, picked: pickedAddress)
+        if reloadsEntry { reloadsByAddress = true }
     }
 
     /// A history that is missing, damaged or saved at another page leaves the saved address to load.
@@ -1706,6 +1717,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             url = previousPage
             restoreTitle()
             guard !holdsCallback else { return showEndedProcess(of: previousPage) }
+            processReload = nil
             track(webView.reload(), restoring: true, picked: previousPage)
             reloadsByAddress = true
             return
@@ -1742,6 +1754,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// WebKit's URL names the destination as soon as it is asked to go there.
     private func pick(_ navigation: WKNavigation?) {
+        // The person's step takes the place of a reload WebKit has not asked about yet.
+        reloadsByAddress = false
         guard let navigation, let address = loadedWebView?.url else { return }
         historyPick = (navigation, Self.publicURL(address))
     }
@@ -1798,6 +1812,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func retryFailedNavigation(countsAsVisit: Bool) {
         guard canRetryFailedNavigation, let destination = failedNavigation?.error.destination else { return }
         attemptedProcessRecovery = false
+        processReload = nil
         clearBackgroundSuspension()
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
                   addressInput: addressInput, searchQuery: pendingSearchQuery)
@@ -1961,6 +1976,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                         }
                         self.noteDisplayedPage(in: webView)
                     }
+                }
+            },
+            webView.scrollView.observe(\.contentOffset) { [weak self, weak webView] _, _ in
+                MainActor.assumeIsolated {
+                    if let self, let webView, self.loadedWebView === webView { self.snapshots.noteScroll(in: webView) }
+                }
+            },
+            webView.scrollView.observe(\.contentSize) { [weak self, weak webView] _, _ in
+                MainActor.assumeIsolated {
+                    if let self, let webView, self.loadedWebView === webView { self.snapshots.pageGrew(in: webView) }
                 }
             },
             // The band above the page is redrawn when the colour the page names for browser chrome changes.
@@ -2190,6 +2215,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let top = snapshots.lostTop
         if loadedWebView === webView {
             replaceDocument()
             cancelScreenshot()
@@ -2208,42 +2234,55 @@ extension BrowserTab: WKNavigationDelegate {
         // A provisional link over an older document does not own that document's visit.
         let countsAsVisit = currentNavigation != nil && !committed && reconstruction == nil && !hasRenderedDocument
         let wasForm = loadedFromForm || submittingForm
-        let mayReload = isSceneBackgrounded() || !isDisplayedInWindow() || processAtRisk
+        let isHidden = isSceneBackgrounded() || !isDisplayedInWindow()
+        // A page that keeps ending on screen shows its error, even when each reload finishes first.
+        let isBeingRead = !isHidden && !processAtRisk
+        let endedAgain = isBeingRead && processReload.map { $0() < .seconds(30) } == true
         hasRenderedDocument = false
         retireNavigation()
         pendingLoad = nil
         snapshots.clearPagePreview()
-        if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
+        if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery, !endedAgain {
             attemptedBundledRecovery = true
-            if isSceneBackgrounded() || !isDisplayedInWindow() {
+            if isHidden {
                 pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                          deferredUntilForeground: true)
+                                          deferredUntilForeground: true, followsProcessLoss: true)
+                snapshots.coverReload(scrolledTo: top)
                 return
             }
             if let navigation = webView.reload() {
                 track(navigation, restoring: !countsAsVisit)
+                noteProcessReload(at: top)
                 return
             }
         }
         let scheme = destination.scheme?.lowercased() ?? ""
         if hadPage,
-           mayReload,
+           !endedAgain,
            !wasForm,
            pageAccess() != .locked,
            canKeepPage,
-           !attemptedProcessRecovery,
+           isBeingRead || !attemptedProcessRecovery,
            ["http", "https", ReleaseNotes.bundledScheme].contains(scheme) {
             attemptedProcessRecovery = true
             clearBackgroundSuspension()
-            if isSceneBackgrounded() || !isDisplayedInWindow() {
+            if isHidden {
                 pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
-                                          deferredUntilForeground: true)
+                                          deferredUntilForeground: true, followsProcessLoss: true)
+                snapshots.coverReload(scrolledTo: top)
             } else {
-                queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit)
+                queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, followsProcessLoss: true)
+                noteProcessReload(at: top)
             }
             return
         }
         showEndedProcess(of: destination)
+    }
+
+    private func noteProcessReload(at top: Double) {
+        processReload = clock.stopwatch()
+        snapshots.coverReload(scrolledTo: top)
+        snapshots.startCoverDeadline()
     }
 
     private func showEndedProcess(of destination: URL) {
@@ -2454,7 +2493,9 @@ extension BrowserTab: WKNavigationDelegate {
             guard requested || returning || internalLink else { return (.cancel, preferences) }
             bundledLoad = nil
         }
-        if reloadsByAddress, navigationAction.targetFrame?.isMainFrame == true {
+        // WebKit calls a reload in a new process a step through history.
+        let reloadsEntry = reloadsByAddress && navigationAction.targetFrame?.isMainFrame == true
+        if reloadsEntry {
             reloadsByAddress = false
             // WebKit reloads its entry as it was first sent. A form's answer is asked for by address instead, or
             // not at all once its process ended: that would leave the sent form one step behind it in history.
@@ -2524,6 +2565,10 @@ extension BrowserTab: WKNavigationDelegate {
         // page that refreshes up to a second after it finished, and its ask arrives a little later than that.
         if navigationAction.targetFrame?.isMainFrame == true, committed || navigationAction.navigationType != .other {
             replacesPage = navigationAction.navigationType == .other && (idleTime?() ?? .zero) < .milliseconds(1500)
+            // ponytail: a script can press a link too. WebKit keeps whether a person did to itself.
+            if !reloadsEntry, [.linkActivated, .formSubmitted, .backForward].contains(navigationAction.navigationType) {
+                processReload = nil
+            }
         }
         let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
