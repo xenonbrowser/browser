@@ -1842,11 +1842,12 @@ final class BrowserStore {
             if choice == .ask { _ = ask(about: url, in: tab) } else { count(.tally(.linksReceived), in: tab, at: url) }
             return
         }
+        let address = tab.url
         Task {
             let taken = await handIncoming(url) {
                 tab.incomingLink != nil && isDisplayed(tab) && !privacy.isLocked(tab)
             }
-            if taken == true { return await withdraw(tab) }
+            if taken == true { return await withdraw(tab, from: address) }
             guard tab.incomingLink != nil else { return }
             tab.keepIncomingLink()
             count(.tally(.linksReceived), in: tab, at: url)
@@ -1854,9 +1855,9 @@ final class BrowserStore {
     }
 
     /// An app took the link that `tab` was showing, so the window goes back to the page it was saved on.
-    private func withdraw(_ tab: BrowserTab) async {
-        let address = tab.url
-        tab.dropHeldLoad()
+    /// The tab stays if the person used it while iOS opened the app.
+    private func withdraw(_ tab: BrowserTab, from address: URL?) async {
+        guard tab.url == address, !tab.editingAddress, tab.dropHeldLoad() else { return }
         await tabManager.restoreSession?.value
         guard !retired, holds(tab), tab.url == address, !tab.holdsLoad else { return }
         if tabManager.tabs.count == 1 {

@@ -542,37 +542,47 @@ final class LinkConsentTests: XCTestCase {
     func testALinkThatStartsXenonRequestsNothingWhileItsAppIsAsked() async throws {
         let site = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
         defer { withExtendedLifetime(site) {} }
-        for taken in [true, false] {
+        let later = try site.url("/later")
+        // iOS sends Xenon to the background before it answers that the app opened.
+        let answers: [(name: String, taken: Bool, meanwhile: @MainActor (BrowserStore, BrowserTab) -> Void, left: URL?)] = [
+            ("taken", true, { browser, _ in browser.noteBackgrounding() }, nil),
+            ("refused", false, { _, _ in }, try site.url("/refused")),
+            ("taken-late", true, { $0.navigate(later.absoluteString, in: $1) }, later),
+        ]
+        for (name, taken, meanwhile, left) in answers {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
-            let page = try site.url("/taken-\(taken)")
+            let page = try site.url("/\(name)")
             var rules = LinkRules()
             rules.sites[try XCTUnwrap(page.host)] = LinkRule(opens: true)
             try fixture.write(rules, key: BrowserStore.Keys.links)
             let started = expectation(description: "Installed-app scan started")
             let release = XCTestExpectation(description: "Return installed apps")
             var handed: [URL] = []
+            var act: @MainActor () -> Void = {}
             let browser = fixture.launch(heldAppScan: (started, release, []), handLink: { url, _ in
                 handed.append(url)
+                act()
                 return taken
             })
             browser.open(.init(url: page, incoming: true))
             let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+            act = { meanwhile(browser, tab) }
             let window = try showing(tab.displayWebView())
             defer { window.isHidden = true }
             await browser.privacy.prepareContentRules()
             await fulfillment(of: [started], timeout: 15)
             XCTAssertEqual(tab.url, page)
             XCTAssertTrue(tab.holdsLoad, "The page waits for its app's answer")
-            if taken {
+            if let left {
+                await completedNavigation(of: tab) { release.fulfill() }
+                XCTAssertEqual(browser.tabManager.tabs.map(\.url), [left], name)
+            } else {
                 release.fulfill()
                 try await rendered("a start page once the link has left") { browser.tabManager.tabs.map(\.url) == [nil] }
-            } else {
-                await completedNavigation(of: tab) { release.fulfill() }
-                XCTAssertEqual(browser.tabManager.tabs.map(\.url), [page])
             }
-            XCTAssertEqual(handed, [page])
-            XCTAssertEqual(site.count(page.path), taken ? 0 : 1)
+            XCTAssertEqual(handed, [page], name)
+            XCTAssertEqual(site.count(page.path), taken ? 0 : 1, name)
             await browser.tabManager.noteLeaving().value
         }
     }

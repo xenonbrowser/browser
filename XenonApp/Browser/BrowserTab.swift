@@ -1843,11 +1843,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if heldForRules { retryHeldLoad() } else { resumePendingLoad() }
     }
 
-    /// An app took the incoming link, so its page is never requested.
-    func dropHeldLoad() {
+    /// An app took the incoming link, so its page is never requested. False if the page is no longer waiting.
+    func dropHeldLoad() -> Bool {
+        guard holdsLoad || heldForRules else { return false }
         incomingLink = nil
         pendingLoad = nil
         heldForRules = false
+        return true
     }
 
     private func applyPrivacy(to webView: WKWebView) {
