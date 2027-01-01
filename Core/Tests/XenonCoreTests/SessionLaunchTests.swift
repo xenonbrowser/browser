@@ -464,6 +464,146 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read(BrowserPreferences.self, key: BrowserStore.Keys.preferences), expected)
     }
 
+    func testEarlySiteChoicesKeepTheSitesOtherSavedChoices() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let saved = SiteSettings(zoom: 1.5, darkPage: true, desktop: true, reader: true, popUpBanners: false,
+                                 location: false, clearCamera: true)
+        let names = ["zoomed.example", "cleared.example", "reset.example"]
+        try fixture.write(Dictionary(uniqueKeysWithValues: names.map { ($0, saved) }), key: BrowserStore.Keys.sites)
+        try fixture.write(["reset.example", "shown.example", "untouched.example"], key: BrowserStore.Keys.shieldExceptions)
+        let browser = fixture.launch()
+        // No suspension before these choices. The saved settings cannot publish yet.
+        let tabs = (names + ["shown.example"]).map {
+            browser.tabManager.newTab(select: false, url: URL(string: "https://\($0)/"))
+        }
+        browser.privacy.setZoom(1.25, for: tabs[0])
+        browser.privacy.setZoom(nil, for: tabs[1])
+        browser.privacy.resetSite(for: tabs[2])
+        for _ in 0..<2 { browser.privacy.toggleShields(for: tabs[3]) }
+        await browser.tabManager.finishRestoration()
+        await browser.tabManager.noteLeaving().value
+
+        var zoomed = saved, cleared = saved
+        zoomed.zoom = 1.25
+        cleared.zoom = nil
+        let expected = ["zoomed.example": zoomed, "cleared.example": cleared]
+        XCTAssertEqual(browser.profile.siteSettings, expected)
+        XCTAssertEqual(try fixture.read([String: SiteSettings].self, key: BrowserStore.Keys.sites), expected)
+        XCTAssertEqual(browser.profile.shieldExceptions, ["untouched.example"], "Turning shields off and on again is a choice")
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.profile.siteSettings, expected)
+        XCTAssertEqual(reopened.profile.shieldExceptions, ["untouched.example"])
+    }
+
+    func testEarlyPrivateSiteChoicesInheritTheSavedOnesAndStayPrivate() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let saved = SiteSettings(zoom: 1.5, darkPage: true, desktop: true, reader: true, location: false)
+        let sites = ["secret.example": saved, "reset.example": saved]
+        try fixture.write(sites, key: BrowserStore.Keys.sites)
+        try fixture.write(["reset.example"], key: BrowserStore.Keys.shieldExceptions)
+        let browser = fixture.launch()
+        let secret = browser.tabManager.newTab(isPrivate: true, select: false, url: URL(string: "https://secret.example/"))
+        let reset = browser.tabManager.newTab(isPrivate: true, select: false, url: URL(string: "https://reset.example/"))
+        browser.privacy.setZoom(2, for: secret)
+        browser.privacy.resetSite(for: reset)
+        await browser.tabManager.finishRestoration()
+        await browser.tabManager.noteLeaving().value
+
+        XCTAssertEqual(secret.siteSettings(secret.url), SiteSettings(zoom: 2, desktop: true, reader: true))
+        XCTAssertFalse(browser.privacy.siteHasOwnSettings(reset.url, in: reset))
+        XCTAssertEqual(browser.profile.siteSettings, sites)
+        XCTAssertEqual(browser.profile.shieldExceptions, ["reset.example"])
+        XCTAssertEqual(try fixture.read([String: SiteSettings].self, key: BrowserStore.Keys.sites), sites)
+    }
+
+    func testAnEarlyAddressIsCleanedOnlyAsTheSavedSettingsSay() async throws {
+        let site = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
+        defer { withExtendedLifetime(site) {} }
+        let host = try XCTUnwrap(site.url().host)
+        var optedOut = BrowserPreferences()
+        optedOut.privacy.stripTrackingParameters = false
+        for (preferences, exceptions, cleans) in [(BrowserPreferences(), [], true), (optedOut, [], false),
+                                                  (BrowserPreferences(), [host], false)] as [(_, [String], _)] {
+            let name = "strip=\(preferences.privacy.stripTrackingParameters) exceptions=\(exceptions)"
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            try fixture.write(preferences, key: BrowserStore.Keys.preferences)
+            try fixture.write(exceptions, key: BrowserStore.Keys.shieldExceptions)
+            fixture.defaults.set(true, forKey: ToolbarOptions.addressSignInKey)
+            func address(_ page: String, clean: Bool) throws -> URL {
+                try site.url("/\(page)?q=\(cleans)\(exceptions.count)\(clean ? "" : "&utm_source=mail")")
+            }
+            let browser = fixture.launch()
+            let typed = try XCTUnwrap(browser.tabManager.selectedTab)
+            // No suspension before these addresses. The saved settings cannot publish yet.
+            let raw = try address("typed", clean: false)
+            browser.navigate(raw.absoluteString.replacingOccurrences(of: "://", with: "://user:pass@"), in: typed)
+            let added = browser.tabManager.newTab(select: false, url: try address("new", clean: false))
+            let secret = browser.tabManager.newTab(isPrivate: true, select: false, url: try address("private", clean: false))
+            browser.open(.init(url: try address("incoming", clean: false), incoming: true))
+            let incoming = try XCTUnwrap(browser.tabManager.selectedTab)
+            XCTAssertEqual(typed.url?.path, "/typed", "The requested address shows at once")
+            await browser.tabManager.finishRestoration()
+            await browser.tabManager.noteLeaving().value
+
+            let pages = [("typed", typed), ("new", added), ("private", secret), ("incoming", incoming)]
+            for (page, tab) in pages { XCTAssertEqual(tab.url, try address(page, clean: cleans), "\(page) \(name)") }
+            XCTAssertEqual(typed.dialogs.addressSignIn?.url, typed.url, "The sign-in belongs to the address that opens, \(name)")
+            XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url),
+                           try ["typed", "new", "incoming"].map { try address($0, clean: cleans) }, name)
+            let totals = try await fixture.totals(of: browser)
+            XCTAssertEqual(totals.counts["linksCleaned"], cleans ? 3 : nil, name)
+
+            await browser.privacy.prepareContentRules()
+            await completedNavigation(of: incoming) { _ = incoming.displayWebView() }
+            XCTAssertEqual(site.count(try requestPath(address("incoming", clean: cleans))), 1, name)
+            XCTAssertEqual(site.count(try requestPath(address("incoming", clean: !cleans))), 0, name)
+        }
+    }
+
+    private func requestPath(_ url: URL) throws -> String { url.path + "?" + (try XCTUnwrap(url.query)) }
+
+    func testControlsRemainUsableWhileTheSettingsAreHeld() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let saved = SiteSettings(desktop: true, location: false)
+        try fixture.write(["typed.example": saved], key: BrowserStore.Keys.sites)
+        let started = expectation(description: "Settings read is waiting")
+        let release = DispatchSemaphore(value: 0)
+        fixture.defaults.beforeSettingsRead = {
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Controls waited on the saved settings") }
+        }
+        let browser = fixture.launch()
+        await fulfillment(of: [started], timeout: 15)
+        let front = try XCTUnwrap(browser.tabManager.selectedTab)
+        let page = try XCTUnwrap(URL(string: "https://typed.example/?q=1&utm_source=mail"))
+        front.editingAddress = true
+        browser.navigate(page.absoluteString, in: front)
+        front.editingAddress = false
+        XCTAssertEqual(front.url, page, "Return shows the requested address before its settings are known")
+        browser.privacy.setZoom(1.25, for: front)
+        XCTAssertEqual(front.effectiveZoom, 1.25)
+        let link = try XCTUnwrap(URL(string: "https://incoming.example/"))
+        browser.open(.init(url: link, incoming: true))
+        let other = try XCTUnwrap(browser.tabManager.selectedTab)
+        XCTAssertEqual(other.url, link)
+        browser.tabManager.openInSplitView(front)
+        XCTAssertTrue(browser.tabManager.splitTab === front)
+        browser.tabManager.select(front)
+        XCTAssertTrue(browser.tabManager.splitTab === other)
+        browser.tabManager.close(other)
+        XCTAssertEqual(browser.tabManager.tabs.map(\.id), [front.id])
+        XCTAssertEqual(fixture.defaults.launchReadsOnMain, [])
+        release.signal()
+        await browser.tabManager.finishRestoration()
+        XCTAssertEqual(front.url?.absoluteString, "https://typed.example/?q=1")
+        XCTAssertEqual(front.siteSettings(front.url), SiteSettings(zoom: 1.25, desktop: true, location: false))
+        await browser.tabManager.noteLeaving().value
+    }
+
     func testAddressAndSplitRemainUsableWhileTheLibraryIsHeld() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

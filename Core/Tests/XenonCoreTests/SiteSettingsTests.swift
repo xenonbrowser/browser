@@ -23,6 +23,20 @@ struct SiteSettingsTests {
         #expect(site.diagnosticSummary == reported)
     }
 
+    @Test func anEditReplaysOnlyTheChoicesItChanged() {
+        let none = SiteSettings()
+        let all = SiteSettings(zoom: 1.5, darkPage: true, desktop: false, reader: true, popUpBanners: true,
+                               location: false, clearCamera: true)
+        var site = none
+        site.applyEdit(from: none, to: all)
+        #expect(site == all)
+        // The screen showed only two of the site's choices. One was changed and one cleared.
+        site.applyEdit(from: SiteSettings(zoom: 1.25, reader: true), to: SiteSettings(zoom: 2))
+        #expect(site == SiteSettings(zoom: 2, darkPage: true, desktop: false, popUpBanners: true, location: false, clearCamera: true))
+        site.applyEdit(from: all, to: none)
+        #expect(site == none)
+    }
+
     @Test func everyStoredChoiceHasAPlaceInBothSummaries() {
         let site = SiteSettings(zoom: 1.25, darkPage: true, desktop: true, reader: true, popUpBanners: true,
                                 location: true, clearCamera: true)

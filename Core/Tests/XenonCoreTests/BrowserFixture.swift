@@ -146,6 +146,22 @@ struct BrowserFixture {
         return Set((catalog["removing"] as? [String] ?? []).compactMap(UUID.init(uuidString:)))
     }
 
+    /// The saved browsing totals, added up so a test that runs across midnight reads the same.
+    func totals(of browser: BrowserStore) async throws -> (counts: [String: Int], sites: Set<String>) {
+        await browser.profile.saveTotals()
+        struct Day: Decodable {
+            let counts, sites: [String: Int]
+            let failuresBySite: [String: [String: Int]]?
+        }
+        let folder = directory.appending(path: "Totals")
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        let days = try files.filter { $0.pathExtension == "json" }
+            .flatMap { try JSONDecoder().decode([String: Day].self, from: Data(contentsOf: $0)).values }
+        var names = Set(days.flatMap(\.sites.keys))
+        for day in days { if let failures = day.failuresBySite { names.formUnion(failures.keys) } }
+        return (days.reduce(into: [:]) { $0.merge($1.counts, uniquingKeysWith: +) }, names)
+    }
+
     func remove() {
         defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: directory)
@@ -551,6 +567,8 @@ extension XCTestCase {
 final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
     var beforeLibraryRead: (@Sendable () -> Void)?
+    /// Runs before the saved settings are read off the main thread.
+    var beforeSettingsRead: (@Sendable () -> Void)?
     /// Runs before the first window's saved tabs are read off the main thread.
     var beforeSessionRead: (@Sendable () -> Void)?
     /// Hold a disconnected window's first reply after reading the old bytes.
@@ -572,6 +590,7 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
             if Thread.isMainThread { readLibraryOnMain = true }
             else { beforeLibraryRead?() }
         }
+        if key == BrowserStore.Keys.preferences, !Thread.isMainThread { beforeSettingsRead?() }
         if key == "browser.session.v1", !Thread.isMainThread { beforeSessionRead?() }
         let data = super.data(forKey: key)
         if key.hasPrefix(BrowserStore.Keys.recentlyClosed + "."), !Thread.isMainThread {

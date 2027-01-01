@@ -102,6 +102,7 @@ final class BrowserStore {
             guard !hasPrivateTabs() else { return nil }
             privateSiteSettings.removeAll()
             privateShieldExceptions.removeAll()
+            replayOnSavedSettings { $0.privateSites.removeAll() }
             guard let store = privateDownloads else { return nil }
             privateDownloads = nil
             PageDocument.sweepAbandonedExports()
@@ -396,9 +397,7 @@ final class BrowserStore {
         var preferences: BrowserPreferences {
             didSet {
                 if !applyingSettings {
-                    if restoreSettings != nil {
-                        settingsEdits.append { [preferences] in $0.preferences.applyEdit(from: oldValue, to: preferences) }
-                    }
+                    replayOnSavedSettings { [preferences] in $0.preferences.applyEdit(from: oldValue, to: preferences) }
                     save(preferences, key: Keys.preferences)
                 }
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
@@ -543,9 +542,7 @@ final class BrowserStore {
         var linkRules: LinkRules {
             didSet {
                 if !applyingSettings {
-                    if restoreSettings != nil {
-                        settingsEdits.append { [linkRules] in $0.links.applyEdit(from: oldValue, to: linkRules) }
-                    }
+                    replayOnSavedSettings { [linkRules] in $0.links.applyEdit(from: oldValue, to: linkRules) }
                     save(linkRules, key: Keys.links)
                 }
                 for window in windows.allObjects {
@@ -742,7 +739,7 @@ final class BrowserStore {
                 reader.reportDamage(excluding: clearedHistory || !removedDates.isEmpty ? Keys.searches : nil)
                 apply(saved)
                 restoreSettings = nil
-                for window in windows.allObjects { window.resumeSearches() }
+                for window in windows.allObjects { window.resumeHeldAddresses() }
             }
             self.filterLists.didCommit = { [weak self] parts in
                 self?.filters = parts
@@ -753,9 +750,14 @@ final class BrowserStore {
         private(set) var restoreSettings: Task<Void, Never>?
         @ObservationIgnored private var settingsEdits: [(inout SnapshotReader.Settings) -> Void] = []
 
+        /// Repeats an edit on the saved settings if they are still being read, so it changes nothing else in them.
+        func replayOnSavedSettings(_ edit: @escaping (inout SnapshotReader.Settings) -> Void) {
+            if restoreSettings != nil { settingsEdits.append(edit) }
+        }
+
         func resetLinkRules() {
             linkRules = LinkRules()
-            if restoreSettings != nil { settingsEdits.append { $0.links = LinkRules() } }
+            replayOnSavedSettings { $0.links = LinkRules() }
         }
 
         @ObservationIgnored private var applyingSettings = false
@@ -775,8 +777,9 @@ final class BrowserStore {
             removedHosts.formUnion(unrecordedSites)
             // A page can finish before its rule has been read.
             if !unrecordedSites.isEmpty { forgetTotals(matching: .replay { [unrecordedSites] in PrivacyController.matches($0, in: unrecordedSites) }) }
-            shieldExceptions.formUnion(saved.exceptions)
-            siteSettings.merge(saved.sites) { live, _ in live }
+            shieldExceptions = Set(saved.exceptions)
+            siteSettings = saved.sites
+            privateSiteSettings = saved.privateSites
             if !clearedHistory {
                 let prior = saved.searches.filter { search in
                     !removedDates.contains { range in search.searchedAt.map(range.contains) == true }
@@ -1522,12 +1525,21 @@ final class BrowserStore {
         return url
     }
 
-    private func resumeSearches() {
+    /// The saved settings now say how to open what the tabs only showed or kept until then.
+    private func resumeHeldAddresses() {
         for tab in tabManager.tabs {
-            guard let pending = tab.pendingProviderSearch else { continue }
+            let search = tab.pendingProviderSearch
             tab.pendingProviderSearch = nil
-            guard !retired, !covered, !privacy.isLocked(tab) else { continue }
-            openInput(pending.input, in: tab, savedLink: pending.savedLink, searchOnly: pending.searchOnly)
+            tab.cleanHeldLoad()
+            guard !retired, !covered, !privacy.isLocked(tab) else {
+                tab.incomingLink = nil
+                continue
+            }
+            if let search {
+                openInput(search.input, in: tab, savedLink: search.savedLink, searchOnly: search.searchOnly)
+            } else if let link = tab.incomingLink {
+                resumeIncoming(link, in: tab)
+            }
         }
     }
 
@@ -1769,41 +1781,91 @@ final class BrowserStore {
     /// site in Open Links in Apps. Without a saved choice it loads, since the person already chose this browser.
     @discardableResult
     func open(_ entry: Entry) -> Task<Void, Never>? {
+        if entry.incoming, !retired, !covered, profile.restoreSettings != nil, BrowserEntry.web(entry.url) {
+            // Only a window in front may open another app. Coming back opens the entry again.
+            guard !isBackgrounded else {
+                deferredEntry = entry
+                return nil
+            }
+            leftAt = nil
+            openLink(entry.url, routed: true).incomingLink = entry.url
+            return nil
+        }
         let url = privacy.cleanLink(entry.url, isPrivate: privacy.alwaysOpenPrivateTabs)
         guard entry.incoming, !retired, !covered, BrowserEntry.web(url),
               let choice = profile.linkRules.policy(for: url).rule?.choice, choice != .deny else {
             open(entry.url, routed: true)
             return nil
         }
-        if choice == .ask || scannedApps == nil { findInstalledApps() }
         if choice == .ask {
             leftAt = nil
-            let tab = openLink(entry.url, routed: true)
-            return Task {
-                await appScan?.value
-                guard !retired, tabManager.tabs.contains(where: { $0 === tab }), case .ask(let prompt) = linkVerdict(for: url),
-                      prompt.concerns(tab.url) else { return }
-                tab.linkPrompt = prompt
-            }
+            return ask(about: url, in: openLink(entry.url, routed: true))
         }
         return Task {
-            // The scan loads the catalog off the main actor before probing installed apps.
-            await appScan?.value
-            guard !retired else { return }
-            let verdict = linkVerdict(for: url)
-            var page: URL?
-            if case .open(let app) = verdict { page = await self.page(for: url, in: app) }
-            guard !retired else { return }
-            // iOS opens another app only from a window in front, which can change during the wait above.
-            guard !isBackgrounded else {
-                deferredEntry = entry
-                return
-            }
-            // Another window can change the choice during the wait.
-            if let page, case .open(let app) = verdict, linkVerdict(for: url) == verdict,
-               await profile.handIncoming(page, to: app) { return }
-            if !retired { pendingEntry = Entry(url: entry.url) }
+            // iOS opens another app only from a window in front, which can change during the wait.
+            let taken = await handIncoming(url) { !isBackgrounded }
+            guard !retired, taken != true else { return }
+            if taken == nil { deferredEntry = entry } else { pendingEntry = Entry(url: entry.url) }
         }
+    }
+
+    private func ask(about url: URL, in tab: BrowserTab) -> Task<Void, Never> {
+        findInstalledApps()
+        return Task {
+            await appScan?.value
+            guard !retired, holds(tab), case .ask(let prompt) = linkVerdict(for: url), prompt.concerns(tab.url) else { return }
+            tab.linkPrompt = prompt
+        }
+    }
+
+    /// Whether the app chosen for an incoming link's site took it. Nil when nobody `wanted` that any more.
+    private func handIncoming(_ url: URL, while wanted: () -> Bool) async -> Bool? {
+        if scannedApps == nil { findInstalledApps() }
+        // The scan loads the catalog off the main actor before probing installed apps.
+        await appScan?.value
+        guard !retired else { return nil }
+        let verdict = linkVerdict(for: url)
+        var page: URL?
+        if case .open(let app) = verdict { page = await self.page(for: url, in: app) }
+        guard !retired, wanted() else { return nil }
+        // Another window can change the choice during the wait.
+        guard let page, case .open(let app) = verdict, linkVerdict(for: url) == verdict else { return false }
+        return await profile.handIncoming(page, to: app)
+    }
+
+    /// `tab` has shown the link's address without loading it. The choice saved for its site can now be followed.
+    private func resumeIncoming(_ link: URL, in tab: BrowserTab) {
+        let url = privacy.cleanLink(link, isPrivate: tab.isPrivate)
+        let choice = profile.linkRules.policy(for: url).rule?.choice
+        guard choice == .allow else {
+            tab.keepIncomingLink()
+            if choice == .ask { _ = ask(about: url, in: tab) } else { count(.tally(.linksReceived), in: tab, at: url) }
+            return
+        }
+        let address = tab.url
+        Task {
+            let taken = await handIncoming(url) {
+                tab.incomingLink != nil && isDisplayed(tab) && !privacy.isLocked(tab)
+            }
+            if taken == true { return await withdraw(tab, from: address) }
+            guard tab.incomingLink != nil else { return }
+            tab.keepIncomingLink()
+            count(.tally(.linksReceived), in: tab, at: url)
+        }
+    }
+
+    /// An app took the link that `tab` was showing, so the window goes back to the page it was saved on.
+    /// The tab stays if the person used it while iOS opened the app.
+    private func withdraw(_ tab: BrowserTab, from address: URL?) async {
+        guard tab.url == address, !tab.editingAddress, tab.dropHeldLoad() else { return }
+        await tabManager.restoreSession?.value
+        guard !retired, holds(tab), tab.url == address, !tab.holdsLoad else { return }
+        if tabManager.tabs.count == 1 {
+            tabManager.insertTab(isPrivate: tab.isPrivate).wantsAddressFocus = false
+        } else if tabManager.selectedTab === tab, let front = tabManager.restoredFront {
+            tabManager.select(front)
+        }
+        tabManager.close([tab.id], includingPinned: true, scripted: true)
     }
 
     /// The page to give `app` for `url`. A person waits for it, so one that takes long to look up counts as none.
@@ -2131,6 +2193,8 @@ final class BrowserStore {
             var searches: [PastSearch]
             var sites: [String: SiteSettings]
             var links: LinkRules
+            /// Never read from storage or written to it. Early edits in private tabs build on the saved choices here.
+            var privateSites: [String: SiteSettings] = [:]
         }
 
         mutating func settings() -> Settings {

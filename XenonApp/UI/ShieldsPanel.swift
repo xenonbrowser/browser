@@ -185,7 +185,8 @@ struct SiteSettingsPanel: View {
                         }
                     }
                     WebsiteOverrides(site: Binding { tab.siteSettings(tab.url) } set: { updated in
-                        browser.privacy.updateSite(for: tab.url, in: tab) { $0 = updated }
+                        let shown = tab.siteSettings(tab.url)
+                        browser.privacy.updateSite(for: tab.url, in: tab) { $0.applyEdit(from: shown, to: updated) }
                     }, tab: tab)
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
                         guard browser.privacy.siteHasOwnSettings(tab.url, in: tab) else { return }

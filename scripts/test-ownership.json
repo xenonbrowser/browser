@@ -614,6 +614,17 @@
       "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
       "XenonTests/LinkConsentTests/testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt"
     ],
+    "earlySites": [
+      "XenonTests/BrowserSessionTests/testEarlySiteChoicesKeepTheSitesOtherSavedChoices",
+      "XenonTests/BrowserSessionTests/testEarlyPrivateSiteChoicesInheritTheSavedOnesAndStayPrivate"
+    ],
+    "coldLinks": [
+      "XenonTests/LinkConsentTests/testAnAllowedLinkThatStartsXenonLeavesForItsApp",
+      "XenonTests/LinkConsentTests/testALinkThatStartsXenonAsksWhenItsSiteAsks",
+      "XenonTests/LinkConsentTests/testALaterStepKeepsALinkThatStartedXenonOutOfItsApp",
+      "XenonTests/LinkConsentTests/testALinkThatStartsXenonRequestsNothingWhileItsAppIsAsked",
+      "XenonTests/BrowserSessionTests/testAnEarlyAddressIsCleanedOnlyAsTheSavedSettingsSay"
+    ],
     "reader": [
       "XenonUITests/PageToolsUITests/testReaderChoosesAnInstalledFont",
       "XenonUITests/PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle",
@@ -715,11 +726,15 @@
         "linkForProfileSwitch": ["@lockedProfileLinks"],
         "requestProfile()": ["@profilePages", "@quickProfiles", "@lockedProfileLinks"],
         "openInProfile()": ["@profilePages", "@websiteProfile"],
-        "open()": ["@link", "@incomingLink", "@profilePages", "@lockedProfileLinks"],
+        "open()": ["@link", "@incomingLink", "@coldLinks", "@profilePages", "@lockedProfileLinks"],
         "rememberLocation()": ["@siteLocation"],
         "rememberDarkPage()": ["@darkPages"],
         "openInput()": ["@address", "@bangs", "@suggestions"],
-        "resumeSearches()": ["@bangs", "XenonTests/BrowserSessionTests/testColdSearchOnlySubmitsToTheSavedProvider"],
+        "resumeHeldAddresses()": ["@bangs", "@coldLinks", "XenonTests/BrowserSessionTests/testColdSearchOnlySubmitsToTheSavedProvider"],
+        "resumeIncoming()": ["@incomingLink", "@coldLinks"],
+        "handIncoming()": ["@incomingLink", "@coldLinks"],
+        "ask()": ["@incomingLink", "@coldLinks"],
+        "withdraw()": ["@coldLinks"],
         "submit()": ["@address", "@suggestions"],
         "search()": ["@suggestions"],
         "navigate()": ["@addressNavigation", "@navigation"]
@@ -738,6 +753,9 @@
         "applyZoom()": ["@toolbarZoom", "@siteZoom", "@pageViewport"],
         "configurePrivacy()": ["@signals", "@filters"],
         "applyPrivacy()": ["@signals", "@filters"],
+        "cleanHeldLoad()": ["@coldLinks"],
+        "keepIncomingLink()": ["@coldLinks"],
+        "dropHeldLoad()": ["@coldLinks"],
         "clearPopUps()": ["@blockedPopUps"]
       },
       "BrowserRootView": {
@@ -938,6 +956,7 @@
       "XenonTests/BrowserRetentionTests/testHistoryClearRevokesAnotherWindowsPendingRemovalUndo"
     ],
     "Browser/PrivacyController": [
+      "@earlySites",
       "@backForwardPrivacy",
       "@lockedCommands",
       "@privateShare",
@@ -1717,7 +1736,8 @@
     "ReleaseNotes": [],
     "WellKnownSites": [],
     "SiteSettings": [
-      "@website"
+      "@website",
+      "@earlySites"
     ],
     "WebAddress": [
       "@link",

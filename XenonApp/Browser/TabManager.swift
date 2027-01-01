@@ -191,6 +191,9 @@ final class TabManager {
         splitIsActive = tab.id == splitTabID
     }
 
+    /// The tab that was in front when the session was saved.
+    @ObservationIgnored private(set) weak var restoredFront: BrowserTab?
+
     private func restore(_ saved: [SavedTab], replacing start: BrowserTab,
                          picture: (metadata: LaunchPicture, image: UIImage?)?, request: UUID, generation: Int) async {
         let browser = browser
@@ -210,6 +213,7 @@ final class TabManager {
         let untouched = placeholder && tabs.count == 1 && selectedTab === start
         let front = zip(saved, restored).first(where: { $0.0.selected == true })?.1 ?? restored.first
         restoreSession = nil
+        restoredFront = front
         if let front, untouched {
             // Only the placeholder can receive preview invalidations before the restored tabs are published.
             if let picture, launchPictureRequest == request, start.snapshots.previewGeneration == generation,
