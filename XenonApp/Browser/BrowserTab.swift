@@ -1754,6 +1754,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// WebKit's URL names the destination as soon as it is asked to go there.
     private func pick(_ navigation: WKNavigation?) {
+        // The person's step takes the place of a reload WebKit has not asked about yet.
+        reloadsByAddress = false
         guard let navigation, let address = loadedWebView?.url else { return }
         historyPick = (navigation, Self.publicURL(address))
     }

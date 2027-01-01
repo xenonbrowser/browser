@@ -137,15 +137,19 @@ final class TabSnapshotController: TabController {
 
     private var reachesPosition: Bool {
         guard let launchScroll, let scroll = tab?.loadedWebView?.scrollView else { return true }
-        return launchScroll <= scroll.contentSize.height - scroll.bounds.height
+        return launchScroll <= lastTop(of: scroll)
+    }
+
+    /// How far down a page rests at its end, clear of the controls below it.
+    private func lastTop(of scroll: UIScrollView) -> Double {
+        scroll.contentInset.top + scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
     }
 
     @discardableResult
     private func restorePosition() -> Bool {
         guard let launchScroll, let scroll = tab?.loadedWebView?.scrollView else { return false }
-        let most = max(0, scroll.contentSize.height - scroll.bounds.height)
-        guard most > 0 else { return false }
-        scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
+        guard scroll.contentSize.height > scroll.bounds.height else { return false }
+        scroll.contentOffset.y = min(launchScroll, lastTop(of: scroll)) - scroll.contentInset.top
         return true
     }
 

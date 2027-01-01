@@ -2139,6 +2139,8 @@ extension BrowserSessionTests {
         defer { window.isHidden = true; window.rootViewController = nil }
         guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         try await rendered("the whole page") { view.scrollView.contentSize.height > 5000 }
+        // The toolbar's room below the page is part of how far it scrolls.
+        view.scrollView.contentInset.bottom = 76
         view.scrollView.contentOffset.y = 1800
         try await drawFrames(in: view)
 
@@ -2168,7 +2170,7 @@ extension BrowserSessionTests {
         try await drawFrames(in: view)
         XCTAssertEqual(local.count("/story"), 2)
         XCTAssertFalse(view.canGoBack, "Back must not lead to the page that was lost")
-        let expected = min(1800, view.scrollView.contentSize.height - view.bounds.height)
+        let expected = min(1800, view.scrollView.contentSize.height - view.bounds.height + 76)
         XCTAssertGreaterThan(expected, 0)
         XCTAssertEqual(view.scrollView.contentOffset.y, expected, accuracy: 2)
         XCTAssertEqual(try XCTUnwrap(shownAt, "The page was never covered"), expected, accuracy: 2, "The page must not show its top first")
