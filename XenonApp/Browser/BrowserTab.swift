@@ -72,8 +72,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether the controls stand on their other edges for a moment, clear of what they rest over. Their stored
     /// places stay as they are; the next page brings them back there.
     @Published var controlsAside = false
+    /// A load that ended without its page. Only the person asks for that address again.
     private struct FailedNavigation {
-        let error: PageError
+        /// Nil when nothing went wrong: a first load that was stopped, became a download or had an empty reply.
+        /// The tab stays empty at its address.
+        let error: PageError?
         /// The page WebKit still holds under the error, because the failed load never replaced it.
         let previousPage: URL?
         /// The step this error stands at, when WebKit's own list went back to the page under it.
@@ -82,7 +85,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private var failedNavigation: FailedNavigation? { didSet { syncCanGoBackAndForward() } }
     private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
-    var lastError: String? { failedNavigation?.error.rawMessage }
+    var lastError: String? { pageError?.rawMessage }
+    /// The first load ended with nothing to show and nothing wrong. Not for a window that a page opened: that page can
+    /// write in it.
+    var isLeftEmpty: Bool { failedNavigation != nil && pageError == nil && openerID == nil }
     private var addressInput: String?
     private var pendingSearchQuery: String?
     // Only the latest submission may outlive the initial settings read.
@@ -561,7 +567,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         refresh.addAction(UIAction { [weak self, weak webView, weak refresh] _ in
             refresh?.endRefreshing()
             guard let self, let webView, loadedWebView === webView, !webView.isLoading,
-                  !isPrivateLocked(), failedNavigation == nil else { return }
+                  !isPrivateLocked(), pageError == nil else { return }
             reload()
         }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
@@ -763,6 +769,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             snapshots.clearLaunchPicture()
         }
         currentNavigation = navigation
+        // An error covers the tab until the next page arrives. An empty tab has nothing to keep.
+        if failedNavigation != nil, pageError == nil { failedNavigation = nil }
         pickedAddress = picked
         popUps.navigationBegan()
         finished = false
@@ -869,12 +877,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    func interruptFirstLoad(_ message: String) {
-        // A retry stopped over the page it covers leaves that page on screen.
-        guard !snapshots.hasDrawn || !hasRenderedDocument else { return restoreTitle() }
+    /// Ends a load that has no page to show. Without a `failure` nothing went wrong, so the tab stays empty.
+    func interruptFirstLoad(failure message: String? = nil) {
+        // A load stopped over a page leaves that page on screen, even one still waiting to be uncovered.
+        guard !hasRenderedDocument else {
+            snapshots.revealPage()
+            return restoreTitle()
+        }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
         pendingLoad = nil
         retireNavigation()
+        guard let message else { return leavePage(for: url, error: nil, provisional: true) }
         showNavigationFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
                                       userInfo: [NSLocalizedDescriptionKey: message]), destination: url, provisional: true)
     }
@@ -1103,8 +1116,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The address every control shows: the page on screen, where the person asked to go until that page arrives, or
     /// the address that failed. `url` can already name where the page on screen is trying to send the tab.
     var shownAddress: URL? {
-        guard url != nil, failedNavigation == nil else { return url }
         // A window that a page opened is empty until its first page arrives.
+        guard url != nil, pageError == nil, !isLeftEmpty else { return url }
         return pickedAddress ?? displayedPage ?? (openerID == nil ? url : URL(string: "about:blank"))
     }
 
@@ -1123,7 +1136,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private static func isUnnamed(_ address: URL) -> Bool { ["about", "data"].contains(address.scheme?.lowercased()) }
 
     var editableAddress: String {
-        (lastError == nil ? nil : addressInput ?? failedNavigation?.error.destination?.absoluteString)
+        (lastError == nil ? nil : addressInput ?? pageError?.destination?.absoluteString)
             ?? shownAddress.flatMap { Self.isUnnamed($0) ? nil : $0.absoluteString } ?? ""
     }
 
@@ -1220,7 +1233,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// How the page on screen reached this device. A page that has not arrived has no connection to describe.
     var connection: Connection {
-        guard lastError == nil, let webView = loadedWebView else { return .none }
+        guard failedNavigation == nil, let webView = loadedWebView else { return .none }
         guard pickedAddress == nil else { return .pending }
         switch displayedScheme {
         case "http": return .http
@@ -1326,7 +1339,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func stop() -> Bool {
         guard let webView = loadedWebView, webView.isLoading, failedNavigation == nil else { return false }
         webView.stopLoading()
-        interruptFirstLoad("Loading stopped.")
+        interruptFirstLoad()
         return true
     }
 
@@ -1356,7 +1369,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func applySettingsReload(_ request: SettingsReload, countsAsVisit: Bool = false) {
-        // Changing settings never requests a retry of a failed destination.
+        // Changing settings never asks again for an address that failed or left the tab empty.
         guard failedNavigation == nil else { return }
         if case let .page(navigation, target) = request {
             // A provisional navigation keeps its identity when it commits a new document.
@@ -1805,12 +1818,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         defaults.set(score, forKey: Self.ionDriftBestScoreKey)
     }
 
-    var canRetryFailedNavigation: Bool { failedNavigation?.error.allowsRetry == true }
+    var canRetryFailedNavigation: Bool { failedNavigation.map { $0.error?.allowsRetry ?? canKeepPage } == true }
 
     func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
 
     private func retryFailedNavigation(countsAsVisit: Bool) {
-        guard canRetryFailedNavigation, let destination = failedNavigation?.error.destination else { return }
+        guard canRetryFailedNavigation, let destination = pageError == nil ? url : pageError?.destination else { return }
         attemptedProcessRecovery = false
         processReload = nil
         clearBackgroundSuspension()
@@ -1834,26 +1847,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             openVisit = nil
             host?.withdrawVisit(of: self, to: visit.page, since: visit.date)
         }
-        let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
-        retireNavigation()
-        pickedAddress = nil
-        if let sanitizedDestination = classified.destination {
-            url = sanitizedDestination
-            let named = displayedPage ?? savedPage
-            if title == Self.startTitle || sanitizedDestination != named, let host = sanitizedDestination.host {
-                title = host
-            }
-        }
-        failedNavigation = FailedNavigation(
-            error: classified,
-            previousPage: previous == classified.destination ? nil : previous
-        )
-        controls = .shown
-        snapshots.clearLaunchPicture()
-        snapshots.revealPage()
+        leavePage(for: classified.destination, error: classified, provisional: provisional)
         let failedPage = classified.destination
         let site = failedPage?.isWebAddress == true ? DomainName.normalize(failedPage?.host) : nil
         count(.pageFailed(classified.kind, host: site), at: failedPage)
+    }
+
+    /// Leaves the tab at an address whose page never arrived, under `error` or empty.
+    private func leavePage(for destination: URL?, error: PageError?, provisional: Bool) {
+        let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
+        retireNavigation()
+        pickedAddress = nil
+        if let destination {
+            url = destination
+            let named = displayedPage ?? savedPage
+            if title == Self.startTitle || destination != named, let host = destination.host {
+                title = host
+            }
+        }
+        failedNavigation = FailedNavigation(error: error, previousPage: previous == destination ? nil : previous)
+        controls = .shown
+        snapshots.clearLaunchPicture()
+        snapshots.revealPage()
     }
 
     /// Regular built-in rules include saved exceptions. Private tabs use a host-free list and
@@ -2224,7 +2239,7 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
         if failedNavigation != nil {
-            // The error stays up, with no page left under it. Back loads that page again.
+            // The error or the empty tab stays, with no page left under it. Back loads that page again.
             hasRenderedDocument = false
             return
         }
@@ -2364,14 +2379,15 @@ extension BrowserTab: WKNavigationDelegate {
         let failedURL = failingURL(from: error)
         // Downloads and HTTP 204 both interrupt the provisional load with WebKit error 102.
         if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) {
-            if !committed, snapshots.hasDrawn, hasRenderedDocument, let displayedPage {
+            if !committed, hasRenderedDocument, let displayedPage {
+                snapshots.revealPage()
                 return resumeDisplayedDocument(at: displayedPage)
             }
             if error.code == NSURLErrorCancelled, !hasRenderedDocument,
                deferOrRetryFailure(error, destination: failedURL, restoring: restoring) {
                 return
             }
-            interruptFirstLoad("Loading stopped.")
+            interruptFirstLoad()
             return
         }
         if deferOrRetryFailure(error, destination: failedURL, restoring: restoring) {
@@ -2403,7 +2419,7 @@ extension BrowserTab: WKNavigationDelegate {
                deferOrRetryFailure(nsErr, destination: failedURL, restoring: restoring) {
                 return
             }
-            interruptFirstLoad("Loading stopped.")
+            interruptFirstLoad()
             return
         }
         if deferOrRetryFailure(nsErr, destination: failedURL, restoring: restoring) {

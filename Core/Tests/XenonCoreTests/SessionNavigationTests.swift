@@ -589,6 +589,85 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testANewTabOnADownloadOrAnEmptyReplyShowsNoFailure() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let local = try LocalPageFixture(noContent: "/empty") { path in
+            path == "/empty" ? ("text/html", Data()) : ("application/zip", Data("archive".utf8))
+        }
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        defer { downloads.transfers.forEach(downloads.cancel) }
+        for path in ["/archive.zip", "/empty"] {
+            let address = try local.url(path)
+            let tab = browser.tabManager.newTab(url: address)
+            tab.downloads = downloads
+            let host = tab.standIn, view = tab.displayWebView()
+            try await rendered("The load of \(path) ended") {
+                local.count(path) > 0 && tab.snapshots.hasDrawn && tab.currentNavigation == nil && !view.isLoading
+            }
+            XCTAssertNil(tab.pageError, path)
+            XCTAssertEqual(host.failures, [], path)
+            XCTAssertEqual(tab.editableAddress, address.absoluteString)
+            XCTAssertEqual(local.count(path), 1, path)
+        }
+        try await rendered("The file reached Downloads") { downloads.completed != nil }
+        XCTAssertEqual(downloads.completed?.lastPathComponent, "archive.zip")
+        XCTAssertEqual(local.count("/archive.zip"), 1)
+    }
+
+    func testStoppingAFirstLoadLeavesAnEmptyTabThatReloadsItsAddress() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.privacy.prepareContentRules()
+        let silent = try LocalPageFixture(silent: true) { _ in nil }
+        let address = try silent.url("/slow")
+        let tab = browser.tabManager.newTab(url: address)
+        let host = tab.standIn, view = tab.displayWebView()
+        defer { view.stopLoading() }
+        try await rendered("The request reached the server") { silent.trace().contains("opened") && tab.startedNavigation }
+
+        XCTAssertTrue(tab.stop())
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(host.failures, [])
+        try await rendered("The tab stopped loading") { !tab.isLoading && !view.isLoading }
+        XCTAssertFalse(tab.stop(), "Nothing is left to stop")
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(tab.editableAddress, address.absoluteString)
+        XCTAssertEqual(tab.title, "127.0.0.1", "The empty tab must be identifiable in Tabs")
+
+        let stopped = silent.mark("stopped")
+        tab.reload()
+        try await rendered("Reload asked for the address again") { silent.trace(from: stopped).contains("opened") && tab.isLoading }
+        XCTAssertEqual(tab.url, address)
+    }
+
+    /// A file's address must not be asked for again, and saved twice, because the tab was put away or its settings changed.
+    func testATabLeftEmptyAsksAgainOnlyWhenReloaded() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = browser.tabManager.newTab(url: URL(string: "https://files.example/archive"))
+        let host = tab.standIn, view = tab.displayWebView()
+        tab.webView(view, didFailProvisionalNavigation: nil, withError: NSError(domain: "WebKitErrorDomain", code: 102))
+        XCTAssertFalse(tab.holdsLoad)
+
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertFalse(tab.holdsLoad)
+        tab.applySettingsReload(.privacy)
+        XCTAssertFalse(tab.holdsLoad)
+        tab.evictPage()
+        _ = tab.displayWebView()
+        XCTAssertFalse(tab.holdsLoad)
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(host.failures, [])
+
+        tab.reload()
+        XCTAssertTrue(tab.holdsLoad)
+    }
+
     /// `pages` by path, each with a picture that holds up its finish until `pictures` is signalled.
     private func pagesStillLoading(_ pages: [String: String] = [:]) async throws
         -> (browser: BrowserStore, tab: BrowserTab, local: LocalPageFixture, pictures: DispatchSemaphore) {
@@ -911,6 +990,9 @@ extension BrowserSessionTests {
         await fulfillment(of: [uncovered], timeout: 15)
         XCTAssertNil(tab.pageError)
         XCTAssertEqual(ShownAddress(tab), ShownAddress("about:blank", .none), "Nothing has arrived from the bank")
+        XCTAssertTrue(tab.stop())
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(ShownAddress(tab), ShownAddress("about:blank", .none), "The page that opened the window can still write in it")
     }
 
     func testAnAddressAPersonPicksShowsAtOnceAndItsLockOnlyWithItsPage() async throws {

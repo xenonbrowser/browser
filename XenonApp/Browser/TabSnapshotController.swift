@@ -125,7 +125,7 @@ final class TabSnapshotController: TabController {
                 // Xenon or WebKit is still opening the page. Only an error WebKit reports can fail it.
                 revealPage(preservingLaunchScroll: true)
             } else {
-                tab.interruptFirstLoad("The page took too long to open.")
+                tab.interruptFirstLoad(failure: "The page took too long to open.")
             }
         }
     }
