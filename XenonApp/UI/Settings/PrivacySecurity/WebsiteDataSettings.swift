@@ -12,7 +12,8 @@ struct WebsiteDataSettings: View {
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
-    @State private var detail: String?
+    /// The website whose data is open.
+    @Binding var detail: String?
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var pending: (records: [WKWebsiteDataRecord], type: String?)?

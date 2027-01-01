@@ -59,7 +59,7 @@ struct ProfileSettings: View {
                 Section {
                     LabeledContent("Focus", value: profiles.focus?.name ?? "Off")
                     ForEach(profiles.websites.keys.sorted(), id: \.self) { host in
-                        NavigationLink {
+                        SettingsLink(id: host) {
                             Form { WebsiteProfilePicker(host: host) }
                                 .settingsPage(host)
                         } label: {
@@ -94,6 +94,7 @@ struct ProfileSettings: View {
                           suggestion: profiles.suggestedName,
                           chosenTheme: item.id == browser.profile.id ? themePreview : $otherTheme)
                 .browserPalette(theme)
+                .nestedSheet()
         }
     }
 }

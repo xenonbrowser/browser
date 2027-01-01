@@ -24,6 +24,38 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(filter.disappears())
     }
 
+    @MainActor func testFoldingKeepsTheLibraryListBesideItsNames() throws {
+        seedLibrary("-browser.history.v1", Data("""
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Library page","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
+        """.utf8))
+        // A recent tile on the start page would have the visit's name.
+        configure(["-xenon.start.sections": "favorites"])
+        try setDuoPosture(.book)
+        XCTAssertTrue(settles { app.buttons["Xenon menu"].isHittable }, "The display did not finish folding")
+        openPageMenu()
+        chooseMenuItem("Library", "Bookmarks")
+        let history = app.buttons["History"].firstMatch
+        let fold = windowFrame.midX
+        history.waitForFrame { $0.maxX < fold }
+        history.tap()
+        let visit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Library page'")).firstMatch
+        visit.waitForFrame { $0.minX > fold }
+        XCTAssertTrue(history.isSelected, "The names must mark the list beside them")
+        attachScreenshot(named: "Book History")
+
+        try setDuoPosture(.open)
+        XCTAssertTrue(settles { app.segmentedControls.buttons["History"].isSelected && visit.isHittable },
+                      "Unfolding must keep the chosen list")
+
+        try setDuoPosture(.laptop)
+        let middle = windowFrame.midY
+        history.waitForFrame { $0.maxY < middle }
+        visit.waitForFrame { $0.minY > middle }
+        visit.waitForRest()
+        XCTAssertTrue(settles { app.buttons["Close"].firstMatch.isHittable }, "The lower half must offer Close")
+        attachScreenshot(named: "Laptop History")
+    }
+
     @MainActor func testLibraryFilterClosesWithoutDiscardingTheQuery() throws {
         seedLibrary("-browser.bookmarks.v1", Data("""
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Atlas","url":"https://a.test","createdAt":720014400},

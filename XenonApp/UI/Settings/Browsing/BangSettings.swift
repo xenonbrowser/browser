@@ -88,6 +88,7 @@ struct BangSettings: View {
                 if subject.bang == nil || filter.source == .builtIn { filter = BangFilter() }
             }
             .browserPalette(theme)
+            .nestedSheet()
         }
         .onAppear { refresh() }
         .onChange(of: filter) { refresh() }

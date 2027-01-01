@@ -1356,6 +1356,10 @@
       "@closeHelp",
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
+    "UI/FoldedPanes": [
+      "@settings",
+      "@website"
+    ],
     "UI/Settings/SettingsView": [
       "XenonTests/SettingsHostedTests/testStatsSearchFollowsTheActiveProfileLink",
       "XenonTests/SettingsHostedTests/testHapticStrengthPersistsWhenOpenedFromSearch",
@@ -1941,6 +1945,15 @@
       "@duoLayoutNames",
       "XenonUITests/TabOverviewUITests/testBookKeepsTheStackAndTabControlsOnTheChosenSide"
     ],
+    "UI/FoldedPanes": [
+      "XenonUITests/SettingsUITests/testFoldingKeepsSettingsAndPutsItsListBesideThePage",
+      "XenonUITests/LibraryUITests/testFoldingKeepsTheLibraryListBesideItsNames",
+      "XenonUITests/PageToolsUITests/testWebsiteSettingsStaysOffTheFoldAndTheToolbar"
+    ],
+    "UI/Settings/SettingsView": "XenonUITests/SettingsUITests/testFoldingKeepsSettingsAndPutsItsListBesideThePage",
+    "UI/Settings/SettingsDestination": "XenonUITests/SettingsUITests/testFoldingKeepsSettingsAndPutsItsListBesideThePage",
+    "UI/LibraryView": "XenonUITests/LibraryUITests/testFoldingKeepsTheLibraryListBesideItsNames",
+    "UI/Settings/Shared/SettingsSurface": "XenonUITests/PageToolsUITests/testWebsiteSettingsStaysOffTheFoldAndTheToolbar",
     "UI/Settings/Personalization/ToolbarSettings": "@duoLayoutNames",
     "Browser/BrowserWebView": "@duoResize",
     "UI/BrowserChrome": "@coverLayout",

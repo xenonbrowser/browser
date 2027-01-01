@@ -7,6 +7,7 @@ struct SupportSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.purchase) private var purchase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPaneRoot) private var isPaneRoot
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var managing = false
     @Environment(\.browserAnimation) private var motion
@@ -101,13 +102,15 @@ struct SupportSettings: View {
         .background { SettingsBackSwipe().allowsHitTesting(false) }
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-            ToolbarItem(placement: .topBarLeading) {
-                BrowserControl(dismissing: "Back to Settings", symbol: "chevron.backward") { dismiss() }
-                    .foregroundStyle(.white)
-                    .background(.black.opacity(0.36), in: Circle())
-                    .overlay { Circle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }
+            if !isPaneRoot {
+                ToolbarItem(placement: .topBarLeading) {
+                    BrowserControl(dismissing: "Back to Settings", symbol: "chevron.backward") { dismiss() }
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.36), in: Circle())
+                        .overlay { Circle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }
+                }
+                .ownBackground()
             }
-            .ownBackground()
         }
         .multilineTextAlignment(.center)
         .foregroundStyle(theme.ink)

@@ -384,7 +384,8 @@ struct AddressField<Leading: View, Tools: View>: View {
                 ConnectionPanel(tab: tab, pageTools: pageTools)
                     .frame(idealWidth: 380, idealHeight: 680)
                     .browserPalette(theme)
-                    .presentationDetents([.medium, .large])
+                    .sheetPlacement()
+                    .sheetDetents([.medium, .large])
                     .presentationCompactAdaptation(.sheet)
             }
     }

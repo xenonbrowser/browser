@@ -14,6 +14,7 @@ struct FeedbackModalView: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.browserWindow) private var window
     @State private var temporaryReport: XenonFeedbackStore?
     @ScaledMetric private var choiceHeight: CGFloat = 290
     let store: XenonFeedbackStore
@@ -37,7 +38,7 @@ struct FeedbackModalView: View {
 
     private var presentation: some View {
         let short = PresentationDetent.height(choiceHeight)
-        let selected: PresentationDetent = mode == nil && initialMode == nil ? short : .large
+        let selected = window.lowerHalf ?? (mode == nil && initialMode == nil ? short : .large)
         return NavigationStack {
             ZStack(alignment: .top) {
                 if let mode {
@@ -70,7 +71,7 @@ struct FeedbackModalView: View {
             }
         }
         // Keep the starting detent available while the system animates to the larger one.
-        .presentationDetents(expanding ? [short, .large] : [selected], selection: .constant(selected))
+        .presentationDetents(expanding ? [short, .large, selected] : [selected], selection: .constant(selected))
         .presentationDragIndicator(.hidden)
         // Pushing a category hides the composer, but the same report still owns its transfer.
         .onDisappear { transfer?.cancel(); store.flushEdits() }
@@ -238,11 +239,15 @@ struct FeedbackComposerView: View {
                 .browserPalette(theme)
         }
         .sheet(item: $email) { draft in
-            if MFMailComposeViewController.canSendMail() {
-                SupportMailComposer(email: draft)
-            } else {
-                emailFallback(draft)
+            Group {
+                if MFMailComposeViewController.canSendMail() {
+                    SupportMailComposer(email: draft)
+                } else {
+                    emailFallback(draft)
+                }
             }
+            .sheetPlacement()
+            .sheetDetents()
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $pickedPhotos,
                       maxSelectionCount: max(1, draft.remainingImageSlots), matching: .images,
@@ -325,7 +330,7 @@ struct FeedbackComposerView: View {
             }
         }
         .sheetSurface(theme)
-        .presentationDetents([.medium, .large])
+        .sheetDetents([.medium, .large])
         .presentationDragIndicator(.hidden)
     }
 

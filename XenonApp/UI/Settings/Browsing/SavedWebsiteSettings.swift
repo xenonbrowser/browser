@@ -47,7 +47,7 @@ struct SavedWebsiteSettings: View {
             BrowserControl(title: "Add website", symbol: "plus") { editing = .init() }
         }
         .sheet(item: $editing) { subject in
-            WebsiteEditor(subject: subject).browserPalette(theme)
+            WebsiteEditor(subject: subject).browserPalette(theme).nestedSheet()
         }
     }
 }

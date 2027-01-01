@@ -10,14 +10,59 @@ struct LibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
-    @State var selection: BrowserSheet
-    /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
-    var tab: BrowserTab?
+    /// The presenter keeps the chosen list, so a fold can move it to another presentation.
+    @Binding var presentation: BrowserSheet.Presentation?
+    /// What this view shows while it leaves.
+    let showing: BrowserSheet.Presentation
+    /// Whether the names of the lists fill one half of a half-open Duo.
+    var folded = false
     var didRecover: () -> Void = {}
 
+    private var selection: BrowserSheet { showing.destination }
+    private var choice: Binding<BrowserSheet> {
+        Binding { selection } set: { presentation?.destination = $0 }
+    }
+
     var body: some View {
-        NavigationStack {
-            LibraryList(kind: selection, tab: tab, selection: $selection, finish: { dismiss() }, recovered: {
+        if folded {
+            FoldedPanes(close: { dismiss() }) {
+                NavigationStack { names }
+            } page: {
+                NavigationStack { chosen }
+            }
+        } else {
+            NavigationStack {
+                chosen.environment(\.pageClose, selection == .downloads ? { dismiss() } : nil)
+            }
+            .sheetDetents()
+        }
+    }
+
+    private var names: some View {
+        Form {
+            ForEach(BrowserSheet.library) { kind in
+                PaneRow(selected: kind == selection) {
+                    choice.wrappedValue = kind
+                } label: {
+                    Label { Text(kind.libraryTitle) } icon: {
+                        XenonTheme.glyph(kind.librarySymbol, color: kind.libraryTint, styled: true)
+                    }
+                }
+            }
+        }
+        .skySheet("Library", theme: theme)
+        .settingsPage("Library", overSky: true)
+    }
+
+    @ViewBuilder private var chosen: some View {
+        // Recently Closed can open from an empty overview. Other lists keep their presenting tab.
+        let tab = showing.tab
+        if selection == .downloads {
+            DownloadsList(isPrivate: tab?.isPrivate == true)
+                .settingsPage(selection.libraryTitle)
+                .sheetSurface(theme)
+        } else {
+            LibraryList(kind: selection, tab: tab, selection: choice, finish: { dismiss() }, recovered: {
                 dismiss()
                 didRecover()
             }) { url in
@@ -282,6 +327,7 @@ struct ReadingLink<Content: View>: View {
                 article = text
                 withAnimation(motion) { failed = text == nil }
             }
+            .nestedSheet()
         }
     }
 }
@@ -322,7 +368,7 @@ private struct HistoryRange: View {
                 Text(all ? LibraryView.clearHistoryMessage :
                     "This also removes past searches and clears Recently Closed and Undo Close for these dates in every window of this profile.")
             }
-        }.presentationDetents([.medium, .large])
+        }
     }
 }
 
@@ -332,6 +378,8 @@ struct LibraryList: View {
     @Environment(\.browserTheme) private var theme
     var tab: BrowserTab?
     @Environment(\.bottomSheetRail) private var bottomRail
+    /// Set beside the names of the lists, which then choose the list.
+    @Environment(\.pageClose) private var pageClose
     var selection: Binding<BrowserSheet>?
     private var embedded: Bool { selection != nil }
     var finish: () -> Void = {}
@@ -596,7 +644,7 @@ struct LibraryList: View {
             // Keep the same field mounted when rotating so it doesn't lose the insertion point.
             let compact = space.size.height < 180
             VStack(spacing: 0) {
-                if let selection, kind != .recentlyClosed, !filtering || !compact || locked {
+                if let selection, pageClose == nil, kind != .recentlyClosed, !filtering || !compact || locked {
                     libraryPicker(selection)
                 }
                 if locked {
@@ -606,6 +654,8 @@ struct LibraryList: View {
                     pages
                         .id(kind)
                         .transition(.opacity)
+                        // The names take the place of the picker that holds the first header below the sky.
+                        .padding(.top, pageClose == nil ? 0 : 28)
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 0) {
                                 if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
@@ -660,6 +710,7 @@ struct LibraryList: View {
             let latest = browser.profile.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
                 .sheetSurface(theme)
+                .nestedSheet([.medium, .large])
         }
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
@@ -684,10 +735,9 @@ struct LibraryList: View {
 
     private func libraryPicker(_ selection: Binding<BrowserSheet>) -> some View {
         Picker("Library", selection: selection) {
-            Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
-            Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
-            Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
-            Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
+            ForEach([BrowserSheet.favorites, .bookmarks, .reading, .history]) { kind in
+                Image(systemName: kind.librarySymbol).accessibilityLabel(kind.libraryTitle)
+            }
         }
         .pickerStyle(.segmented)
         .padding(4)
@@ -1068,15 +1118,20 @@ extension EnvironmentValues {
 }
 
 extension BrowserSheet {
-    var libraryTint: Color {
+    static let library: [BrowserSheet] = [.bookmarks, .history, .reading, .recentlyClosed, .favorites, .downloads]
+
+    private var section: StartSection {
         switch self {
-        case .recentlyClosed: StartSection.recentlyClosed.tint
-        case .favorites: StartSection.favorites.tint
-        case .reading: StartSection.readingList.tint
-        case .history: StartSection.recent.tint
-        default: StartSection.bookmarks.tint
+        case .recentlyClosed: .recentlyClosed
+        case .favorites: .favorites
+        case .reading: .readingList
+        case .history: .recent
+        default: .bookmarks
         }
     }
+
+    var librarySymbol: String { self == .downloads ? PageMenuItem.downloads.symbol : section.symbol }
+    var libraryTint: Color { section.tint }
 
     var libraryTitle: String {
         switch self {
@@ -1084,6 +1139,7 @@ extension BrowserSheet {
         case .favorites: "Favorites"
         case .reading: "Reading List"
         case .history: "History"
+        case .downloads: "Downloads"
         default: "Bookmarks"
         }
     }
@@ -1361,7 +1417,7 @@ private struct DownloadOpener: ViewModifier {
     func body(content: Content) -> some View {
         content
             .quickLookPreview($previewed)
-            .sheet(item: $wallet) { WalletSheet(sheet: $0.sheet) { wallet = nil }.ignoresSafeArea() }
+            .sheet(item: $wallet) { WalletSheet(sheet: $0.sheet) { wallet = nil }.ignoresSafeArea().nestedSheet() }
             .alert("Couldn’t add pass", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
                 Button("OK") {}
             } message: {

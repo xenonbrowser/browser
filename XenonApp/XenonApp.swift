@@ -772,11 +772,13 @@ struct ProfileScene<Content: View>: View {
         content(settings)
             .environment(browser)
             .id(ObjectIdentifier(browser))
-            .sheet(isPresented: $settings.isPresented, onDismiss: {
+            .paneSheet(item: Binding { settings.isPresented ? settings : nil } set: { settings.isPresented = $0 != nil },
+                       fold: settings.fold, onDismiss: {
                 settings.action = afterSettings
                 afterSettings = nil
-            }) {
-                SettingsView(page: settings.page,
+            }) { settings, folded in
+                SettingsView(settings: settings,
+                             folded: folded,
                              fromPrivate: settings.fromPrivate,
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },

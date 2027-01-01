@@ -13,16 +13,8 @@ struct ContextualButtonSettings: View {
             }
             Section("Contexts") {
                 ForEach(ContextualButton.Context.allCases, id: \.self) { context in
-                    NavigationLink {
-                        Form {
-                            ForEach(context.buttons) { button in
-                                Toggle(isOn: choices.visibility(button)) {
-                                    Label(button.title, systemImage: button.symbol)
-                                }
-                                .accessibilityIdentifier(button.title)
-                            }
-                        }
-                        .settingsPage(context.title)
+                    SettingsLink(id: context.title) {
+                        ContextButtons(context: context)
                     } label: {
                         Label(context.title, systemImage: context.symbol)
                     }
@@ -30,5 +22,24 @@ struct ContextualButtonSettings: View {
                 }
             }
         }
+    }
+}
+
+private struct ContextButtons: View {
+    let context: ContextualButton.Context
+    private var choices = ContextualButtonPreferences()
+
+    init(context: ContextualButton.Context) { self.context = context }
+
+    var body: some View {
+        Form {
+            ForEach(context.buttons) { button in
+                Toggle(isOn: choices.visibility(button)) {
+                    Label(button.title, systemImage: button.symbol)
+                }
+                .accessibilityIdentifier(button.title)
+            }
+        }
+        .settingsPage(context.title)
     }
 }

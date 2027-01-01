@@ -13,7 +13,7 @@ struct OpenLinksSettings: View {
         Form {
             Section {
                 others(Bindable(browser)[editing: \.linkRules].otherSites)
-                NavigationLink(SettingsPage.Control.yourApps) { YourApps(fromPrivate: fromPrivate).settingsPage(SettingsPage.Control.yourApps) }
+                SettingsLink(SettingsPage.Control.yourApps) { YourApps(fromPrivate: fromPrivate) }
             } header: {
                 SettingHelpLabel(title: "Site Links",
                                  explanation: "Ask lets you decide before opening web links in an app. Allow skips the prompt. Deny keeps links in Xenon. Saved site choices override this default.")

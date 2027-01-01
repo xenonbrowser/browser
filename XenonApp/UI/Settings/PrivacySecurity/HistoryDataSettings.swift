@@ -9,7 +9,7 @@ struct HistoryDataSettings: View {
     var body: some View {
         Form {
             Section {
-                NavigationLink(SettingsPage.history.title, value: SettingsPage.history)
+                NavigationLink(SettingsPage.history.title, value: SettingsRoute.page(.history))
                 PrivateLockToggle(.history)
                 BrowsingTotalsToggle()
             }

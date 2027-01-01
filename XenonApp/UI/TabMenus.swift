@@ -6,7 +6,7 @@ import XenonCore
 struct TabTools {
     var selection: Set<UUID>?
     var group = GroupEdit()
-    var showsClosed = false
+    var closed: BrowserSheet.Presentation?
     var asksToCloseAll = false
     var pulledToClose = false
 
@@ -217,7 +217,7 @@ struct TabOptions: View {
             }
             if !page.isPrivate {
                 Button("Recently Closed", systemImage: "arrow.uturn.backward.square") {
-                    choose { tools.showsClosed = true }
+                    choose { tools.closed = .init(destination: .recentlyClosed, tab: nil) }
                 }
             }
             if tools.sorting {
@@ -338,6 +338,7 @@ extension EnvironmentValues {
 struct TabDialogs: ViewModifier {
     @Environment(\.browserAnimation) private var motion
     @Environment(BrowserStore.self) private var browser
+    @Environment(\.paneFold) private var fold
     @Binding var tools: TabTools
     let page: TabSet
     let tabs: [BrowserTab]
@@ -372,8 +373,8 @@ struct TabDialogs: ViewModifier {
             .onChange(of: browser.privacy.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
             .onChange(of: tabs.map(\.id)) { if tools.pulledToClose { tools.pulledToClose = false } }
-            .sheet(isPresented: $tools.showsClosed) {
-                LibraryView(selection: .recentlyClosed, didRecover: finish)
+            .paneSheet(item: $tools.closed, fold: fold) {
+                LibraryView(presentation: $tools.closed, showing: $0, folded: $1, didRecover: finish)
             }
             .modifier(GroupDialogs(edit: $tools.group, show: show))
             .confirmationDialog(title + "?", isPresented: $tools.asksToCloseAll, titleVisibility: .visible) {

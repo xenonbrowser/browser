@@ -32,7 +32,7 @@ struct AppearanceChoice<Preview: View>: View {
     var body: some View {
         Group {
             if locked {
-                NavigationLink {
+                SettingsLink(id: "Support \(tipTier ?? 0)") {
                     SupportSettings(tipTier: tipTier).settingsPage(SettingsPage.support.title)
                 } label: { tile }
             } else {
@@ -88,12 +88,8 @@ struct PrivateThemeLink: View {
     @Environment(\.supportStore) private var store
 
     var body: some View {
-        NavigationLink {
-            if store.active {
-                ThemeSettings(selection: $selection, matching: regular.privateVariant, privateBrowsing: true)
-            } else {
-                SupportSettings().settingsPage(SettingsPage.support.title)
-            }
+        SettingsLink(id: SettingsPage.Control.privateTheme) {
+            PrivateThemeSettings()
         } label: {
             HStack {
                 palette.swatch
@@ -114,5 +110,19 @@ struct PrivateThemeLink: View {
         .accessibilityIdentifier(SettingsPage.Control.privateTheme)
         .accessibilityValue(store.active ? palette.collection.rawValue : "Locked")
         .accessibilityHint(store.active ? "Choose a theme for private tabs" : "Opens Support Xenon")
+    }
+}
+
+private struct PrivateThemeSettings: View {
+    @Environment(\.regularCollection) private var regular
+    @AppStorage(XenonTheme.Collection.privateKey) private var selection: XenonTheme.Collection?
+    @Environment(\.supportStore) private var store
+
+    var body: some View {
+        if store.active {
+            ThemeSettings(selection: $selection, matching: regular.privateVariant, privateBrowsing: true)
+        } else {
+            SupportSettings().settingsPage(SettingsPage.support.title)
+        }
     }
 }

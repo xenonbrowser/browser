@@ -79,9 +79,15 @@ struct SettingsDisclosure<Content: View>: View {
 private struct SettingsSurface: ViewModifier {
     let overSky: Bool
     @Environment(\.browserTheme) private var theme
+    @Environment(\.pageClose) private var close
 
     func body(content: Content) -> some View {
         content
+            .toolbar {
+                if let close {
+                    ToolbarItem(placement: .confirmationAction) { BrowserControl(dismissing: "Close", action: close) }
+                }
+            }
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
             .background { if !overSky { theme.settingsCanvas } }
@@ -195,7 +201,7 @@ extension View {
     /// The scroll view's bottom safe area changes when the opening spring finishes.
     /// Anchor the landscape to the sheet itself so it travels with the whole presentation.
     func sheetSurface(_ theme: XenonTheme) -> some View {
-        presentationBackground { theme.surfaceCanvas }
+        presentationBackground { theme.surfaceCanvas }.sheetPlacement()
     }
 
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
@@ -352,12 +358,12 @@ func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) 
 @MainActor
 func settingsSearchRow<Heading: View, Actions: View>(
     _ prompt: String, query: Binding<String>, searching: Bool, focus: FocusState<Bool>.Binding,
-    theme: XenonTheme, motion: Animation?, toggle: @escaping () -> Void,
+    theme: XenonTheme, motion: Animation?, focusOnAppear: Bool = true, toggle: @escaping () -> Void,
     @ViewBuilder heading: () -> Heading, @ViewBuilder actions: () -> Actions
 ) -> some View {
     HStack(spacing: 8) {
         if searching {
-            SheetSearchField(prompt: prompt, query: query, focus: focus)
+            SheetSearchField(prompt: prompt, query: query, focus: focus, focusOnAppear: focusOnAppear)
                 .transition(.scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
         } else {
             heading()
@@ -395,6 +401,8 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.pageClose) private var close
+    @Environment(\.isPaneRoot) private var isPaneRoot
     let page: SettingsPage
     @Binding var query: String
     @Binding var searching: Bool
@@ -404,9 +412,11 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                BrowserControl(dismissing: "Back", symbol: "chevron.backward") { dismiss() }
-                    .foregroundStyle(theme.ink)
-                    .floatingBrowserControl(in: Circle())
+                if !isPaneRoot {
+                    BrowserControl(dismissing: "Back", symbol: "chevron.backward") { dismiss() }
+                        .foregroundStyle(theme.ink)
+                        .floatingBrowserControl(in: Circle())
+                }
                 settingsSearchRow("Search websites", query: $query, searching: searching, focus: focus,
                                   theme: theme, motion: motion, toggle: { searching.toggle() }) {
                     let title = Text(page.title).font(.headline).lineLimit(1)
@@ -429,7 +439,8 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
         }
         // Keep the stack's bar installed, as on Support. Hiding it changes the
         // preceding page's top inset during both the push and the return swipe.
-        .ignoresSafeArea(.container, edges: .top)
+        // Beside a list the bar holds Close, so the row goes below it.
+        .ignoresSafeArea(.container, edges: close == nil ? .top : [])
         .barOverSky()
         .toolbar(removing: .title)
         .navigationBarBackButtonHidden()

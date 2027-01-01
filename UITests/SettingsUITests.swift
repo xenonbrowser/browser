@@ -13,6 +13,48 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(picker.buttons["Folded"].exists)
     }
 
+    func testFoldingKeepsSettingsAndPutsItsListBesideThePage() throws {
+        launchSettings("haptics")
+        try setDuoPosture(.open)
+        let page = app.descendants(matching: .any)["Haptic Strength"].firstMatch
+        XCTAssertTrue(page.appears())
+        try setDuoPosture(.book)
+        let row = app.buttons["Haptics"].firstMatch
+        let fold = windowFrame.midX
+        row.waitForFrame { $0.maxX < fold }
+        page.waitForFrame { $0.minX > fold }
+        XCTAssertTrue(row.isSelected, "The list must mark the page beside it")
+        attachScreenshot(named: "Book Settings")
+
+        app.buttons["Search Settings"].firstMatch.tapAfterFold()
+        let field = app.textFields["Search Settings"]
+        XCTAssertTrue(field.appears())
+        app.typeText("toolbar buttons")
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Toolbar Buttons, in '")).firstMatch
+        XCTAssertTrue(result.appears())
+        result.tap()
+        let toolbars = app.navigationBars["Toolbars & Menus"]
+        toolbars.waitForFrame { $0.minX > fold }
+
+        try setDuoPosture(.open)
+        XCTAssertFalse(result.exists, "An open Duo shows one page at a time")
+        toolbars.waitForRest()
+        toolbars.buttons.firstMatch.tapAfterFold()
+        XCTAssertTrue(result.appears(), "Unfolding must keep the search")
+        result.waitForRest()
+        result.tap()
+        toolbars.waitForRest()
+
+        try setDuoPosture(.laptop)
+        let middle = windowFrame.midY
+        result.waitForFrame { $0.maxY < middle }
+        toolbars.waitForFrame { $0.minY > middle }
+        XCTAssertEqual(field.value as? String, "toolbar buttons")
+        toolbars.waitForRest()
+        XCTAssertTrue(settles { app.buttons["Close"].firstMatch.isHittable }, "The lower half must offer Close")
+        attachScreenshot(named: "Laptop Settings")
+    }
+
     private func captureHighlight(_ name: String) {
         attachScreenshot(named: name)
     }

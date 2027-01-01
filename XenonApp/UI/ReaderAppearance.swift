@@ -142,6 +142,7 @@ struct ReaderAppearance: View {
                 face = choice
                 browser.haptics.play(.tap)
             }
+            .nestedSheet()
         }
     }
 

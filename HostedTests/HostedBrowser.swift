@@ -126,7 +126,7 @@ final class HostedBrowser {
                 BrowserRootView(windowScene: nil, settings: settings, feedbackStore: feedback)
             }
         case .settings(let page):
-            return try show(SettingsView(page: page, onShowPage: {}, onShowReleaseNotes: {},
+            return try show(SettingsView(settings: .init(page: page), onShowPage: {}, onShowReleaseNotes: {},
                                          reports: fromPrivate ? nil : feedback.reports))
         case .toolbar(let order):
             let placement = BrowserLayout.controls(pane: size, lane: nil, addressAtTop: false, atBottom: false,
@@ -159,7 +159,7 @@ final class HostedBrowser {
                                          addressEdge: .bottom, addressRoom: 0, covers: .constant(true),
                                          openSettings: { _ in }, close: {}, page: tab?.set), variant: variant)
         case .library(let selection):
-            return try show(LibraryView(selection: selection, tab: tab))
+            return try show(ShownLibrary(presentation: .init(destination: selection, tab: tab)))
         case .newTab:
             return try show(NewTabView(tab: XCTUnwrap(tab), controlsEdge: .bottom, controlsHeight: 0, paneWidth: size.width))
         case .siteSettings:
@@ -292,5 +292,14 @@ struct KeyboardCommands: View {
     var body: some View {
         let _ = (target.browser, target.tab) = (browser, tab)
         Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// Holds the chosen list, as the browser window does.
+private struct ShownLibrary: View {
+    @State var presentation: BrowserSheet.Presentation?
+
+    var body: some View {
+        if let presentation { LibraryView(presentation: $presentation, showing: presentation) }
     }
 }

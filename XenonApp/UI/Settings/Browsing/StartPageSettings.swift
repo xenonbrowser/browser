@@ -5,7 +5,7 @@ import XenonCore
 struct StartPageSettings: View {
     @Environment(\.supportStore) private var store
     /// The stack showing this page. Background is pushed as a value on it: see the row below.
-    @Binding var path: NavigationPath
+    @Binding var path: [SettingsRoute]
     var showsSky = false
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
@@ -29,7 +29,7 @@ struct StartPageSettings: View {
                 // A link is disabled while the sections above it are in edit mode, so a button pushes the page.
                 // A presentation flag over a stack with a path left SwiftUI requeuing the push on every update on
                 // a loaded iPad, so the main thread never went idle on Background (XEN-264). Push a value instead.
-                Button { path.append(StartPageBackground()) } label: {
+                Button { path.append(.subpage(.init(id: SettingsPage.Control.background) { AnyView(StartPageBackground()) })) } label: {
                     HStack {
                         Label { Text(SettingsPage.Control.background) } icon: { theme.background(ground, support: store).swatch }
                         Spacer()
@@ -62,19 +62,23 @@ struct StartPageSettings: View {
             }
         }
         .skySheet(SettingsPage.startPage.title, theme: showsSky ? theme : nil, skyHeight: 129)
-        .navigationDestination(for: StartPageBackground.self) { _ in
-            ThemeSettings(selection: $ground, matching: theme)
-                .settingsPage(SettingsPage.Control.background)
-        }
     }
 }
 
-private struct StartPageBackground: Hashable {}
+private struct StartPageBackground: View {
+    @Environment(\.browserTheme) private var theme
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+
+    var body: some View {
+        ThemeSettings(selection: $ground, matching: theme)
+            .settingsPage(SettingsPage.Control.background)
+    }
+}
 
 /// The start page's own sheet. Each presentation starts its stack, and the path Background is pushed on, afresh.
 struct StartPageSheet: View {
     let done: () -> Void
-    @State private var path = NavigationPath()
+    @State private var path: [SettingsRoute] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -85,6 +89,10 @@ struct StartPageSheet: View {
                         BrowserControl(dismissing: "Done", symbol: "checkmark") { done() }
                     }
                 }
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    if case .subpage(let page) = route { page.content() }
+                }
         }
+        .sheetDetents()
     }
 }
