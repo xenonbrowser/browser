@@ -63,6 +63,7 @@ struct BrowserFixture {
         downloads: DownloadStore = DownloadStore(),
         support: SupportStore? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
+        network: NetworkPath = NetworkPath(),
         heldAppScan: (started: XCTestExpectation, release: XCTestExpectation, apps: Set<String>)? = nil,
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
@@ -74,7 +75,7 @@ struct BrowserFixture {
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
             updates: updates, defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
-            kagiSession: kagi, clock: clock, websiteDataStore: data,
+            kagiSession: kagi, clock: clock, network: network, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             support: support ?? SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),

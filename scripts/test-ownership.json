@@ -1092,6 +1092,10 @@
       "@reader",
       "@blockedPopUps"
     ],
+    "Browser/NetworkPath": [
+      "XenonTests/BrowserSessionTests/testAFailurePageLoadsAgainOncePerReturnOfTheNetwork",
+      "XenonTests/BrowserSessionTests/testAHiddenFailurePageLoadsAgainOnceItIsShown"
+    ],
     "Browser/TabWebView": [
       "@viewport",
       "XenonTests/SessionViewportTests/testTheStripUnderTheControlsContinuesASlantedGradientFromSideToSide"

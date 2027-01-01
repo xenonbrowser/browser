@@ -789,6 +789,7 @@ final class AddressHostedTests: HostedView {
         XCTAssertNil(accessible(error.badge, in: window))
         XCTAssertTrue(HostedAccessibility.activate(stage))
         try await awaitElement("IonDriftScore", in: window)
+        XCTAssertTrue(tab.isPlayingIonDrift, "The page must not load again under the game")
     }
 
     func testIdleErrorPageSchedulesNoIonDriftFrames() {

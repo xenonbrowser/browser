@@ -163,6 +163,7 @@ struct PageErrorView: View {
             }
         }
         .onChange(of: drift.game.phase) { _, phase in
+            tab.isPlayingIonDrift = phase == .playing
             if phase != .playing {
                 isPageTapDown = false
             }
@@ -171,6 +172,7 @@ struct PageErrorView: View {
             copiedDetails = false
             isPageTapDown = false
             drift.reset(bestScore: tab.ionDriftBestScore)
+            tab.isPlayingIonDrift = false
         }
     }
 
@@ -374,7 +376,7 @@ struct PageErrorView: View {
     private var resolvedActions: PageErrorActions {
         PageErrorActions.resolve(
             error: error,
-            canRetry: tab.canRetryFailedNavigation,
+            canRetry: error.allowsRetry,
             canGoBack: tab.canGoBack,
             hasReadingList: !browser.profile.readingList.isEmpty
         )
