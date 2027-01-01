@@ -192,6 +192,24 @@ final class PageToolsHostedTests: HostedView {
         XCTAssertGreaterThan(tab.webViewUpdates, web)
     }
 
+    func testAPageStillWaitingToOpenAtTheLaunchDeadlineShowsThatItIsLoading() async throws {
+        let clock = CoverClock(expected: nil)
+        let host = try await HostedBrowser(in: self, clock: clock)
+        let site = try LocalPageFixture { _ in ("text/html", Data("<title>Opened</title><p>Opened</p>".utf8)) }
+        let tab = host.browser.tabManager.newTab(url: try site.url("/opened"))
+        // Holds the page as a link from another app is held, until the answer below.
+        tab.incomingLink = tab.url
+        let window = try host.mount(.browser, variant: portrait)
+        try await awaitCondition("The launch deadline started") { clock.deadlines.contains(.seconds(3)) }
+        clock.advance()
+        try await awaitCondition("The launch cover ended") { tab.snapshots.hasDrawn }
+        XCTAssertNil(tab.pageError)
+        try await awaitElement("Loading page", in: window)
+        await completedNavigation(of: tab) { tab.keepIncomingLink() }
+        try await awaitNoElement("Loading page", in: window)
+        XCTAssertEqual(site.count("/opened"), 1)
+    }
+
     func testShareCleansTheAddressOnlyWhenPressed() async throws {
         let host = try await toolbarBrowser("tabs,handle,share")
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)

@@ -993,16 +993,19 @@ private struct BrowserPage: View {
                                       showTabs: showTabs)
             }
         }
-        .overlay(alignment: .topLeading) { PageLoadIndicator(tab: tab) }
+        .overlay(alignment: .topLeading) { PageLoadIndicator(tab: tab, waiting: tab.holdsLoad) }
     }
 }
 
 private struct PageLoadIndicator: View {
     let tab: BrowserTab
+    /// The page has not been requested yet, so WebKit reports no progress.
+    let waiting: Bool
 
     var body: some View {
-        if tab.isLoading {
-            ProgressView(value: tab.estimatedProgress)
+        if tab.isLoading || waiting {
+            // WebKit starts every load at a tenth.
+            ProgressView(value: waiting ? 0.1 : tab.estimatedProgress)
                 .progressViewStyle(.linear)
                 .accessibilityLabel("Loading page")
         }

@@ -1124,14 +1124,14 @@ extension BrowserSessionTests {
         clock.advance()
         await fulfillment(of: [revealed], timeout: 15)
         XCTAssertNil(tab.snapshots.launchPicture)
-        XCTAssertTrue(tab.canRetryFailedNavigation)
-        XCTAssertEqual(tab.pageError?.kind, .timedOut)
-        XCTAssertEqual(tab.pageError?.allowsMiniGame, true)
+        XCTAssertNil(tab.pageError, "No server failed a page that was never requested")
         XCTAssertFalse(view.isLoading, "The deadline must not bypass pending privacy rules")
+        // Reload has nothing to ask for again yet. The restored page keeps waiting.
+        tab.reload()
         XCTAssertEqual(local.count("/restored"), 0)
 
-        // On a slow launch the rules arrive after the deadline. The page the tab held for them never reached the
-        // network, so it opens then, still as a restored page and not a new history visit.
+        // On a slow launch the rules arrive after the deadline. The page opens then, still as a restored page and
+        // not a new history visit.
         var countedVisits: [Bool] = []
         tab.standIn.onNavigation = { _, _, _, countsAsVisit in countedVisits.append(countsAsVisit) }
         await completedNavigation(of: tab) {
@@ -1139,7 +1139,103 @@ extension BrowserSessionTests {
         }
         XCTAssertEqual(local.count("/restored"), 1)
         XCTAssertNil(tab.pageError)
+        XCTAssertEqual(tab.standIn.failures, [])
         XCTAssertEqual(countedVisits, [false])
+    }
+
+    /// Holds WebKit's ask to open a page, so WebKit has not reported its start.
+    private final class HeldStart: NSObject, WKNavigationDelegate {
+        let tab: BrowserTab
+        let asked = XCTestExpectation(description: "WebKit asked to open the page")
+        private let gate = AsyncStream<Void>.makeStream()
+
+        init(_ tab: BrowserTab) { self.tab = tab }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+            asked.fulfill()
+            for await _ in gate.stream {}
+            return await tab.webView(webView, decidePolicyFor: action, preferences: preferences)
+        }
+
+        /// The tab hears everything after the ask.
+        func release() {
+            tab.loadedWebView?.navigationDelegate = tab
+            gate.continuation.finish()
+        }
+    }
+
+    func testNativeDeadlineLeavesARestoredPageLoadingBeforeWebKitReportsItsStart() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Restored</title>".utf8)) }
+        let page = try local.url("/restored")
+        let source = BrowserTab(url: page, websiteDataStore: .nonPersistent()).hosted()
+        source.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        guard await completedNavigation(of: source, action: { _ = source.displayWebView() }) else { return }
+        let history = try XCTUnwrap(source.heldHistory)
+        let opened = local.count("/restored")
+
+        let clock = CoverClock()
+        let tab = BrowserTab(url: page, restoring: true, history: history, clock: clock,
+                             websiteDataStore: .nonPersistent()).hosted()
+        tab.snapshots.showAtLaunch(UIImage(), scrolledTo: 0)
+        let revealed = expectation(description: "The native cover ended")
+        let observer = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        defer { observer.cancel() }
+        let view = tab.displayWebView()
+        let start = HeldStart(tab)
+        defer { start.release() }
+        view.navigationDelegate = start
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        await fulfillment(of: [clock.started, start.asked], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [revealed], timeout: 15)
+        XCTAssertNil(tab.currentNavigation, "WebKit must not have reported the start yet")
+        XCTAssertTrue(view.isLoading)
+        XCTAssertNil(tab.pageError, "WebKit is still opening the page")
+        XCTAssertNil(tab.snapshots.launchPicture)
+
+        var countedVisits: [Bool] = []
+        tab.standIn.onNavigation = { _, _, _, countsAsVisit in countedVisits.append(countsAsVisit) }
+        await completedNavigation(of: tab) { start.release() }
+        XCTAssertEqual(local.count("/restored") - opened, 1)
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(tab.standIn.failures, [])
+        XCTAssertEqual(countedVisits, [false])
+    }
+
+    func testNativeDeadlineOffersRecoveryOnceNothingIsLeftToLoad() async throws {
+        let clock = CoverClock()
+        let tab = BrowserTab(url: URL(string: "https://waiting.example/"), clock: clock, websiteDataStore: .nonPersistent()).hosted()
+        let revealed = expectation(description: "The native cover ended")
+        let observer = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        defer { observer.cancel() }
+        let view = tab.displayWebView()
+        await fulfillment(of: [clock.started], timeout: 15)
+        XCTAssertTrue(tab.dropHeldLoad())
+        XCTAssertFalse(view.isLoading)
+        clock.advance()
+        await fulfillment(of: [revealed], timeout: 15)
+        XCTAssertEqual(tab.pageError?.kind, .timedOut)
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+    }
+
+    func testAPageThatFailsAfterTheNativeDeadlineShowsItsError() async throws {
+        // Nothing listens on this port, and WebKit allows it, so WebKit itself reports the refused connection.
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:2/"))
+        let clock = CoverClock()
+        let tab = BrowserTab(url: page, restoring: true, clock: clock, websiteDataStore: .nonPersistent()).hosted()
+        let revealed = expectation(description: "The native cover ended")
+        let observer = tab.snapshots.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        defer { observer.cancel() }
+        _ = tab.displayWebView()
+        await fulfillment(of: [clock.started], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [revealed], timeout: 15)
+        XCTAssertNil(tab.pageError)
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        try await rendered("WebKit's failure") { tab.pageError != nil }
+        XCTAssertEqual(tab.pageError?.code, NSURLErrorCannotConnectToHost)
+        XCTAssertEqual(tab.standIn.failures.count, 1)
     }
 
     func testSupersededFailuresAndDownloadsCannotRetireAReplacement() throws {
