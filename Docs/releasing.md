@@ -126,7 +126,8 @@ import is needed.
 Pipeline selects public build numbers. The existing workflow matches each to its original archive
 and publishes that build’s notes and links on GitHub. The website reads the feed and retains
 verified older releases. An outage leaves the last good deployment in place. To roll back, unset
-the URL on the consumers together and resume the original observer. Keep old receipts unchanged.
+the URL on the consumers together. The scheduled Reconcile distribution run then reads Apple itself.
+Keep old receipts unchanged.
 
 After changing distribution, [rehearse a followed fix](feedback-notifications.md#rehearse-a-followed-fix)
 before the next release. Start with a pending build and finish on an isolated iPhone.
