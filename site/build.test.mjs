@@ -1320,16 +1320,16 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(supportHtml, /<button [^>]*aria-label="Send report" aria-describedby="report-sharing"/u);
   assert.match(supportHtml, /By sending, you agree/u);
   assert.doesNotMatch(supportHtml, /name="aiConsent"/u);
-  assert.match(supportHtml, /<details class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
+  assert.match(supportHtml, /<details id="ai-opt-out" class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
   assert.doesNotMatch(supportHtml + privacyHtml, /@xenonbrowser\.com|mailto:/iu);
-  assert.match(privacyHtml, /href="\/support#report-sharing"/u);
+  assert.match(privacyHtml, /href="\/support#ai-opt-out"/u);
   for (const policy of [privacyHtml, launchPage("privacy.html")]) {
     assert.match(policy, /session storage/u);
     assert.match(policy, /Sync Stats with iCloud, sync is on by default for your original profile/u);
     assert.match(policy, /Neither Apple nor Xenon can read the synced stats/u);
     assert.match(policy, /Sync Feedback with iCloud[\s\S]*off by default[\s\S]*iCloud Keychain/u);
     assert.match(policy, /Forget Everywhere[\s\S]*deletion marker/u);
-    assert.match(policy, /<time datetime="2026-12-31">Updated 31 December 2026<\/time>/u);
+    assert.match(policy, /<time datetime="2027-01-02">Updated 2 January 2027<\/time>/u);
   }
   assert.match(privacyHtml, /request deletion/iu);
 });
