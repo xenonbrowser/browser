@@ -18,6 +18,14 @@ extension GeometryProxy {
 /// a person pulls the sheet up. The window owns it, so both sides of a swap between the sheet and the panes agree.
 @MainActor @Observable
 final class PaneFold {
+    /// How a person left Settings or the Library on a flat window, for the next time one opens.
+    struct Kept: Codable, Equatable {
+        static let key = "xenon.panes"
+        var isExpanded = false
+        /// Where a flat window puts the sheet, upright and on its side.
+        var places: [CGSize: CGRect] = [:]
+    }
+    private(set) var kept = Kept()
     private(set) var isSpread = false
     /// How far the panes have the shape of the sheet that they leave or become, from 0 to 1.
     private(set) var gathered = 0.0
@@ -32,11 +40,12 @@ final class PaneFold {
     private(set) var size = CGSize.zero
     /// The last fold, which the panes keep while they leave. New halves would shift everything in them first.
     private(set) var division: CGRect?
+    /// How far halves that fill an open window have moved apart around the fold, from 0 to 1.
+    private(set) var parted = 1.0
     private var isExpanded = false
     private var isWide = false
     private var halfOpen = false
     private var holds = 0
-    /// Where a flat window puts the sheet, upright and on its side.
     @ObservationIgnored private var places: [CGSize: CGRect] = [:]
     @ObservationIgnored private var last = CGRect.null
     @ObservationIgnored private var showsPanes = false
@@ -60,11 +69,12 @@ final class PaneFold {
     @ObservationIgnored private var scrolled: CGFloat = 0
     @ObservationIgnored private lazy var pull = PanePull(fold: self)
     /// A move without a finger. `start` is unknown until its first frame.
-    @ObservationIgnored private var slide: (link: CADisplayLink, start: CFTimeInterval?, from: Double, to: Double, speed: Double,
-                                            done: () -> Void)?
+    @ObservationIgnored private var slide: (value: ReferenceWritableKeyPath<PaneFold, Double>, link: CADisplayLink,
+                                            start: CFTimeInterval?, from: Double, to: Double, speed: Double, done: () -> Void)?
     @ObservationIgnored weak var haptics: BrowserHaptics?
 
     private var moves: Bool { !UIAccessibility.isReduceMotionEnabled }
+    private var isOpen: Bool { showsPanes || showsSheet }
     private var spreads: Bool { halfOpen || isExpanded && isWide }
 
     /// Whether a person can choose between the sheet and the whole window. A fold decides for itself.
@@ -76,7 +86,7 @@ final class PaneFold {
         keepPlace()
         isWide = window.layout == .wide
         halfOpen = window.division != nil
-        division = window.division ?? division
+        part(around: window.division)
         // iOS reports the fold while it animates the window. A view it lays out then grows from nothing.
         Task {
             settle()
@@ -84,11 +94,45 @@ final class PaneFold {
         }
     }
 
+    /// Full-screen halves make room for the fold, and close the gap once the phone is open.
+    private func part(around next: CGRect?) {
+        // The halves of a fold that become a sheet again keep their places.
+        guard let gap = next ?? division, next != nil || spreads else { return }
+        // Halves above each other trade places at once.
+        guard isSpread, gathered == 0, moves, gap.height > gap.width else {
+            if slide?.value == \.parted { stop() }
+            (division, parted) = (next, 1)
+            return
+        }
+        if division == nil { parted = 0 }
+        division = gap
+        let end = next == nil ? 0.0 : 1
+        guard parted != end else { return }
+        move(\.parted, to: end) { [self] in
+            if end == 0 { (division, parted) = (nil, 1) }
+        }
+    }
+
     func toggle() {
         guard canExpand else { return }
         haptics?.play(.tap)
         isExpanded = !isSpread
+        keep()
         settle()
+    }
+
+    func remember(_ kept: Kept) {
+        guard kept != self.kept else { return }
+        self.kept = kept
+        places.merge(kept.places) { known, _ in known }
+        guard !isOpen else { return }
+        isExpanded = kept.isExpanded
+        settle()
+    }
+
+    /// A fold or a narrow window shows neither choice.
+    private func keep() {
+        if isWide, !halfOpen { kept = Kept(isExpanded: isExpanded, places: places) }
     }
 
     /// An editor over the panes keeps its draft only while the presentation under it stays, so the swap waits for it.
@@ -144,10 +188,12 @@ final class PaneFold {
     func panesDisappeared() { showsPanes = false }
 
     func closed() {
-        isExpanded = false
-        showsPanes = false
-        slide?.link.invalidate()
-        (gathered, mirrorsSheet, picture, stacks, slide) = (0, false, nil, [], nil)
+        keep()
+        isExpanded = kept.isExpanded
+        (showsPanes, showsSheet) = (false, false)
+        stop()
+        (gathered, mirrorsSheet, picture, stacks) = (0, false, nil, [])
+        (division, parted) = (halfOpen ? division : nil, 1)
         settle()
     }
 
@@ -184,20 +230,30 @@ final class PaneFold {
     /// Waits for the panes to load, which then ask again.
     private func grow() {
         guard picture == nil else { return }
-        move(to: 0) {}
+        move(\.gathered, to: 0) {}
     }
 
-    /// Steps the card like a finger does. Within an animation iOS would move the buttons of the bars on its own, and past
+    /// Steps the halves like a finger does. Within an animation iOS would move the buttons of the bars on its own, and past
     /// the edge of the card.
-    private func move(to end: Double, then done: @escaping () -> Void) {
+    private func move(_ value: ReferenceWritableKeyPath<PaneFold, Double>, to end: Double, then done: @escaping () -> Void) {
+        if let slide, slide.value != value {
+            stop()
+            self[keyPath: slide.value] = slide.to
+            slide.done()
+        }
         guard slide?.to != end else { return }
         slide?.link.invalidate()
-        mirrorsSheet = end == 1
+        if value == \.gathered { mirrorsSheet = end == 1 }
         let link = CADisplayLink(target: pull, selector: #selector(PanePull.step))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-        slide = (link, nil, gathered, end, speed, done)
+        slide = (value, link, nil, self[keyPath: value], end, speed, done)
         speed = 0
         link.add(to: .main, forMode: .common)
+    }
+
+    private func stop() {
+        slide?.link.invalidate()
+        (slide, speed) = (nil, 0)
     }
 
     fileprivate func step(_ link: CADisplayLink) {
@@ -206,11 +262,11 @@ final class PaneFold {
         let start = slide.start ?? link.timestamp
         self.slide?.start = start
         let time = link.targetTimestamp - start, way = slide.to - slide.from, spring = Spring.browser
-        gathered = min(1, max(0, slide.from + spring.value(target: way, initialVelocity: slide.speed, time: time)))
+        self[keyPath: slide.value] = min(1, max(0, slide.from + spring.value(target: way, initialVelocity: slide.speed, time: time)))
         speed = spring.velocity(target: way, initialVelocity: slide.speed, time: time)
         guard time >= spring.settlingDuration(target: way, initialVelocity: slide.speed, epsilon: 0.002) else { return }
-        link.invalidate()
-        (gathered, speed, self.slide) = (slide.to, 0, nil)
+        stop()
+        self[keyPath: slide.value] = slide.to
         slide.done()
     }
 
@@ -218,7 +274,7 @@ final class PaneFold {
         guard showsPanes, moves, gathered > 0 || places[size] != nil else { return swap() }
         if gathered == 0, let place = places[size] { gather(at: place) }
         findStacks()
-        move(to: 1) { [self] in
+        move(\.gathered, to: 1) { [self] in
             guard isSpread else { return }
             // The Duo can fold again before the card is back.
             guard !spreads, holds == 0 else { return grow() }
@@ -308,7 +364,8 @@ final class PaneFold {
 
     /// Whether a drag from here pulls the sheet up, or the panes down.
     fileprivate func pulls(from start: CGPoint, up: Bool) -> Bool {
-        guard canExpand, up != isSpread, gathered == 0, isSpread ? showsPanes : showsSheet else { return false }
+        guard canExpand, up != isSpread, gathered == 0, parted == 1,
+              isSpread ? showsPanes : showsSheet else { return false }
         return start.y < (isSpread ? 0 : last.minY) + 80 && (isSpread || last.contains(start))
     }
 
@@ -319,8 +376,8 @@ final class PaneFold {
                 pull.state = .ended
                 return toggle()
             }
-            slide?.link.invalidate()
-            (slide, isPulled, caught) = (nil, true, 1)
+            stop()
+            (isPulled, caught) = (true, 1)
             isExpanded = !isSpread
             if isExpanded { spread() } else { gather(at: place); findStacks() }
         }
@@ -340,6 +397,7 @@ final class PaneFold {
         let before = isExpanded
         isExpanded = canExpand && (abs(speed) > 300 ? speed < 0 : pulled < 0.5)
         if isExpanded == before { haptics?.play(.tap) }
+        keep()
         if isSpread, spreads { grow() } else { settle() }
     }
 }
@@ -452,7 +510,10 @@ struct FoldedPanes<Choices: View, Page: View>: View {
     var body: some View {
         GeometryReader { space in
             let size = CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.bottom)
-            let halves = space.halves(around: window.division ?? fold?.division, height: size.height) ?? flat(size)
+            let whole = flat(size), parted = fold?.parted ?? 1
+            let halves = space.halves(around: window.division ?? fold?.division, height: size.height).map {
+                (first: whole.first.moved(parted, to: $0.first), second: whole.second.moved(parted, to: $0.second))
+            } ?? whole
             let beside = halves.second.minX > 0
             // The keyboard covers the lower half. A field on the page then needs the upper one.
             let lifted = !beside && typesOnPage && space.size.height - halves.second.minY < 200
@@ -709,6 +770,7 @@ struct PaneRow<Label: View>: View {
 
 private struct PanePresenter<Item: Identifiable, Panel: View>: ViewModifier {
     @Binding var item: Item?
+    @AppStorage(PaneFold.Kept.key) private var kept = Data()
     let fold: PaneFold?
     let folds: (Item) -> Bool
     let onDismiss: () -> Void
@@ -738,6 +800,12 @@ private struct PanePresenter<Item: Identifiable, Panel: View>: ViewModifier {
                 panel(item, true)
                     .environment(\.paneFold, fold)
                     .presentationBackground(.clear)
+            }
+            .onChange(of: kept, initial: true) {
+                if let value = try? JSONDecoder().decode(PaneFold.Kept.self, from: kept) { fold?.remember(value) }
+            }
+            .onChange(of: fold?.kept) { _, value in
+                if let value, let data = try? JSONEncoder().encode(value) { kept = data }
             }
     }
 

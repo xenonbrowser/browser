@@ -959,7 +959,7 @@ final class SettingsHostedTests: HostedView {
     }
 
     /// The handle stands in for the drag, so VoiceOver and the keyboard get the whole window too.
-    func testTheHandleFillsTheWindowWithSettingsUntilItCloses() async throws {
+    func testSettingsOpensFullScreenAgainOnceTheHandleFilledTheWindow() async throws {
         let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
         let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
         try await press("Settings", in: window)
@@ -979,7 +979,21 @@ final class SettingsHostedTests: HostedView {
         try await press("Close", in: window)
         try await awaitCondition("Settings to close") { window.rootViewController?.presentedViewController == nil }
         try await press("Settings", in: window)
-        try await settledElement("Full Screen", in: window)
+        try await settledElement("Exit Full Screen", in: window)
+
+        let kept = try XCTUnwrap(host.defaults.data(forKey: PaneFold.Kept.key), "The choice must outlast the app")
+        let next = try await HostedBrowser(in: self) {
+            $0.defaults.set("handle,settings", forKey: ToolbarButton.key)
+            $0.defaults.set(kept, forKey: PaneFold.Kept.key)
+        }
+        let relaunched = try next.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
+        try await press("Settings", in: relaunched)
+        try await press("Exit Full Screen", in: relaunched)
+        try await settledElement("Full Screen", in: relaunched)
+        try await press("Done", in: relaunched)
+        try await awaitCondition("Settings to close") { relaunched.rootViewController?.presentedViewController == nil }
+        try await press("Settings", in: relaunched)
+        try await settledElement("Full Screen", in: relaunched)
     }
 
     // Exercise the real sheet and its inset list, including the lazy rows below the fold.

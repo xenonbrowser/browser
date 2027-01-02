@@ -537,6 +537,33 @@ final class LibraryHostedTests: HostedView {
         try await awaitCondition("the move after the filter cleared") { fold.isSpread }
     }
 
+    /// Panes that fill an open Duo part around its fold. The sheet keeps that gap while it comes back, and they must not.
+    func testFullScreenPanesCloseTheGapOnceThePhoneIsOpen() async throws {
+        @MainActor final class Phone: ObservableObject {
+            @Published var window = BrowserWindow(size: HostedSize.duoInnerLandscape, folds: true)
+        }
+        struct Panes: View {
+            @ObservedObject var phone: Phone
+            let fold: PaneFold
+            var body: some View {
+                FoldedPanes(sheetShows: .list, sheetHasSky: false, close: {}, list: { Text("List") }, page: { Text("Page") })
+                    .environment(\.browserWindow, phone.window)
+                    .environment(\.paneFold, fold)
+                    .onChange(of: phone.window, initial: true) { fold.update(phone.window) }
+            }
+        }
+        let phone = Phone(), fold = PaneFold()
+        fold.remember(.init(isExpanded: true))
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(Panes(phone: phone, fold: fold), variant: .init(size: HostedSize.duoInnerLandscape))
+        let flat = try await settledElement("Page", in: window).accessibilityFrame.minX
+        phone.window.division = CGRect(x: 455, y: 0, width: 40, height: 669)
+        try await settledElement("Page", in: window) { $0.accessibilityFrame.minX > flat + 5 }
+        phone.window.division = nil
+        try await settledElement("Page", in: window) { abs($0.accessibilityFrame.minX - flat) < 1 }
+        XCTAssertTrue(fold.isSpread, "Opening the phone must keep the full screen")
+    }
+
     func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {
         let local = Calendar.current
         let day = local.startOfDay(for: Date(timeIntervalSinceReferenceDate: 720014400))

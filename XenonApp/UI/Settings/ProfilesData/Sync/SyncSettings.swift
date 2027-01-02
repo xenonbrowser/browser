@@ -707,7 +707,7 @@ extension View {
     /// Shows a new kit until someone has it, `unless` the guide already does.
     func syncKit(_ sync: SyncModel, unless guided: Bool = false) -> some View {
         sheet(isPresented: Binding(get: { sync.kit != nil && !guided }, set: { if !$0 { sync.putKitAway() } })) {
-            SyncKitSheet(sync: sync)
+            SyncKitSheet(sync: sync).nestedSheet()
         }
     }
 }

@@ -154,6 +154,7 @@ struct ToolbarSettings: View {
                     }
             }
             .browserPalette(theme)
+            .nestedCover()
         }
         .animation(motion, value: canHide)
         .animation(motion, value: recall.style)
