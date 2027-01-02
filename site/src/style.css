@@ -2014,6 +2014,7 @@ body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
   font-size: 0.95rem;
 }
 .report-opt-out {
+  scroll-margin-top: 2rem;
   font-size: 0.9rem;
   color: var(--xn-brand-haze);
 }
