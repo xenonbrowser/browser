@@ -133,7 +133,8 @@ final class BrowserFlowHostedTests: HostedView {
         XCTAssertFalse(tab.isDesktopSite)
         guard await completedNavigation(of: tab, action: { tab.goBack() }) else { return }
         try await rendered("the kept page still holds the edit") { !tab.canEvictPage }
-        let draft = try await view.callAsyncJavaScript("await new Promise(done => setTimeout(done, 50)); return document.querySelector('input').value",
+        // Xenon asked the page the same way when it came back, so this answer follows its decision.
+        let draft = try await view.callAsyncJavaScript("await new Promise(done => setTimeout(done)); return document.querySelector('input').value",
                                                        contentWorld: .defaultClient)
         XCTAssertEqual(draft as? String, "draft", "Neither does going back to it")
         XCTAssertTrue(tab.finished && tab.isDesktopSite)
