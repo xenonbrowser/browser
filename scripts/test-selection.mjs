@@ -227,8 +227,8 @@ export const packageInput = path => converterInput(path) || path.startsWith("Cor
 export const bundleInput = path => path.startsWith("XenonApp/Resources/") || path === "project.yml" ||
   path.startsWith("Core/Sources/Features/") ||
   /^Config\/(?:.*\.xcconfig|Feature(?:Releases|s)\.json)$/.test(path) ||
-  ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/lib/retire.mjs",
-    "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||
+  ["scripts/xcodegen.cjs", "scripts/pinned-releases.cjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs",
+    "scripts/lib/filter-lists.mjs", "scripts/lib/retire.mjs", "scripts/feature-products.test.mjs", "Package.swift"].includes(path) ||
   /^scripts\/(actool$|app-icon|third-party|check-filter-catalog)/.test(path);
 
 // A page script is tested by whatever tests the Swift file that calls it.

@@ -96,8 +96,25 @@ testers get it once Apple approves. Dispatching it again for the same version se
 gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
-`Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
-WebKit and the system provide. Review that value before adding any other cryptography.
+## Encryption declaration
+
+`Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`. The owner reviewed
+[Apple's guidance](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
+and kept that value on 2 January 2027 (XEN-824). Shipped builds use cryptography for:
+
+- HTTPS, through WebKit and URLSession.
+- Followed reports and browsing stats, encrypted with AES-GCM and 256-bit keys before they are saved to iCloud
+  (`EncryptedCloudStore`, CryptoKit).
+- Updates to followed reports, decrypted on the device with HPKE (P-256 and AES-GCM) by the pinned feedback client,
+  through CryptoKit.
+- Signature checks on Contributor proof, random secrets and SHA-256 hashes, through CryptoKit.
+- Certificate details in the Connection panel (`CertificateSummary`). Swift Crypto's `CryptoExtras` links BoringSSL
+  into the app, and Xenon uses it only to read public keys.
+
+Xenon Sync's encryption (`SyncCrypto`, libsodium) is left out of shipped builds while the `sync` flag is in Dev.
+
+Review the value again with the owner before the `sync` flag leaves Dev (XEN-767), and before any other new
+cryptography ships. Update this list and the review date in the same change.
 
 ## TestFlight feature checks
 
@@ -126,7 +143,8 @@ import is needed.
 Pipeline selects public build numbers. The existing workflow matches each to its original archive
 and publishes that build’s notes and links on GitHub. The website reads the feed and retains
 verified older releases. An outage leaves the last good deployment in place. To roll back, unset
-the URL on the consumers together and resume the original observer. Keep old receipts unchanged.
+the URL on the consumers together. The scheduled Reconcile distribution run then reads Apple itself.
+Keep old receipts unchanged.
 
 After changing distribution, [rehearse a followed fix](feedback-notifications.md#rehearse-a-followed-fix)
 before the next release. Start with a pending build and finish on an isolated iPhone.
@@ -165,6 +183,8 @@ Retry the original run to reuse its snapshot and number. The notes revision bind
 selected source, tag, channel and previous build boundary. The private receipt freezes the rendered bytes.
 The verifier checks the actual signing export options and every probe and hashes the archive tree
 (relative names, symlink targets and file digests) before reporting the product to Pipeline and uploading.
+It also compares the bundled filter lists with the app's `FilterLists/downloads.json` and saves each list's address,
+rule count and SHA-256 in the private product evidence. Commits and evidence older than that record have none.
 Compare the returned receipt with the private product evidence. When Apple already has the upload, rerun
 the original reservation to resume processing without compiling it again. Recover missing private evidence
 from that run's outputs only. If verification succeeded but the upload never began, preserve that snapshot

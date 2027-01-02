@@ -6,7 +6,7 @@
 <!--launch-->
       <p class="lead">Xenon Browser needs no account and has no advertising or analytics. <a href="#sync">Xenon Sync</a> is optional and encrypted.</p>
 <!--/launch-->
-      <time datetime="2026-12-31">Updated 31 December 2026</time>
+      <time datetime="2027-01-02">Updated 2 January 2027</time>
     </section>
 <!--main-->
     <div class="wrap prose">
@@ -25,10 +25,16 @@
         <ul>
           <li><strong>Handoff.</strong> With Handoff on, you can continue a page on another nearby device signed in to your Apple Account. Xenon never shares private tabs through Handoff.</li>
           <li><strong>Websites.</strong> Each page loads directly from the site you visit, which sees your IP address and the request under its own privacy policy. Blocking rules run on your device, so no list of your requests is sent anywhere to decide what to block.</li>
+          <li><strong>Site icons.</strong> Xenon gets a site’s icon from the site, or from the address the page names for it. That service sees your IP address. Private tabs don’t download icons.</li>
           <li><strong>Blocking lists.</strong> Xenon downloads lists when you turn them on and checks for updates about once a day. Depending on your choices, Xenon contacts easylist.to, filters.adtidy.org, ublockorigin.github.io, raw.githubusercontent.com or secure.fanboy.co.nz. These services see your IP address. Xenon sends no browsing history with the requests.</li>
           <li><strong>Searches.</strong> A search goes to the search engine you chose.</li>
           <li><strong>Search suggestions.</strong> While you type in a normal tab, what you have typed goes to your search engine for suggestions. Suggestions are never requested from private tabs, carry no cookies, and can be turned off in Settings.</li>
           <li><strong>Kagi.</strong> Your Kagi Session Link is sent only to Kagi, with searches and summaries from private tabs, to keep them signed in. Summarize and Translate open the page’s address on Kagi.</li>
+          <li><strong>Translation.</strong> The built-in Translate runs on your device. It may download a language from Apple.</li>
+          <li><strong>Open Links in Apps.</strong> App icons in this setting and its prompts come from Apple, which sees your IP address and which icons Xenon loads. Private tabs don’t load them. Before opening some share links in an app, Xenon asks the link’s own site where it leads.</li>
+          <li><strong>Offline copies and Dark Pages.</strong> Saving a page for offline reading loads it again from its site. Darkening a page can load its style sheets again from the servers they came from.</li>
+          <li><strong>Purchases.</strong> Support purchases in the app go through Apple. Apple handles the payment and tells Xenon what you bought and when. Xenon never sees your card or Apple Account.</li>
+          <li><strong>Website tips.</strong> Tips on xenonbrowser.com are paid on Stripe, under <a href="https://stripe.com/privacy">Stripe’s privacy policy</a>. Stripe shows us the amount, the date, the contact and billing details you enter, your approximate location, and your card’s type, expiry date and last four digits. We never see the full card number.</li>
         </ul>
         <p>If you share analytics with app developers in your device’s settings, Apple may send the developer crash reports under Apple’s privacy policy.</p>
       </section>
@@ -95,7 +101,7 @@
       <section aria-labelledby="feedback">
         <h2 id="feedback">Feedback and AI triage</h2>
         <p>Feedback is optional. Check your message, links and images for personal details before sending. You can close the form without sending anything.</p>
-        <p>We keep reports in a private tracker. Third-party AI helps us sort and prioritize them. It receives the report text, any shared address, report details such as the platform and submission date, and any diagnostic text you include. For attachments, it receives only descriptions. Images and files stay in the tracker.</p>
+        <p>We keep reports in a private tracker. Reports are received by a service we run on Convex in the US, which sees your IP address when you send one. Third-party AI helps us sort and prioritize them. It receives the report text, any shared address, report details such as the platform and submission date, and any diagnostic text you include. For attachments, it receives only descriptions. Images and files stay in the tracker.</p>
         <h3>Reports from the app</h3>
         <p>AI triage is on by default. Sending gives permission for that report. Turn off <strong>AI triage</strong> to contact support by email instead. Each report gets a new random ID instead of one that identifies your installation. Apple App Attest helps us prevent spam. We keep verification records separate from your feedback.</p>
         <p>Older versions may send an installation ID and device details without asking about AI. If you don’t see the AI triage switch, use the <a href="/support#send-report">support page</a> instead.</p>
@@ -115,12 +121,12 @@
         <p>Sending the form gives permission for AI triage of that report. The form sends your title, category, message and any site address you enter. To prevent spam, it also sends a random ID. The form keeps this ID in session storage for the life of the tab. If storage is blocked, the ID lasts only until you reload or leave the page. A coded version of the ID appears in the tracker and goes to the AI provider.</p>
         <h3>Retention and deletion</h3>
         <p>After delivery, we keep the report and attachments in the tracker even when we clear the temporary delivery copy.</p>
-        <p>To withdraw consent or request deletion, open <a href="/support#report-sharing">Opt out of AI triage</a> below the Send button and email the address shown. Include the report reference if you have it, or the approximate date and subject. You don’t need to submit another report.</p>
+        <p>To withdraw consent or request deletion, open <a href="/support#ai-opt-out">Opt out of AI triage</a> below the Send button and email the address shown. Include the report reference if you have it, or the approximate date and subject. You don’t need to submit another report.</p>
       </section>
 
       <section aria-labelledby="site">
         <h2 id="site">This website</h2>
-        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Our hosting provider handles requests for pages and files. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
+        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Vercel hosts this site and sees your IP address and the pages you request. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
 <!--launch-->
         <p>This site has no sign-in. You sign in to a Xenon Account only at account.xenonbrowser.com, a separate site.</p>
 <!--/launch-->

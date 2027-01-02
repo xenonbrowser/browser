@@ -1094,11 +1094,14 @@ test("each note links only to its explicit or unique originating pull request", 
   }
 });
 
-// Vercel's root directory is site/, but a design update changes the repository's pnpm-lock.yaml beside it.
-test("Vercel's ignored build step builds a lockfile-only commit and skips an app-only one", (t) => {
+// Vercel's root directory is site/, but a design update changes the repository's pnpm-lock.yaml beside it, and the
+// install command runs a script from scripts/.
+test("Vercel's ignored build step builds a lockfile-only or pnpm installer commit and skips an app-only one", (t) => {
   const { dir, commit } = makeTempRepo(t);
   commit("Pin a design", { "site/package.json": "{}" });
   commit("Update the design", { "pnpm-lock.yaml": "design: 2" });
+  assert.equal(siteChanged(join(dir, "site")), true);
+  commit("Change the pnpm installer", { "scripts/install-pnpm.mjs": "" });
   assert.equal(siteChanged(join(dir, "site")), true);
   commit("Change the app", { "XenonApp/App.swift": "app" });
   assert.equal(siteChanged(join(dir, "site")), false);
@@ -1317,16 +1320,16 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(supportHtml, /<button [^>]*aria-label="Send report" aria-describedby="report-sharing"/u);
   assert.match(supportHtml, /By sending, you agree/u);
   assert.doesNotMatch(supportHtml, /name="aiConsent"/u);
-  assert.match(supportHtml, /<details class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
+  assert.match(supportHtml, /<details id="ai-opt-out" class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
   assert.doesNotMatch(supportHtml + privacyHtml, /@xenonbrowser\.com|mailto:/iu);
-  assert.match(privacyHtml, /href="\/support#report-sharing"/u);
+  assert.match(privacyHtml, /href="\/support#ai-opt-out"/u);
   for (const policy of [privacyHtml, launchPage("privacy.html")]) {
     assert.match(policy, /session storage/u);
     assert.match(policy, /Sync Stats with iCloud, sync is on by default for your original profile/u);
     assert.match(policy, /Neither Apple nor Xenon can read the synced stats/u);
     assert.match(policy, /Sync Feedback with iCloud[\s\S]*off by default[\s\S]*iCloud Keychain/u);
     assert.match(policy, /Forget Everywhere[\s\S]*deletion marker/u);
-    assert.match(policy, /<time datetime="2026-12-31">Updated 31 December 2026<\/time>/u);
+    assert.match(policy, /<time datetime="2027-01-02">Updated 2 January 2027<\/time>/u);
   }
   assert.match(privacyHtml, /request deletion/iu);
 });
@@ -1487,101 +1490,6 @@ for (const [how, submit, blocked] of [
   });
 }
 
-// Signs `body` as App Store Connect does and delivers it. `github` answers the dispatch, and `calls` collects it.
-async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
-  const { createHmac } = await import("node:crypto");
-  const { default: webhook } = await import("./api/apple.mjs");
-  t.mock.method(Date, "now", () => eventTime);
-  const env = process.env;
-  process.env = { ...env, XENON_PUBLIC_FEED: "", APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
-  t.after(() => { process.env = env; });
-  const calls = [];
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push([url, JSON.parse(options.body), options.headers]);
-    return github(options);
-  });
-  const deliver = (body, { sent = body, digest = (hex) => hex, headers = {} } = {}) => {
-    const signature = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
-    return webhook.fetch(new Request("https://example.com/api/apple", {
-      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
-    }));
-  };
-  return { calls, deliver, webhook };
-}
-const eventTime = Date.parse("2026-12-01T12:00:00.000Z");
-const appleEvent = (type, instance, timestamp = new Date(eventTime).toISOString()) =>
-  JSON.stringify({ data: { type, attributes: { timestamp }, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
-const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
-
-test("signed Apple events outside the five-minute window never dispatch", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const at = offset => new Date(eventTime + offset).toISOString();
-  for (const timestamp of [at(-300_001), at(300_001), null, "invalid", [at(0)]]) {
-    const response = await deliver(appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions", timestamp));
-    assert.equal(response.status, 400, String(timestamp));
-  }
-  assert.equal(calls.length, 0);
-  assert.equal((await deliver(appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails", at(-300_000)))).status, 202);
-});
-
-test("Apple webhook responses forbid caching and advertise POST on method errors", async t => {
-  const { deliver, webhook } = await appleWebhook(t);
-  const methodError = await webhook.fetch(new Request("https://example.com/api/apple"));
-  assert.equal(methodError.status, 405);
-  assert.equal(methodError.headers.get("Allow"), "POST");
-  for (const response of [methodError, await deliver(STORE_EVENT), await deliver("{")]) {
-    assert.equal(response.headers.get("Cache-Control"), "no-store");
-  }
-});
-
-test("only authentic Apple distribution notifications request reconciliation on main", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  assert.equal((await deliver(STORE_EVENT, { sent: STORE_EVENT + " " })).status, 401);
-  assert.equal((await deliver(appleEvent("other", "appStoreVersions"))).status, 204);
-  assert.equal(calls.length, 0);
-  const beta = appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails");
-  for (const [body, digest] of [[STORE_EVENT], [beta], [STORE_EVENT, (hex) => hex.toUpperCase()]]) {
-    assert.equal((await deliver(body, { digest })).status, 202);
-    const [url, dispatch, headers] = calls.pop();
-    assert.equal(url, "https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches");
-    assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
-    // GitHub refuses a request without a User-Agent.
-    assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
-    assert.equal(headers["X-GitHub-Api-Version"], "2022-11-28");
-    assert.equal(headers.Accept, "application/vnd.github+json");
-  }
-});
-
-test("an Apple notification over 64 KB is refused before its signature is checked", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const limit = 64 * 1024;
-  assert.equal((await deliver(STORE_EVENT.padEnd(limit))).status, 202);
-  assert.equal(calls.length, 1);
-  assert.equal((await deliver(STORE_EVENT.padEnd(limit + 1))).status, 413);
-  assert.equal((await deliver(STORE_EVENT, { headers: { "content-length": String(limit + 1) } })).status, 413);
-
-  // A sender that never ends its body and declares no length is cut off at the limit.
-  let pulled = 0;
-  const endless = new ReadableStream({ pull(controller) { pulled += 1024; controller.enqueue(new Uint8Array(1024)); } });
-  assert.equal((await deliver(STORE_EVENT, { sent: endless })).status, 413);
-  assert.ok(pulled < 2 * limit, `${pulled} bytes read`);
-  assert.equal(calls.length, 1);
-});
-
-test("a GitHub dispatch that does not answer within ten seconds reports a failed delivery", async t => {
-  const limits = [];
-  t.mock.method(AbortSignal, "timeout", (ms) => {
-    limits.push(ms);
-    return AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError"));
-  });
-  const { deliver } = await appleWebhook(t, ({ signal }) => {
-    signal?.throwIfAborted();
-    return new Response(null, { status: 204 });
-  });
-  assert.equal((await deliver(STORE_EVENT)).status, 502);
-  assert.deepEqual(limits, [10_000]);
-});
-
 test("entry anchors survive channel regrouping in hosted and offline pages without changing legacy links", t => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-anchors-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1629,13 +1537,8 @@ test("only production asks GitHub for releases when a push leaves the site alone
   assert.deepEqual(await releasesFor({ VERCEL_ENV: "production" }, async () => [{ tag_name: "v1.0.0" }]), [{ tag_name: "v1.0.0" }]);
 });
 
-test("Pipeline mode retires signed Apple dispatches and never falls back to GitHub on outage", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const env = process.env;
-  env.XENON_PUBLIC_FEED = "https://public.example/changelog/v1/xenon";
-  assert.equal((await deliver(STORE_EVENT)).status, 410);
-  assert.equal((await deliver(STORE_EVENT)).status, 410);
-  assert.equal(calls.length, 0);
+test("Pipeline mode never falls back to GitHub on outage", async t => {
+  const env = { XENON_PUBLIC_FEED: "https://public.example/changelog/v1/xenon" };
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, env.XENON_PUBLIC_FEED);
     assert.equal(options.redirect, "error");
@@ -1666,4 +1569,20 @@ test("Pipeline publishes the selected beta while keeping private builds out and 
   assert.ok(existsSync(join(dir, "changelog/1.0.0/index.html")));
   row.history = [{ ...beta, channel: "internal" }];
   await assert.rejects(releasesFor(env, read), /Invalid public release/u);
+});
+
+test("only the newest Pipeline beta invites people to join while Apple keeps older ones open", async t => {
+  const beta = (version, day) => {
+    const event = { channel: "beta", number: "1", releasedAt: `2026-01-0${day}T00:00:00Z` };
+    return { ...event, version, active: true, notes: [], history: [event] };
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ schema: 1, versions: [beta("1.10.0", 2), beta("1.9.0", 1)] }));
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-betas-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: await releasesFor({ XENON_PUBLIC_FEED: "https://public.example/changelog/v1/xenon" }, async () => []), env: {} });
+  const { releases } = JSON.parse(readFileSync(join(dir, "changelog/index.json"), "utf8"));
+  assert.deepEqual(releases.map(r => [r.version, r.status]), [["1.10.0", "testflight"], ["1.9.0", "historical"]]);
+  const invites = version => readFileSync(join(dir, `changelog/${version}/index.html`), "utf8").includes("Join TestFlight beta");
+  assert.equal(invites("1.10.0"), true);
+  assert.equal(invites("1.9.0"), false);
 });

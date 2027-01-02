@@ -219,6 +219,36 @@ test("offline verification catches vendored drift and a mismatched direct Cargo 
   assert.match(result.stderr, /cargo:example inconsistent Cargo lockfile/);
 });
 
+test("offline verification accepts the committed Node and pnpm pins and refuses a loose Node or an unpinned pnpm platform", t => {
+  const f = fixture(t);
+  const committed = file => readFileSync(join(__dirname, "..", file), "utf8");
+  const node = committed(".node-version"), lock = committed("pnpm-lock.yaml");
+  const { packageManager } = JSON.parse(committed("package.json"));
+  f.write("package.json", JSON.stringify({ packageManager }));
+  const verify = (version, lockfile) => {
+    f.write(".node-version", version);
+    f.write("pnpm-lock.yaml", lockfile);
+    return f.run({}, "--verify");
+  };
+  const pinned = verify(node, lock);
+  assert.equal(pinned.status, 0, pinned.stderr);
+  const parts = node.trim().split(".");
+  for (const loose of [parts[0], parts.slice(0, 2).join("."), "lts/*"]) {
+    const result = verify(loose + "\n", lock);
+    assert.equal(result.status, 2, loose);
+    assert.match(result.stderr, /^node unsupported Node version/m, loose);
+  }
+  const platforms = [...new Set(lock.match(/@pnpm\/exe\.[\w-]+/g))];
+  assert.notEqual(platforms.length, 0);
+  for (const name of platforms) {
+    const entry = `  '${name}@${packageManager.split("@")[1]}':\n    resolution: `;
+    assert.ok(lock.includes(entry), name);
+    const result = verify(node, lock.replace(new RegExp(RegExp.escape(entry) + ".*"), entry + "{}"));
+    assert.equal(result.status, 2, name);
+    assert.match(result.stderr, new RegExp("^pnpm missing pnpm integrity for " + RegExp.escape(name) + "$", "m"), name);
+  }
+});
+
 test("Cargo proposals resolve the patch without compiling unreviewed crates", t => {
   const f = fixture(t);
   mkdirSync(join(f.cwd, "Core/AdblockFFI"), { recursive: true });

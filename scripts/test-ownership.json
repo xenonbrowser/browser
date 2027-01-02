@@ -467,7 +467,13 @@
     ],
     "foldCover": [
       "XenonTests/ViewportHostedTests/testFoldingHidesTheOldWidthUntilThePageDraws",
-      "XenonTests/ViewportHostedTests/testFoldCoverExpiresWhileThePageIsStillBlocked"
+      "XenonTests/ViewportHostedTests/testFoldCoverExpiresWhileThePageIsStillBlocked",
+      "XenonTests/ViewportHostedTests/testAnOpeningDuoLaysThePageOutForTheInsideDisplayBeforeTheWindowGetsThere",
+      "XenonTests/ViewportHostedTests/testAClosingDuoLaysThePageOutForTheOutsideDisplayBeforeTheWindowGetsThere",
+      "XenonTests/ViewportHostedTests/testADuoThatTurnsBackGetsItsPageBack",
+      "XenonTests/ViewportHostedTests/testADuoThatFoldsOnWhileItsPageComesBackDropsTheStill",
+      "XenonTests/ViewportHostedTests/testADuoThatRestsPartWayGetsItsPageBack",
+      "XenonTests/ViewportHostedTests/testAPageInUseWaitsForTheWindow"
     ],
     "duoResize": [
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
@@ -1450,6 +1456,8 @@
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
+      "XenonTests/StartPageHostedTests/testFavoritesStayInOnePieceWhileTheDuoStraightensAndBends",
+      "XenonTests/StartPageHostedTests/testSectionsThatWouldCrossChangePlacesAtOnceAsTheDuoStraightens",
       "@launch",
       "@topAddress",
       "@startSections",
@@ -1716,6 +1724,7 @@
     "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
     "SupportPolicy": ["@contributor", "XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon", "@firstFrameTheme"],
     "ThemePolicy": ["@contributor", "@widgetTheme", "@themeContrast"],
+    "FoldLead": ["@foldCover"],
     "WalkthroughModel": [],
     "Acknowledgements": [],
     "AppIcons": ["@contributor"],

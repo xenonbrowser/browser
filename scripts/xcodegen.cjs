@@ -23,7 +23,8 @@ if (require.main === module) {
     const inputs = new Set(["scripts/third-party.sh", "scripts/third-party-bangs.js", "scripts/third-party.json", "package.json"]);
     const { packages, filters, adultSites } = require("./third-party.json");
     const bundle = "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)";
-    const outputs = ["$(SRCROOT)/.build/FilterLists", `${bundle}/FilterLists/catalog.json`];
+    const outputs = ["$(SRCROOT)/.build/FilterLists", `${bundle}/FilterLists/catalog.json`,
+      `${bundle}/FilterLists/downloads.json`];
     for (const { id, defaultOn } of filters) {
       if (defaultOn) outputs.push(`$(SRCROOT)/.build/FilterLists/${id}.txt`, `${bundle}/FilterLists/${id}.txt`);
     }

@@ -41,7 +41,7 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
 });
 
 test("the scripts Xenon runs in pages, the XcodeGen installer, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
-  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/lib/retire.mjs", "scripts/app-icons.cjs"]) {
+  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/lib/filter-lists.mjs", "scripts/lib/retire.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });
@@ -107,6 +107,64 @@ test("every shared CI action is pinned to the same commit", () => {
   pins.push(ci.match(/repository: MaudeCode\/\.github\n +ref: (\w+)/u)?.[1]);
   pins.push(require("../package.json").devDependencies["@maudecode/ci"].split("#")[1]);
   assert.deepEqual([...new Set(pins)], [pins[0]]);
+});
+
+// One entry per key at this indentation, with the lines under it. Comments go first so they can't stand in for a setting.
+const entries = (text, indent) => text.replace(/^\s*#.*\n/gmu, "").split(new RegExp(`^ {${indent}}(?=[\\w-])`, "mu")).slice(1)
+  .map((body) => [body.match(/^[\w-]+/u)[0], body]);
+const entry = (text, indent, key) => entries(text, indent).find(([name]) => name === key)?.[1] ?? "";
+const jobsIn = (text) => entries(entry(text, 0, "jobs"), 2);
+const stepsIn = (text) => text.replace(/^\s*#.*\n/gmu, "").split(/^ +- (?=[\w-]+:)/mu).slice(1)
+  .map((step) => ({ step, uses: step.match(/^\s*uses:\s*['"]?([^\s'"]+)/mu)?.[1] ?? "" }));
+const workflows = filesUnder(".github/workflows").map((path) => [path, readFileSync(path, "utf8")]);
+
+// pnpm checks a package when it downloads it, not when a cache hands it back, so a poisoned cache would run beside the
+// signing certificate (XEN-811).
+test("a job that can read release secrets restores no cache", () => {
+  const signing = workflows.flatMap(([path, text]) => jobsIn(text)
+    .filter(([, job]) => entry(job, 4, "environment").includes("testflight")).map(([name, job]) => [`${path} ${name}`, job]));
+  assert.ok(signing.some(([, job]) => job.includes("/setup-ci")), "no signing job was found");
+  const check = (name, text) => {
+    for (const { step, uses } of stepsIn(text)) {
+      assert.doesNotMatch(uses, /^actions\/cache(?:\/|@)/u, `${name} uses a cache`);
+      if (uses.endsWith("/.github/actions/setup-ci")) {
+        assert.match(step, /\bcache:\s*(?:''|"")\s*(?:\}|$)/mu, `${name}: pass setup-ci an empty cache`);
+      } else if (uses.startsWith("./")) {
+        check(name, readFileSync(`${uses.replace("./.release-tools/", "")}/action.yml`, "utf8"));
+      }
+    }
+  };
+  for (const [name, job] of signing) check(name, job);
+  const node = stepsIn(readFileSync(".github/actions/setup-ci/action.yml", "utf8")).find(({ uses }) => uses.startsWith("actions/setup-node@"));
+  assert.match(node.step, /^\s+cache: \$\{\{ inputs\.cache \}\}$/mu, "setup-ci ignores its cache input");
+});
+
+// GitHub hands a called workflow an empty string, not an error, for a secret nobody passed it (XEN-811).
+test("every called workflow gets exactly the secrets it reads, by name", () => {
+  const called = new Map();
+  for (const [path, text] of workflows) {
+    assert.doesNotMatch(text, /^\s*secrets:\s*['"]?inherit\b/mu, `${path}: pass each secret by name`);
+    const call = entry(entry(text, 0, "on"), 2, "workflow_call");
+    if (!call) continue;
+    const declared = entries(entry(call, 4, "secrets"), 6);
+    const required = declared.filter(([, body]) => /\brequired:\s*true\b/u.test(body)).map(([name]) => name);
+    const read = [...text.matchAll(/\$\{\{.*?\}\}/gsu)].flatMap(([expression]) =>
+      [...expression.matchAll(/\bsecrets\b(?:\.(\w+))?/gu)].map(([context, name]) => name ?? context));
+    assert.deepEqual([...new Set(read)].filter((name) => name !== "GITHUB_TOKEN" && !required.includes(name)), [],
+      `${path}: declare each secret it reads as required`);
+    called.set(`./${path}`, declared.map(([name]) => name).sort());
+  }
+  for (const [path, text] of workflows) {
+    for (const [job, body] of jobsIn(text)) {
+      const target = entry(body, 4, "uses").match(/^uses:\s*(\.\/\S+)/u)?.[1];
+      if (!target) continue;
+      const passed = entries(entry(body, 4, "secrets"), 6);
+      assert.deepEqual(passed.map(([name]) => name).sort(), called.get(target), `${path} ${job}: pass each declared secret by name`);
+      for (const [name, value] of passed) {
+        assert.match(value, new RegExp(`^${name}: \\$\\{\\{ (?:secrets\\.${name}|needs\\..+) \\}\\}\\s*$`, "u"), `${path} ${job}`);
+      }
+    }
+  }
 });
 
 test("Supersede cancels only discarded main queue runs after confirming the live stack", async t => {

@@ -219,6 +219,102 @@ final class StartPageHostedTests: HostedView {
         XCTAssertEqual(restored.midY, moved.midY, accuracy: 1)
     }
 
+    @Observable final class FoldPosture { var laptop = true }
+
+    /// The live start page of an upright inner display, which BrowserRootView divides while the Duo stands like a laptop.
+    private struct FoldingStartPage: View {
+        let tab: BrowserTab
+        let posture: FoldPosture
+        static let upper = EdgeInsets(top: 0, leading: 0, bottom: 456, trailing: 0)
+        static let lower = EdgeInsets(top: 495, leading: 0, bottom: 0, trailing: 0)
+
+        var body: some View {
+            NewTabView(tab: tab, controlsEdge: .bottom, controlsHeight: 58, paneWidth: HostedSize.duoInner.width,
+                       margins: posture.laptop ? Self.lower : EdgeInsets())
+                .environment(\.startPageRegions, posture.laptop ? (favorites: Self.upper, lists: Self.lower) : nil)
+                // BrowserRootView animates its layout when a fold arrives.
+                .transaction(value: posture.laptop) { $0.animation = .spring(.browser) }
+        }
+    }
+
+    /// A start page with three Favorites and a bookmark, at rest on a Duo that stands like a laptop.
+    private func foldingStartPage(sections: String) async throws -> (window: UIWindow, posture: FoldPosture) {
+        let host = try await favorites(count: 3)
+        host.defaults.set(sections, forKey: StartSection.key)
+        host.browser.library.toggleBookmark("Atlas", try XCTUnwrap(URL(string: "https://atlas.test")))
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab), posture = FoldPosture()
+        let window = try host.mount(FoldingStartPage(tab: tab, posture: posture), variant: .init(size: HostedSize.duoInner))
+        try await settledElement("Bookmarks", in: window) { $0.accessibilityFrame.minY > FoldingStartPage.lower.top }
+        return (window, posture)
+    }
+
+    private typealias Pixels = [(red: Int, green: Int, blue: Int)]
+
+    private func drawnPixels(of window: UIWindow) async throws -> Pixels {
+        try await commitDisplay(of: window)
+        let image = try windowImage(window)
+        return try pixels(width: image.width, height: image.height) { $0.draw(image, in: window.bounds) }
+    }
+
+    private func differences(_ page: Pixels, _ other: Pixels, in range: Range<Int>) -> Int {
+        range.count { max(abs(page[$0].red - other[$0].red), abs(page[$0].green - other[$0].green),
+                          abs(page[$0].blue - other[$0].blue)) > 24 }
+    }
+
+    /// Moves the hinge and checks each frame until the lists rest in the new posture, or for `limit` frames.
+    private func turn(_ posture: FoldPosture, toLaptop laptop: Bool, in window: UIWindow, limit: Int = .max,
+                      checking check: (Pixels) -> Void) async throws {
+        let viewports = { self.elements(in: window) { $0 is UIScrollView }.compactMap { ($0 as? UIScrollView)?.bounds.height } }
+        let before = viewports()
+        // iOS lays the window out for a new fold inside an animation of its own, which Reduce Motion leaves running.
+        UIView.animate(withDuration: 0.5) {
+            posture.laptop = laptop
+            window.rootViewController?.view.setNeedsLayout()
+            window.layoutIfNeeded()
+            XCTAssertEqual(viewports(), before, "iOS would slide the page's scroll views with both copies in them")
+        }
+        var stillness = Stillness<CGFloat>(), drawn = 0
+        let deadline = ContinuousClock.now + .seconds(15)
+        while drawn < limit {
+            check(try await drawnPixels(of: window))
+            drawn += 1
+            let top = accessible("Bookmarks", in: window)?.accessibilityFrame.minY ?? 0
+            if stillness.settles(at: top), (top > FoldingStartPage.lower.top) == laptop { return }
+            _ = try XCTUnwrap(ContinuousClock.now < deadline ? true : nil, "Bookmarks never came to rest")
+        }
+    }
+
+    func testFavoritesStayInOnePieceWhileTheDuoStraightensAndBends() async throws {
+        let (window, posture) = try await foldingStartPage(sections: "favorites,bookmarks")
+        let tile = try await settledElement("Tile 2", in: window).accessibilityFrame
+        let rest = try await drawnPixels(of: window), width = Int(window.bounds.width)
+        // The logo, Customize and Favorites stand in the same place in both postures.
+        let lead = 0..<Int(tile.maxY) * width
+        let icon = rest[(Int(tile.minY) + 8) * width + Int(tile.midX)]
+        // Turn back once on the way, as a hinge does when it moves past the fold and returns.
+        for (laptop, limit) in [(false, Int.max), (true, .max), (false, 3), (true, .max)] {
+            var changed = 0, copies = 0
+            try await turn(posture, toLaptop: laptop, in: window, limit: limit) { page in
+                changed = max(changed, differences(page, rest, in: lead))
+                let below = stride(from: lead.upperBound + Int(tile.midX), to: page.count, by: width).map { page[$0] }
+                copies = max(copies, below.count - differences(below, below.map { _ in icon }, in: below.indices))
+            }
+            XCTAssertLessThan(changed, 200, "Pixels of the logo and Favorites changed on the way to \(laptop ? "laptop" : "upright")")
+            XCTAssertEqual(copies, 0, "Rows below Favorites showed a second Tile 2 on the way to \(laptop ? "laptop" : "upright")")
+        }
+    }
+
+    func testSectionsThatWouldCrossChangePlacesAtOnceAsTheDuoStraightens() async throws {
+        let (window, posture) = try await foldingStartPage(sections: "bookmarks,favorites")
+        let laptop = try await drawnPixels(of: window)
+        var frames: [Pixels] = []
+        try await turn(posture, toLaptop: false, in: window) { frames.append($0) }
+        let upright = try XCTUnwrap(frames.last)
+        XCTAssertGreaterThan(differences(laptop, upright, in: laptop.indices), 200)
+        let between = frames.count { min(differences($0, laptop, in: $0.indices), differences($0, upright, in: $0.indices)) > 200 }
+        XCTAssertEqual(between, 0, "Frames showed Bookmarks and Favorites on their way past each other")
+    }
+
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() async throws {
         let host = try await HostedBrowser(in: self)
         let tab = host.browser.tabManager.newTab(isPrivate: true)

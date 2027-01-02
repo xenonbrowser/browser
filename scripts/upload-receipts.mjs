@@ -7,6 +7,7 @@ import { REPO } from "../site/repository.mjs";
 import { unpack } from "../site/distribution.mjs";
 import { SEMVER_RE, SHA_RE } from "./lib/cli.mjs";
 import { checkObservations } from "./lib/features.mjs";
+import { checkLists } from "./lib/filter-lists.mjs";
 
 export const xenonBundleId = "dev.kil.xenon";
 const digest = body => "sha256:" + hash("sha256", body);
@@ -145,6 +146,7 @@ export function checkProducts(archive, products) {
     throw new Error("Missing or conflicting signed feature evidence. Recover the original upload proof.");
   }
   checkObservations(features, products.observed);
+  checkLists(products.lists);
   if (archive.snapshot) {
     const { id, appId, bundleId, platform, sha, version, number, variant, included } = archive.snapshot;
     const receipt = products.receipt;

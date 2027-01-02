@@ -42,6 +42,12 @@ on:
         required: false
         default: false
         type: boolean
+    secrets:
+      APP_STORE_CONNECT_KEY_ID: { required: true }
+      APP_STORE_CONNECT_ISSUER_ID: { required: true }
+      APP_STORE_CONNECT_PRIVATE_KEY: { required: true }
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: { required: true }
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: { required: true }
 
 permissions:
   contents: read
@@ -85,6 +91,7 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$SHA" "$GITHUB_SHA"
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - name: Select the Apple marketing version
         # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
         env:
@@ -176,6 +183,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - name: Verify and store observations with the private receipt
         env:
           GITHUB_TOKEN: ${{ github.token }}

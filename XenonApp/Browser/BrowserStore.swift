@@ -2044,15 +2044,65 @@ final class BrowserStore {
 
     /// Where the hinge of an iPhone Duo last counted as moved, in degrees.
     @ObservationIgnored private var hingeAngle: Double?
+    /// Where it last was.
+    @ObservationIgnored private(set) var hinge: Double?
 
     /// The scene stays active while the device opens or closes. A hinge at rest reports small changes too.
     func noteHinge(from old: Double?, to new: Double?) {
-        if let new { profile.noteFold(new) }
+        hinge = new
+        if let new {
+            profile.noteFold(new)
+            leadFold(from: old, to: new)
+        }
         guard let new, let last = hingeAngle ?? old else { return hingeAngle = new }
         guard abs(new - last) >= 10 else { return hingeAngle = last }
         hingeAngle = new
         DiagnosticLog.record("hinge \(Int(last)) -> \(Int(new))")
         for tab in tabManager.displayedTabs { tab.noteFolding() }
+    }
+
+    /// What a page's pane last was on each display of an iPhone Duo.
+    @ObservationIgnored var pageRooms: [BrowserWebView.Room.Key: BrowserWebView.Room] = [:]
+    /// Where the page is, and the way up its window had after the last fold from each side.
+    @ObservationIgnored var pageSide: BrowserWebView.Room.Side?
+    @ObservationIgnored var foldedSides: [BrowserWebView.Room.Side: BrowserWebView.Room.Side] = [:]
+    @ObservationIgnored private var foldLead = FoldLead()
+    @ObservationIgnored private weak var leadingTab: BrowserTab?
+    @ObservationIgnored private var foldRest: Task<Void, Never>?
+
+    /// The page in front starts on its layout for the other display as soon as the hinge moves toward it, well before
+    /// the window changes size.
+    private func leadFold(from old: Double?, to new: Double) {
+        guard let tab = tabManager.selectedTab, let host = tab.pageHost, let window = host.window else { return }
+        let closed = ToolbarLayout(window: window.bounds.size) == .compact
+        switch foldLead.move(from: old, to: new, closed: closed) {
+        case .start:
+            guard tabManager.splitTab == nil, host.lead(tab) else { return foldLead.rest() }
+            leadingTab = tab
+            awaitHingeRest()
+        case .moving: awaitHingeRest()
+        case .undo: undoLead()
+        case nil: break
+        }
+    }
+
+    private func awaitHingeRest() {
+        foldRest?.cancel()
+        foldRest = Task { [weak self, clock = profile.clock] in
+            do { try await clock.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            foldLead.rest()
+            undoLead()
+        }
+    }
+
+    private func undoLead() {
+        foldRest?.cancel()
+        guard let tab = leadingTab else { return }
+        leadingTab = nil
+        guard tab.pageHost?.undoLead() == true else { return }
+        // What the pane was told meanwhile waits for an update.
+        tab.objectWillChange.send()
     }
 
     func makeTab(

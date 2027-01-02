@@ -1016,3 +1016,64 @@ struct BrowserLayoutTests {
                 == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 0, clipsToBounds: true, offset: 300))
     }
 }
+
+@Suite("Opening and closing an iPhone Duo")
+struct FoldLeadTests {
+    private func steps(_ angles: [Double], from first: Double, closed: Bool, lead: inout FoldLead) -> [FoldLead.Step?] {
+        var last = first
+        return angles.map { angle in
+            defer { last = angle }
+            return lead.move(from: last, to: angle, closed: closed)
+        }
+    }
+
+    @Test func eachDirectionStartsOnceAndCountsOnWithTheHinge() {
+        var opening = FoldLead(), closing = FoldLead()
+        #expect(steps([3, 5.4, 6, 8.5, 20], from: 0, closed: true, lead: &opening) == [nil, .start, nil, .moving, .moving])
+        #expect(steps([176, 165, 160, 158, 157, 155, 140], from: 180, closed: false, lead: &closing)
+                == [nil, nil, nil, .start, nil, .moving, .moving])
+    }
+
+    @Test func eachDisplayIgnoresAHingeThatMovesTowardIt() {
+        var lead = FoldLead()
+        #expect(steps([60, 90, 150, 161, 172, 180], from: 48, closed: false, lead: &lead) == Array(repeating: nil, count: 6))
+        #expect(steps([42, 30, 12, 6, 0], from: 48, closed: true, lead: &lead) == Array(repeating: nil, count: 5))
+    }
+
+    /// What iOS reports as a Duo closes: flat, and then the rest of the way there.
+    @Test func anEarlyReportOfFlatStartsNothing() {
+        var lead = FoldLead()
+        #expect(steps([22.4, 10.5, 0, 9.1, 7.1, 5.4, 0], from: 64.8, closed: true, lead: &lead) == Array(repeating: nil, count: 7))
+        #expect(steps([5.4], from: 0, closed: true, lead: &lead) == [.start])
+        // The last report before it is flat can come early too. The next opening shows as one by rising.
+        #expect(steps([0, 12, 8.2, 0, 5.4, 6.5], from: 5.4, closed: true, lead: &lead) == [.undo, .start, .undo, nil, nil, .start])
+    }
+
+    @Test func turningBackUndoesAndTakesTenMoreDegreesToStartAgain() {
+        var lead = FoldLead()
+        #expect(steps([155, 156, 157, 156, 148, 147], from: 180, closed: false, lead: &lead) == [.start, nil, .undo, nil, nil, .start])
+    }
+
+    @Test func smallChangesAtRestStartNothing() {
+        var lead = FoldLead()
+        #expect(steps([18], from: 0, closed: true, lead: &lead) == [.start])
+        lead.rest()
+        #expect(steps([19, 17, 20, 18, 27], from: 18, closed: true, lead: &lead) == [nil, nil, nil, nil, .start])
+    }
+
+    @Test func aDuoHeldHalfOpenHasToMoveOnFirst() {
+        var lead = FoldLead()
+        #expect(steps([118, 111, 110], from: 120, closed: false, lead: &lead) == [nil, nil, .start])
+    }
+
+    @Test func flatAgainStartsAtTheUsualAngle() {
+        var lead = FoldLead()
+        #expect(steps([150, 175, 159], from: 180, closed: false, lead: &lead) == [.start, .undo, .start])
+    }
+
+    /// The outside display is dark by then, so this is a narrow window on the inside one.
+    @Test func aNarrowWindowOnTheOpenDisplayStartsNothing() {
+        var lead = FoldLead()
+        #expect(steps([110, 130, 180], from: 95, closed: true, lead: &lead) == [nil, nil, nil])
+    }
+}
