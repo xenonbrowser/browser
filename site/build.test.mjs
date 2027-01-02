@@ -1567,3 +1567,19 @@ test("Pipeline publishes the selected beta while keeping private builds out and 
   row.history = [{ ...beta, channel: "internal" }];
   await assert.rejects(releasesFor(env, read), /Invalid public release/u);
 });
+
+test("only the newest Pipeline beta invites people to join while Apple keeps older ones open", async t => {
+  const beta = (version, day) => {
+    const event = { channel: "beta", number: "1", releasedAt: `2026-01-0${day}T00:00:00Z` };
+    return { ...event, version, active: true, notes: [], history: [event] };
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ schema: 1, versions: [beta("1.10.0", 2), beta("1.9.0", 1)] }));
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-betas-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: await releasesFor({ XENON_PUBLIC_FEED: "https://public.example/changelog/v1/xenon" }, async () => []), env: {} });
+  const { releases } = JSON.parse(readFileSync(join(dir, "changelog/index.json"), "utf8"));
+  assert.deepEqual(releases.map(r => [r.version, r.status]), [["1.10.0", "testflight"], ["1.9.0", "historical"]]);
+  const invites = version => readFileSync(join(dir, `changelog/${version}/index.html`), "utf8").includes("Join TestFlight beta");
+  assert.equal(invites("1.10.0"), true);
+  assert.equal(invites("1.9.0"), false);
+});

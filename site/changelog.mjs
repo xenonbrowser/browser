@@ -488,5 +488,8 @@ export async function publicFeed(url) {
         !row.history.some(h => h.channel === row.channel && h.number === row.number && h.releasedAt === row.releasedAt) ||
         row.notes.some(n => !n.text?.trim() || !/^[a-f0-9]{32}$/u.test(n.anchor))) throw new Error("Invalid public release");
   }
+  // Apple keeps older betas open, but the public link installs only the newest version.
+  const [newest] = feed.versions.map(v => v.version).sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+  for (const row of feed.versions) row.active &&= row.version === newest;
   return feed;
 }
