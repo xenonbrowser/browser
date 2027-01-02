@@ -190,9 +190,9 @@ const policy = [
   ] },
   // Capturing a page is allowed only after presentation, when the sender requests an attachment.
   { root: app, except: ["TabSnapshotController.capturePagePreview()", "TabSnapshotController.captureFeedbackSnapshot()", "attachCurrentPage()",
-    "captureWholePage()", "PageHost.resize()"], rules: feedbackPresentation },
+    "captureWholePage()", "PageHost.whenDrawn()"], rules: feedbackPresentation },
   // A folding pane may request a paint acknowledgement, never an image to present or a wait on WebKit.
-  { root: app, in: ["PageHost.resize()"], rules: [
+  { root: app, in: ["PageHost.resize()", "PageHost.lead()", "PageHost.undoLead()", "PageHost.whenDrawn()"], rules: [
     [/\bcaptureFeedbackSnapshot\s*\(|\btakeSnapshot\s*\((?!\s*with:\s*\.layoutProbe\s*\))|\bawait\s+page\./,
       "Keep a fold independent of WebKit except for the asynchronous layout probe."],
   ] },

@@ -26,8 +26,18 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
   const listeners = new Map();
   const messages = [];
   class FakeMediaElement {}
+  class FakeVideoElement extends FakeMediaElement {}
+  let sight;
+  const observed = new Set();
+  class FakeIntersectionObserver {
+    constructor(callback) { sight = callback; }
+    observe(target) { observed.add(target); }
+    unobserve(target) { observed.delete(target); }
+  }
+  class FakeShadowRoot extends EventTarget {}
   const context = vm.createContext({
     Uint32Array,
+    ShadowRoot: FakeShadowRoot,
     crypto: {
       getRandomValues(target) {
         target.set([1, 2, 3, 4]);
@@ -35,6 +45,8 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
       },
     },
     HTMLMediaElement: FakeMediaElement,
+    HTMLVideoElement: FakeVideoElement,
+    IntersectionObserver: FakeIntersectionObserver,
     webkit: {
       messageHandlers: {
         xenonField: {
@@ -60,8 +72,7 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
   const retargeted = { target: host, data: secret, composedPath: () => [host] };
   dispatch("input", retargeted);
   assert.equal(messages.length, 1);
-  assert.deepEqual(Object.keys(messages[0]).sort(), ["active", "frame"]);
-  assert.equal(messages[0].active, true);
+  assert.deepEqual(messages[0], { frame: messages[0].frame, active: true, watching: false });
   assert.equal(JSON.stringify(messages).includes(secret), false);
 
   // Additional keystrokes and change events must not emit duplicate messages.
@@ -73,8 +84,45 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
 
   // Navigating away clears protection; bfcache restoration restores it once.
   dispatch("pagehide");
-  assert.deepEqual(messages[1], { frame: messages[0].frame, active: false });
+  assert.deepEqual(messages[1], { frame: messages[0].frame, active: false, watching: false });
   dispatch("pageshow");
-  assert.deepEqual(messages[2], { frame: messages[0].frame, active: true });
+  assert.deepEqual(messages[2], { frame: messages[0].frame, active: true, watching: false });
   assert.equal(messages.length, 3);
+
+  // A silent loop is decoration, and a video that is off screen or only heard has nothing to watch.
+  const video = Object.assign(new FakeVideoElement(), { paused: false, ended: false, muted: true, loop: true, controls: false });
+  const see = isIntersecting => {
+    assert.ok(observed.has(video));
+    sight([{ target: video, isIntersecting }]);
+  };
+  dispatch("play", { target: Object.assign(new FakeMediaElement(), { paused: false, ended: false }) });
+  dispatch("play", { target: video });
+  see(true);
+  see(false);
+  video.muted = false;
+  dispatch("volumechange", { target: video });
+  assert.equal(messages.length, 3);
+  see(true);
+  assert.deepEqual(messages[3], { frame: messages[0].frame, active: true, watching: true });
+  video.paused = true;
+  dispatch("pause", { target: video });
+  assert.deepEqual(messages[4], { frame: messages[0].frame, active: true, watching: false });
+  assert.equal(messages.length, 5);
+
+  // A player's own shadow root keeps its media events. The tap that starts it tells of the root, however often.
+  const root = new FakeShadowRoot();
+  for (let tap = 0; tap < 2; tap++) dispatch("click", { target: host, composedPath: () => [video, root, host] });
+  const inside = name => {
+    const event = new Event(name);
+    Object.defineProperty(event, "target", { value: video });
+    root.dispatchEvent(event);
+  };
+  video.paused = false;
+  inside("play");
+  see(true);
+  assert.deepEqual(messages[5], { frame: messages[0].frame, active: true, watching: true });
+  video.paused = true;
+  inside("pause");
+  assert.deepEqual(messages[6], { frame: messages[0].frame, active: true, watching: false });
+  assert.equal(messages.length, 7);
 });

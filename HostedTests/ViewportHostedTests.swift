@@ -5,15 +5,18 @@ import XCTest
 import XenonCore
 
 extension HostedView {
-    /// Block the next resize on the panel fixture’s /hold response.
-    func holdNextResize(in web: WKWebView) async throws {
+    /// Stops the page on the panel fixture’s /hold response, so that it draws nothing until that answers. A handler for
+    /// the page's next resize would stop it too late: WebKit can draw the new size first.
+    func holdPage(_ web: WKWebView, of site: LocalPageFixture) async throws {
+        let held = site.count("/hold")
         _ = try await web.evaluateJavaScript("""
-            addEventListener('resize', () => {
+            setTimeout(() => {
               const request = new XMLHttpRequest();
               request.open('GET', '/hold', false);
               request.send();
-            }, { once: true }); 0
+            }); 0
             """)
+        try await awaitCondition("Page held") { site.count("/hold") == held + 1 }
     }
 }
 
@@ -78,26 +81,24 @@ final class ViewportHostedTests: HostedView {
                 && abs(red * 255 - 16) < 1
         }
         for (index, size) in [HostedSize.duoInner, HostedSize.duoOuter].enumerated() {
-            try await holdNextResize(in: web)
             if index == 1 {
                 tab.snapshots.holdPage(of: web)
                 XCTAssertTrue(tab.snapshots.showHeldPage(over: web, live: true))
             }
+            try await holdPage(web, of: site)
             tab.noteFolding()
             window.frame.size = size
             window.layoutIfNeeded()
-            try await awaitCondition("Resize handler blocked") { site.count("/hold") == index + 1 }
             let points = [center, CGPoint(x: size.width - 12, y: size.height / 2)]
             for point in points {
                 let hit = try XCTUnwrap(pane.hitTest(point, with: nil))
                 XCTAssertFalse(hit.isDescendant(of: web), "A fold must intercept taps on the old layout")
                 XCTAssertEqual(hit.frame, pane.bounds)
             }
-            for pixel in try await windowPixels(window, at: points) {
-                XCTAssertEqual(pixel.red, 16, accuracy: 2, "Old page visible during fold")
-                XCTAssertEqual(pixel.green, 24, accuracy: 2)
-                XCTAssertEqual(pixel.blue, 32, accuracy: 2)
-            }
+            // The held page cannot draw, so only the cover can turn the window to the background colour.
+            _ = try await windowPixels(window, at: points, matching: { pixels in
+                pixels.allSatisfy { abs($0.red - 16) <= 2 && abs($0.green - 24) <= 2 && abs($0.blue - 32) <= 2 }
+            })
             if expire {
                 try await awaitCondition("Two-second fold deadline armed") { clock.deadlines.contains(.seconds(2)) }
                 clock.advance()
@@ -115,6 +116,184 @@ final class ViewportHostedTests: HostedView {
                 pixels.allSatisfy { (index == 0 ? $0.blue : $0.green) > 200 && $0.red < 50 }
             })
             if expire { break }
+        }
+    }
+
+    func testAnOpeningDuoLaysThePageOutForTheInsideDisplayBeforeTheWindowGetsThere() async throws {
+        try await checkFoldLead(opening: true)
+    }
+
+    func testAClosingDuoLaysThePageOutForTheOutsideDisplayBeforeTheWindowGetsThere() async throws {
+        try await checkFoldLead(opening: false)
+    }
+
+    private func checkFoldLead(opening: Bool) async throws {
+        let (host, window, web, pane) = try await openDuo()
+        // A fold usually turns the page. Closing keeps it upright here, as the last fold did.
+        let (here, there) = opening ? (HostedSize.duoOuter, HostedSize.duoInnerLandscape)
+            : (HostedSize.duoInner, HostedSize.duoOuter)
+        let angles: [Double] = opening ? [0, 6, 40] : [180, 155, 60]
+        // Once as a window that changes with no word from the hinge, and once after it.
+        var standing: [[CGFloat]] = []
+        for led in [false, true] {
+            try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+            try await resizeDuo(window, web, pane, to: here)
+            try await scrollDown(web)
+            if led {
+                let shown = web.frame
+                host.browser.noteHinge(from: angles[0], to: angles[1])
+                XCTAssertEqual(web.bounds.size, there)
+                XCTAssertEqual(pane.bounds.size, here)
+                let cover = try XCTUnwrap(pane.hitTest(CGPoint(x: here.width - 50, y: 300), with: nil))
+                XCTAssertFalse(cover.isDescendant(of: web), "The display being looked at must show a still of the page")
+                XCTAssertEqual(cover.frame, shown)
+                let width = try await settled("document.documentElement.clientWidth", at: "value == \(Int(there.width))", in: web)
+                XCTAssertEqual(width, there.width)
+                XCTAssertEqual(pane.bounds.size, here)
+                host.browser.noteHinge(from: angles[1], to: angles[2])
+            }
+            try await resizeDuo(window, web, pane, to: there)
+            standing.append([web.frame.width, web.frame.height] + edges(of: web))
+        }
+        XCTAssertEqual(standing[1], standing[0], "The page must come to rest as after any fold")
+    }
+
+    func testADuoThatTurnsBackGetsItsPageBack() async throws {
+        try await checkFoldUndo(angles: [180, 155, 153]) { browser, _ in browser.noteHinge(from: 155, to: 158) }
+    }
+
+    func testADuoThatFoldsOnWhileItsPageComesBackDropsTheStill() async throws {
+        let (host, window, web, pane) = try await openDuo()
+        try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+        let shown = web.frame
+        func still() -> Bool { pane.subviews.contains { $0 !== web && $0.frame == shown } }
+        host.browser.noteHinge(from: 180, to: 155)
+        host.browser.noteHinge(from: 155, to: 158)
+        XCTAssertTrue(still(), "The still stays until WebKit has drawn the page as it was")
+        window.frame.size = HostedSize.duoOuter
+        window.layoutIfNeeded()
+        XCTAssertFalse(still(), "The outside display must not show the inside one's page")
+    }
+
+    func testADuoThatRestsPartWayGetsItsPageBack() async throws {
+        try await checkFoldUndo(angles: [0, 12, 14]) { browser, clock in
+            try await self.awaitCondition("Half-second rest armed") { clock.deadlines.contains(.milliseconds(500)) }
+            clock.advance()
+        }
+    }
+
+    private func checkFoldUndo(angles: [Double], _ end: @MainActor (BrowserStore, CoverClock) async throws -> Void) async throws {
+        let clock = CoverClock(expected: nil)
+        let (host, window, web, pane) = try await openDuo(clock: clock)
+        try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+        if angles[0] == 0 { try await resizeDuo(window, web, pane, to: HostedSize.duoOuter) }
+        try await scrollDown(web)
+        let frame = web.frame, offset = web.scrollView.contentOffset
+        host.browser.noteHinge(from: angles[0], to: angles[1])
+        XCTAssertNotEqual(web.frame, frame)
+        try await end(host.browser, clock)
+        try await awaitCondition("Page back at its own size") { web.frame == frame }
+        // A hinge at rest reports small changes too.
+        host.browser.noteHinge(from: angles[1], to: angles[2])
+        XCTAssertEqual(web.frame, frame)
+        try await awaitCondition("Page live again") {
+            pane.hitTest(CGPoint(x: 400, y: 300), with: nil)?.isDescendant(of: web) == true
+        }
+        XCTAssertEqual(web.scrollView.contentOffset, offset)
+    }
+
+    func testAPageInUseWaitsForTheWindow() async throws {
+        let (host, window, web, pane) = try await openDuo()
+        let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        // It has never been on the inside display, so it has no size to go to.
+        host.browser.noteHinge(from: 0, to: 20)
+        XCTAssertEqual(web.bounds.size, HostedSize.duoOuter)
+        try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+        func video(watched: Bool) async throws {
+            _ = try await web.callAsyncJavaScript(
+                "webkit.messageHandlers.xenonField.postMessage({frame: 'test', active: watched, watching: watched})",
+                arguments: ["watched": watched], contentWorld: .defaultClient)
+        }
+        let uses: [(String, @MainActor (Bool) async throws -> Void)] = [
+            ("loading", { tab.isLoading = $0 }),
+            ("address", { tab.editingAddress = $0 }),
+            ("video", { try await video(watched: $0) }),
+            ("field", { XCTAssertTrue($0 ? web.becomeFirstResponder() : web.resignFirstResponder()) }),
+            ("split", { split in
+                host.browser.tabManager.toggleSplitView()
+                try await self.awaitCondition("Split View settled") { (web.bounds.size != HostedSize.duoInnerLandscape) == split }
+            }),
+        ]
+        for (name, use) in uses {
+            try await use(true)
+            let standing = web.bounds.size
+            host.browser.noteHinge(from: 180, to: 180)
+            host.browser.noteHinge(from: 180, to: 155)
+            XCTAssertEqual(web.bounds.size, standing, name)
+            try await use(false)
+        }
+        try await awaitCondition("Starts once the page is free") {
+            host.browser.noteHinge(from: 155, to: 180)
+            host.browser.noteHinge(from: 180, to: 155)
+            return web.bounds.size == HostedSize.duoOuter
+        }
+    }
+
+    /// A long page on the outside display of an iPhone Duo.
+    private func openDuo(clock: any Clock<Duration> = CoverClock(expected: nil)) async throws
+        -> (HostedBrowser, UIWindow, WKWebView, BrowserWebView.PageHost) {
+        let host = try await HostedBrowser(in: self, clock: clock) {
+            $0.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        }
+        try await host.load(article())
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.duoOuter))
+        let web = try XCTUnwrap(host.browser.tabManager.selectedTab?.loadedWebView)
+        try await awaitCondition("Page mounted") { web.window === window && web.bounds.size == window.bounds.size }
+        return (host, window, web, try XCTUnwrap(web.superview as? BrowserWebView.PageHost))
+    }
+
+    /// Scrolls until the page itself stands there too. The pane takes a jump off the top for one the page's script made,
+    /// and moves it on by the top inset, so a second one is what stays.
+    private func scrollDown(_ web: WKWebView) async throws {
+        for _ in 0..<2 {
+            web.scrollView.contentOffset.y = 700
+            web.superview?.setNeedsLayout()
+            web.superview?.layoutIfNeeded()
+        }
+        let place = try await settled("scrollY", at: "value > 600", in: web)
+        XCTAssertGreaterThan(place, 600)
+        XCTAssertEqual(web.scrollView.contentOffset.y, 700)
+    }
+
+    /// What the page itself reads once it meets a condition, or after a few seconds of frames.
+    private func settled(_ value: String, at condition: String, in web: WKWebView) async throws -> CGFloat {
+        let answer = try await web.callAsyncJavaScript("""
+            let value = \(value);
+            for (let frame = 0; frame < 300 && !(\(condition)); frame++) {
+              await new Promise(requestAnimationFrame);
+              value = \(value);
+            }
+            return value
+            """, contentWorld: .defaultClient)
+        return try XCTUnwrap(answer as? CGFloat)
+    }
+
+    private func edges(of web: WKWebView) -> [CGFloat] {
+        guard #available(iOS 26, *) else { return [] }
+        return [web.obscuredContentInsets.top, web.obscuredContentInsets.bottom, web.scrollView.contentInset.top,
+                web.scrollView.contentOffset.y]
+    }
+
+    private func resizeDuo(_ window: UIWindow, _ web: WKWebView, _ pane: BrowserWebView.PageHost, to size: CGSize) async throws {
+        window.frame.size = size
+        window.layoutIfNeeded()
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        var last: [CGFloat] = []
+        try await awaitCondition("Page live on the other display") {
+            let now = self.edges(of: web)
+            defer { last = now }
+            return web.bounds.size == size && pane.hitTest(center, with: nil)?.isDescendant(of: web) == true
+                && web.scrollView.contentSize.width == size.width && now == last
         }
     }
 

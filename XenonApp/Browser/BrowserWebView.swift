@@ -20,6 +20,7 @@ struct BrowserWebView: UIViewRepresentable {
     /// Which display's Hide Toolbars choice applies.
     let folded: Bool
     private var layouts = LayoutPreferences()
+    @Environment(BrowserStore.self) private var browser
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true
     @AppStorage(BrowserWebView.linkPreviewsKey) private var linkPreviews = true
 
@@ -27,6 +28,41 @@ struct BrowserWebView: UIViewRepresentable {
     static let linkPreviewsKey = "xenon.features.linkPreviews"
     /// Pinching a page smaller than it goes spreads the tabs out.
     let onPinchClosed: () -> Void
+
+    /// What a pane that fills its window gives a page on one display, kept to lay a page out there ahead of a fold.
+    struct Room {
+        struct Side: Hashable { let layout: ToolbarLayout, landscape: Bool }
+        struct Key: Hashable { let side: Side, controls: ControlsVisibility, aside: Bool }
+        let size: CGSize, top: CGFloat, topIsFinal: Bool, bottom: BrowserLayout.PageBottom, recallTop: CGFloat?
+        let addressAtTop: Bool
+    }
+
+    /// Keeps this pane's room, and finds what the page would have on the other display of an iPhone Duo.
+    private func noteRoom(for host: PageHost) {
+        let side = Room.Side(layout: ToolbarLayout(window: paneSize), landscape: paneSize.width > paneSize.height)
+        func key(_ side: Room.Side) -> Room.Key { .init(side: side, controls: tab.controls, aside: tab.controlsAside) }
+        host.ahead = nil
+        guard atWindowTop, host.window?.bounds.size == paneSize, !tab.editingAddress, !host.hasKeyboard else { return }
+        // A narrow window can be on the inside display, too.
+        if side.layout == .wide || browser.hinge ?? 0 < 90 {
+            browser.pageRooms[key(side)] =
+                Room(size: paneSize, top: top, topIsFinal: topIsFinal, bottom: tab.pageBottom, recallTop: tab.recallTop,
+                     addressAtTop: layouts.addressAtTop(side.layout))
+            if let last = browser.pageSide, last.layout != side.layout {
+                browser.foldedSides[last] = side
+                browser.foldedSides[side] = last
+            }
+            browser.pageSide = side
+        }
+        // Opening or closing one held still turns an upright window into a wide one, and back.
+        let other = browser.foldedSides[side]
+            ?? .init(layout: side.layout == .compact ? .wide : .compact, landscape: !side.landscape)
+        // The address may have moved to another edge since.
+        guard let room = browser.pageRooms[key(other)],
+              room.addressAtTop == layouts.addressAtTop(other.layout) else { return }
+        host.ahead = (room, tab.siteSettings(tab.url).clearCamera ?? layouts.clearsCamera(other.layout).wrappedValue,
+                      layouts.zoom(other.layout).wrappedValue)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(tab: tab) }
 
@@ -55,6 +91,7 @@ struct BrowserWebView: UIViewRepresentable {
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
         coordinator.reveal = nil
         coordinator.stopBandAnimation()
+        host.endLead()
         coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         coordinator.tab.snapshots.capturePagePreview()
@@ -77,7 +114,6 @@ struct BrowserWebView: UIViewRepresentable {
         context.coordinator.hiding = ToolbarHiding(rawValue: choice) ?? .onScroll
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
         if webView.overrideUserInterfaceStyle != style { webView.overrideUserInterfaceStyle = style }
-        if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let marker = tab.navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
@@ -89,6 +125,11 @@ struct BrowserWebView: UIViewRepresentable {
         if scroll.bounces != bounces { scroll.bounces = bounces }
         // iOS fades what scrolls under the status bar. A lower pane has none, so the fade would veil a site's header.
         if #available(iOS 26, *), scroll.topEdgeEffect.isHidden == atWindowTop { scroll.topEdgeEffect.isHidden = !atWindowTop }
+        let pane = PageHost.Pane(size: paneSize, folded: folded, addressEdge: addressEdge,
+                                 editing: tab.editingAddress, topIsFinal: topIsFinal)
+        // The page already has the other display's layout, under a still of this one's.
+        if host.keepsLead(pane: pane, tab: tab) { return }
+        if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
         // Chrome publishes its bottom on the next update. It can arrive after the top
         // has already started moving, or be the only edge that needs to move.
         let shown = tab.controls == .shown
@@ -101,35 +142,18 @@ struct BrowserWebView: UIViewRepresentable {
         if host.keepsBarsBelowTop != keepsBarsBelowTop { host.keepsBarsBelowTop = keepsBarsBelowTop }
         if host.pinsItsBottom != tab.pinsItsBottom { host.pinsItsBottom = tab.pinsItsBottom }
         host.controlsShown = shown
-        // Where the web view takes no obscured insets, WebKit hangs a page's bottom bar as far below its place
-        // as the page rests inset below the status band. A page with such a bar is held below the band instead.
-        let framed = !host.usesObscuredInsets && tab.pinsItsBottom
         let from = scroll.contentOffset.y
-        let layout = BrowserLayout.pageTop(
-            top: top,
-            atWindowTop: atWindowTop,
-            previousShownTop: topIsFinal ? top : context.coordinator.shownTop,
-            controls: tab.controls,
-            recallTop: tab.recallTop,
-            topBar: tab.pinsItsTop ? tab.topBar : 0,
-            dragging: scroll.isDragging,
-            keepsBarsBelowTop: keepsBarsBelowTop || framed,
-            pinsItsTop: tab.pinsItsTop || framed,
-            previousBand: host.band,
-            previousInset: scroll.contentInset.top,
-            offset: from,
-            mounted: host.window != nil,
-            usesObscuredInsets: host.usesObscuredInsets
-        )
+        let layout = context.coordinator.pageTop(
+            of: host, top: top, topIsFinal: topIsFinal, atWindowTop: atWindowTop, recallTop: tab.recallTop,
+            keepsBarsBelowTop: keepsBarsBelowTop)
         context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
         let insetChanged = scroll.contentInset.top != layout.inset
         // A change of layout replaces even an in-flight toolbar slide. Keep its scroll
         // offset and insets in the same update as the new page size.
-        let pane = PageHost.Pane(size: paneSize, folded: folded, addressEdge: addressEdge,
-                                 editing: tab.editingAddress, topIsFinal: topIsFinal)
         let samePane = host.pane == pane
         host.pane = pane
+        noteRoom(for: host)
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
@@ -183,12 +207,13 @@ struct BrowserWebView: UIViewRepresentable {
         // The second pane can surface WebKit's document through the host even when the web view
         // hides its elements. Use the displayed page's flag for that traversal too.
         override var accessibilityElements: [Any]? {
-            get { foldCover != nil || page?.accessibilityElementsHidden == true ? [] : super.accessibilityElements }
+            get { foldCover != nil || leadStill != nil || page?.accessibilityElementsHidden == true ? [] : super.accessibilityElements }
             set { super.accessibilityElements = newValue }
         }
 
         /// Keep the live document mounted at its own scroll position under Reader.
         func show(_ view: WKWebView, over source: WKWebView, coordinator: Coordinator) {
+            endLead()
             endFold()
             if let page, page !== view {
                 page.findInteraction?.dismissFindNavigator()
@@ -243,7 +268,8 @@ struct BrowserWebView: UIViewRepresentable {
         private var extraHeight: CGFloat = 0
         /// What the pane shows, and takes touches with, meanwhile.
         private var still: UIView?
-        var isPageCovered: Bool { still != nil || foldCover != nil }
+        var isPageCovered: Bool { still != nil || foldCover != nil || leadStill != nil }
+        var hasKeyboard: Bool { keyboard?.hiding == false }
 
         /// Never let a tap land on a page the person cannot see.
         static func place(_ cover: UIView, above page: WKWebView, in host: UIView) {
@@ -270,9 +296,11 @@ struct BrowserWebView: UIViewRepresentable {
 
         /// Check the whole window at the width change. A split pane can be narrow on either display,
         /// and SwiftUI can deliver the new toolbar choice after UIKit has already laid out the page.
-        private func resize(_ page: WKWebView, to frame: CGRect) {
+        /// A page that got this layout `ahead` of the fold already has its paint on the way: asking again would wait for
+        /// another one, which a heavy page takes as long over.
+        private func resize(_ page: WKWebView, to frame: CGRect, ahead: Lead? = nil) {
             let previous = display
-            display = window.map { ToolbarLayout(window: $0.bounds.size) }
+            display = windowLayout
             guard let tab = foldingTab, let previous, let display, previous != display || foldCover != nil,
                   !page.bounds.isEmpty else {
                 page.frame = frame
@@ -299,8 +327,8 @@ struct BrowserWebView: UIViewRepresentable {
             Self.place(shield, above: page, in: self)
             foldCover = shield
             let start = CACurrentMediaTime()
-            page.takeSnapshot(with: .layoutProbe) { [weak self, weak shield] image, _ in
-                guard let self, let shield, foldCover === shield, image != nil else { return }
+            let uncover: @MainActor () -> Void = { [weak self, weak shield] in
+                guard let self, let shield, foldCover === shield else { return }
                 // Never spend longer fading a ready page in than WebKit spent drawing it.
                 guard let motion, CACurrentMediaTime() - start >= Spring.browser.settlingDuration / 2 else {
                     return endFold()
@@ -311,6 +339,144 @@ struct BrowserWebView: UIViewRepresentable {
                     if self?.foldCover === shield { self?.endFold() }
                 }
             }
+            if let ahead { ahead.paint.then = uncover } else { whenDrawn(page, uncover) }
+        }
+
+        /// WebKit has drawn the page with the layout it has now.
+        private func whenDrawn(_ page: WKWebView, _ action: @escaping @MainActor () -> Void) {
+            page.takeSnapshot(with: .layoutProbe) { image, _ in if image != nil { action() } }
+        }
+
+        private var windowLayout: ToolbarLayout? { window.map { ToolbarLayout(window: $0.bounds.size) } }
+
+        /// The size and edges the page is laid out against. They are the pane's own, or ahead of a fold the other display's.
+        private struct Frame {
+            var size: CGSize, band: CGFloat, bottom: CGFloat, expanded: CGFloat, keepsBarsBelowTop: Bool
+        }
+        @MainActor private struct Lead {
+            let frame: Frame
+            /// What the pane and the page go back to.
+            let bounds: CGSize, pane: Pane?, controls: ControlsVisibility
+            let inset: CGFloat, offset: CGPoint, clips: Bool, zoom: Double
+            let paint = Paint()
+        }
+        /// WebKit's answer that it has drawn the page ahead, and what waits for it.
+        @MainActor private final class Paint {
+            var drawn = false
+            var then: () -> Void = {}
+        }
+        /// The room the page would have on the other display, whether its bars stay below the camera there, and its zoom.
+        var ahead: (room: Room, keepsBarsBelowTop: Bool, zoom: Double)?
+        private var lead: Lead?
+        /// The page as the display being looked at shows it, at its own size and place, until the window leaves that
+        /// display or the page is back as it was.
+        private var leadStill: UIView?
+        private var leadDeadline: Task<Void, Never>?
+
+        private func removeLeadStill() {
+            leadDeadline?.cancel()
+            leadDeadline = nil
+            leadStill?.removeFromSuperview()
+            leadStill = nil
+        }
+
+        /// An iPhone Duo has begun to open or close. Lays the page out for the display it is on its way to, while the one
+        /// being looked at still shows the page as it is, and answers whether it did.
+        func lead(_ tab: BrowserTab) -> Bool {
+            guard lead == nil, let ahead, let window, usesObscuredInsets, reader == nil, let page, page === tab.loadedWebView,
+                  let coordinator = page.scrollView.delegate as? Coordinator, coordinator.slidingTo == nil,
+                  tab.canLeadFold, pane?.size == window.bounds.size, bounds.size == window.bounds.size, !hasKeyboard, !page.isTyping,
+                  still == nil, foldCover == nil else { return false }
+            let scroll = page.scrollView
+            guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating, !scroll.isZooming,
+                  scroll.zoomScale == scroll.minimumZoomScale else { return false }
+            if leadStill == nil {
+                guard let picture = page.snapshotView(afterScreenUpdates: false) else { return false }
+                Self.place(picture, above: page, in: self)
+                // It keeps its size however the pane changes.
+                picture.autoresizingMask = []
+                leadStill = picture
+            }
+            leadDeadline?.cancel()
+            let room = ahead.room
+            let layout = coordinator.pageTop(of: self, top: room.top, topIsFinal: room.topIsFinal, atWindowTop: true,
+                                             recallTop: room.recallTop, keepsBarsBelowTop: ahead.keepsBarsBelowTop)
+            let lead = Lead(frame: Frame(size: room.size, band: layout.band, bottom: room.bottom.obscured,
+                                     expanded: room.bottom.expanded, keepsBarsBelowTop: ahead.keepsBarsBelowTop),
+                        bounds: bounds.size, pane: pane, controls: tab.controls, inset: scroll.contentInset.top,
+                        offset: scroll.contentOffset, clips: scroll.clipsToBounds, zoom: tab.defaultZoom)
+            self.lead = lead
+            DiagnosticLog.record("tab[\(tabShortID)] PageHost.lead to=\(NSCoder.string(for: room.size))")
+            tab.defaultZoom = ahead.zoom
+            settle(page, inset: layout.inset, offset: CGPoint(x: scroll.contentOffset.x, y: layout.offset),
+                   clips: layout.clipsToBounds)
+            whenDrawn(page) { [paint = lead.paint, tabShortID] in
+                DiagnosticLog.record("tab[\(tabShortID)] PageHost.lead drawn")
+                paint.drawn = true
+                paint.then()
+            }
+            return true
+        }
+
+        private func settle(_ page: WKWebView, inset: CGFloat, offset: CGPoint, clips: Bool) {
+            let scroll = page.scrollView
+            UIView.performWithoutAnimation {
+                scroll.clipsToBounds = clips
+                scroll.contentInset.top = inset
+                scroll.verticalScrollIndicatorInsets.top = inset
+                scroll.contentOffset = offset
+                // It can move the page on by an inset the other display does not have.
+                layoutPageIfReady()
+            }
+        }
+
+        /// Whether the page stays laid out for the other display through an update of this pane. Anything the update
+        /// changes here puts the page back first.
+        func keepsLead(pane: Pane, tab: BrowserTab) -> Bool {
+            guard let lead else { return false }
+            guard windowLayout == display else {
+                // The window is on the other display, which is never to show this one's page.
+                removeLeadStill()
+                return false
+            }
+            if lead.pane == pane, lead.controls == tab.controls, tab.canLeadFold { return true }
+            undoLead()
+            return false
+        }
+
+        /// The Duo turned back or came to rest. The still stays until WebKit has drawn the page as it was.
+        @discardableResult
+        func undoLead() -> Bool {
+            guard let lead, let page, windowLayout == display else { return false }
+            restore(lead)
+            let picture = leadStill
+            let finish: @MainActor () -> Void = { [weak self] in
+                guard let self, self.lead == nil, let picture, leadStill === picture else { return }
+                // WebKit can hold a page to the end of the shorter layout it just left.
+                page.scrollView.contentOffset = lead.offset
+                removeLeadStill()
+            }
+            whenDrawn(page, finish)
+            guard let clock = (page.scrollView.delegate as? Coordinator)?.tab.clock else { return true }
+            leadDeadline = Task {
+                do { try await clock.sleep(for: .seconds(2)) } catch { return }
+                if !Task.isCancelled { finish() }
+            }
+            return true
+        }
+
+        private func restore(_ lead: Lead) {
+            self.lead = nil
+            guard let page else { return }
+            (page.scrollView.delegate as? Coordinator)?.tab.defaultZoom = lead.zoom
+            settle(page, inset: lead.inset, offset: lead.offset, clips: lead.clips)
+            page.scrollView.contentOffset = lead.offset
+        }
+
+        /// The pane loses its page.
+        func endLead() {
+            if let lead { restore(lead) }
+            removeLeadStill()
         }
 
         /// Lays the page out as on a taller screen, behind a picture of how it looks now.
@@ -474,6 +640,7 @@ struct BrowserWebView: UIViewRepresentable {
                 display = ToolbarLayout(window: window.bounds.size)
                 layoutPageIfReady()
             } else {
+                endLead()
                 endFold()
                 display = nil
             }
@@ -487,11 +654,26 @@ struct BrowserWebView: UIViewRepresentable {
         private func layoutPageIfReady() {
             guard bounds.width > 0, bounds.height > band else { return }
             if #available(iOS 26, *), let page {
+                // The pane has come to the other display.
+                let arrived = lead.flatMap { $0.bounds == bounds.size ? nil : $0 }
+                if arrived != nil { lead = nil }
+                // Nor is the other display to show the still of a page on its way back.
+                if arrived != nil || (lead == nil && windowLayout != display) { removeLeadStill() }
+                let view = lead?.frame ?? Frame(size: bounds.size, band: band, bottom: shownBottom, expanded: bottom.expanded,
+                                                keepsBarsBelowTop: keepsBarsBelowTop)
                 // WebKit keeps sticky elements below the cover without moving
                 // the scroll view or taking over an in-flight gesture.
-                let frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + extraHeight)
-                if page.frame.width != frame.width { resize(page, to: frame) }
-                else if page.frame != frame { page.frame = frame }
+                let frame = CGRect(x: 0, y: 0, width: view.size.width, height: view.size.height + extraHeight)
+                if lead != nil {
+                    if page.frame != frame { page.frame = frame }
+                }
+                // A page that has yet to draw its layout goes under the cover of any other fold.
+                else if page.frame.width != frame.width { resize(page, to: frame) }
+                else if let arrived, !arrived.paint.drawn { resize(page, to: frame, ahead: arrived) }
+                else {
+                    if arrived != nil { display = windowLayout }
+                    if page.frame != frame { page.frame = frame }
+                }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
                 let scroll = page.scrollView
                 // Restoring the entire camera inset during a scroll makes WebKit drag fixed
@@ -501,9 +683,9 @@ struct BrowserWebView: UIViewRepresentable {
                 let moving = scroll.isDragging || scroll.isDecelerating
                 let restore = !moving || seating || covered >= scroll.contentInset.top
                 let top = BrowserLayout.obscuredTop(
-                    band: band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
+                    band: view.band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
                     previous: covered, shown: controlsShown || seating || sliding,
-                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop && restore)
+                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: view.keepsBarsBelowTop && restore)
                 if covered != top {
                     page.obscuredContentInsets.top = top
                     // A script that scrolls a page resting below the band is placed by WebKit against that
@@ -514,7 +696,7 @@ struct BrowserWebView: UIViewRepresentable {
                         scroll.contentOffset.y += covered
                     }
                 }
-                var coveredBottom = shownBottom
+                var coveredBottom = view.bottom
                 var keyboardInset: CGFloat = 0
                 if let keyboard, let window, keyboard.screen === window.windowScene?.screen,
                    keyboard.bounds == keyboard.screen.bounds {
@@ -548,7 +730,7 @@ struct BrowserWebView: UIViewRepresentable {
                 }
                 // The large viewport, and so `100vh`, keeps the window's height. Only the small one ends above
                 // the controls. WebKit throws at an inset the web view has no height for.
-                let small = bottom.expanded < bounds.height ? bottom.expanded : 0
+                let small = view.expanded < view.size.height ? view.expanded : 0
                 if page.maximumViewportInset.bottom != small {
                     page.setMinimumViewportInset(.zero, maximumViewportInset:
                         UIEdgeInsets(top: 0, left: 0, bottom: small, right: 0))
@@ -573,7 +755,7 @@ struct BrowserWebView: UIViewRepresentable {
 
         /// A page that shows through the band takes the touches that land on it there.
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-            if let foldCover, bounds.contains(point) { return foldCover }
+            if let cover = foldCover ?? leadStill, bounds.contains(point) { return cover }
             let hit = super.hitTest(point, with: event)
             guard hit === self, let scroll = page?.scrollView, !scroll.clipsToBounds else {
                 return hit
@@ -616,6 +798,31 @@ struct BrowserWebView: UIViewRepresentable {
         var slidingTo: Edges? { slide?.to }
 
         init(tab: BrowserTab) { self.tab = tab }
+
+        /// Where the page stands against the top of a pane with this much room.
+        fileprivate func pageTop(of host: PageHost, top: CGFloat, topIsFinal: Bool, atWindowTop: Bool, recallTop: CGFloat?,
+                                 keepsBarsBelowTop: Bool) -> BrowserLayout.PageTop {
+            let scroll = tab.displayedWebView?.scrollView
+            // Where the web view takes no obscured insets, WebKit hangs a page's bottom bar as far below its place
+            // as the page rests inset below the status band. A page with such a bar is held below the band instead.
+            let framed = !host.usesObscuredInsets && tab.pinsItsBottom
+            return BrowserLayout.pageTop(
+                top: top,
+                atWindowTop: atWindowTop,
+                previousShownTop: topIsFinal ? top : shownTop,
+                controls: tab.controls,
+                recallTop: recallTop,
+                topBar: tab.pinsItsTop ? tab.topBar : 0,
+                dragging: scroll?.isDragging == true,
+                keepsBarsBelowTop: keepsBarsBelowTop || framed,
+                pinsItsTop: tab.pinsItsTop || framed,
+                previousBand: host.band,
+                previousInset: scroll?.contentInset.top ?? 0,
+                offset: scroll?.contentOffset.y ?? 0,
+                mounted: host.window != nil,
+                usesObscuredInsets: host.usesObscuredInsets
+            )
+        }
 
         // WebKit lays out sticky elements at the model offset immediately, even
         // inside a UIView animation. Move the viewport and offset in lockstep.

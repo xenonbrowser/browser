@@ -467,7 +467,13 @@
     ],
     "foldCover": [
       "XenonTests/ViewportHostedTests/testFoldingHidesTheOldWidthUntilThePageDraws",
-      "XenonTests/ViewportHostedTests/testFoldCoverExpiresWhileThePageIsStillBlocked"
+      "XenonTests/ViewportHostedTests/testFoldCoverExpiresWhileThePageIsStillBlocked",
+      "XenonTests/ViewportHostedTests/testAnOpeningDuoLaysThePageOutForTheInsideDisplayBeforeTheWindowGetsThere",
+      "XenonTests/ViewportHostedTests/testAClosingDuoLaysThePageOutForTheOutsideDisplayBeforeTheWindowGetsThere",
+      "XenonTests/ViewportHostedTests/testADuoThatTurnsBackGetsItsPageBack",
+      "XenonTests/ViewportHostedTests/testADuoThatFoldsOnWhileItsPageComesBackDropsTheStill",
+      "XenonTests/ViewportHostedTests/testADuoThatRestsPartWayGetsItsPageBack",
+      "XenonTests/ViewportHostedTests/testAPageInUseWaitsForTheWindow"
     ],
     "duoResize": [
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
@@ -1709,6 +1715,7 @@
     "ProfileCatalog": ["XenonTests/BrowserSessionTests/testSavedWebsiteRoutesOverrideFocusAfterColdLaunch"],
     "SupportPolicy": ["@contributor", "XenonTests/SupportStoreTests/testFailedIconChangeStillRetiresAnUnavailableIcon", "@firstFrameTheme"],
     "ThemePolicy": ["@contributor", "@widgetTheme", "@themeContrast"],
+    "FoldLead": ["@foldCover"],
     "WalkthroughModel": [],
     "Acknowledgements": [],
     "AppIcons": ["@contributor"],
