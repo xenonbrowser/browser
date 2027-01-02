@@ -240,16 +240,204 @@ final class ViewportHostedTests: HostedView {
     }
 
     /// A long page on the outside display of an iPhone Duo.
-    private func openDuo(clock: any Clock<Duration> = CoverClock(expected: nil)) async throws
+    private func openDuo(_ page: LocalPageFixture? = nil, clock: any Clock<Duration> = CoverClock(expected: nil)) async throws
         -> (HostedBrowser, UIWindow, WKWebView, BrowserWebView.PageHost) {
         let host = try await HostedBrowser(in: self, clock: clock) {
             $0.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         }
-        try await host.load(article())
+        try await host.load(page ?? article())
         let window = try host.mount(.browser, variant: .init(size: HostedSize.duoOuter))
         let web = try XCTUnwrap(host.browser.tabManager.selectedTab?.loadedWebView)
         try await awaitCondition("Page mounted") { web.window === window && web.bounds.size == window.bounds.size }
         return (host, window, web, try XCTUnwrap(web.superview as? BrowserWebView.PageHost))
+    }
+
+    func testTheTextBeingReadStaysInPlaceAtEveryWidth() async throws {
+        let (window, web, pane) = try await openLongRead()
+        let start = try await readingPlace(web)
+        // Opened, closed, turned, opened the other way up, and then an iPad whose Split View divider is dragged across.
+        let sizes = [HostedSize.duoInnerLandscape, HostedSize.duoOuter, CGSize(width: 678, height: 466), HostedSize.duoInner,
+                     HostedSize.padPortrait, CGSize(width: 620, height: 1194), CGSize(width: 507, height: 1194)]
+        for size in sizes {
+            try await resizeDuo(window, web, pane, to: size)
+            let now = try await readingPlace(web)
+            // The line it was on can wrap before the word, and WebKit rounds the offset.
+            XCTAssertEqual(now, start, accuracy: Self.line + 1, "\(size)")
+        }
+    }
+
+    func testFoldingBackAndForthNeverDrifts() async throws {
+        let (window, web, pane) = try await openLongRead()
+        let offset = web.scrollView.contentOffset
+        for _ in 0..<5 {
+            try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+            _ = try await readingPlace(web)
+            XCTAssertNotEqual(web.scrollView.contentOffset.y, offset.y, accuracy: 100, "The text must need another offset")
+            try await resizeDuo(window, web, pane, to: HostedSize.duoOuter)
+            _ = try await readingPlace(web)
+        }
+        XCTAssertEqual(web.scrollView.contentOffset, offset)
+
+        // WebKit sometimes puts the page back to where it was before the fold, for a frame.
+        _ = try await web.evaluateJavaScript("""
+            { const before = scrollY;
+              addEventListener('resize', () => {
+                const now = scrollY;
+                scrollTo(0, before);
+                requestAnimationFrame(() => scrollTo(0, now));
+              }) }; 0
+            """)
+        for size in [HostedSize.duoInnerLandscape, HostedSize.duoOuter] {
+            try await resizeDuo(window, web, pane, to: size)
+            _ = try await readingPlace(web)
+        }
+        XCTAssertEqual(web.scrollView.contentOffset, offset)
+    }
+
+    func testAPageAtItsTopStaysThereAsTheWidthChanges() async throws {
+        let (window, web, pane) = try await openLongRead()
+        web.scrollView.contentOffset.y = -web.scrollView.contentInset.top
+        try await rest(web)
+        for size in [HostedSize.duoInnerLandscape, HostedSize.duoOuter] {
+            try await resizeDuo(window, web, pane, to: size)
+            _ = try await readingPlace(web)
+            XCTAssertEqual(web.scrollView.contentOffset.y, -web.scrollView.contentInset.top, "\(size)")
+        }
+    }
+
+    func testAPageThatScrollsItselfHasTheLastWord() async throws {
+        // To a place of its own, then back to the offset it had, and last when it is told of the new size before anything
+        // has seen that layout, as happens on a busy device.
+        let early = """
+            requestAnimationFrame(function look() {
+              if (document.documentElement.clientWidth === 466) requestAnimationFrame(look);
+              else dispatchEvent(new Event('resize'));
+            });
+            """
+        for (place, setUp) in [("2000", ""), ("before", ""), ("2000", early)] {
+            let (window, web, pane) = try await openLongRead()
+            let before = try await settled("scrollY", at: "true", in: web)
+            _ = try await web.evaluateJavaScript("""
+                { const before = scrollY; addEventListener('resize', () => scrollTo(0, \(place)), {once: true}) }
+                \(setUp) 0
+                """)
+            try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+            try await rest(web)
+            let offset = try await settled("scrollY", at: "true", in: web)
+            XCTAssertEqual(offset, place == "before" ? before : 2000, accuracy: 1, place + setUp)
+        }
+    }
+
+    func testAPageBeingTypedInKeepsItsOffset() async throws {
+        // A field of the page, and one inside a frame, of which the page is only told that the frame has focus.
+        for field in ["document.querySelector('input')", "document.body.appendChild(document.createElement('iframe'))"] {
+            try await checkOffsetKept { web, _ in
+                _ = try await web.evaluateJavaScript("\(field).focus({preventScroll: true}); 0")
+                let focused = try await web.evaluateJavaScript("document.activeElement.matches('input, iframe')") as? Bool
+                XCTAssertEqual(focused, true, field)
+            }
+        }
+    }
+
+    func testAPageUnderAKeyboardKeepsItsOffset() async throws {
+        // All that a page is told of a keyboard opened from a field inside a frame.
+        try await checkOffsetKept { web, _ in
+            _ = try await web.callAsyncJavaScript(
+                "Object.defineProperty(visualViewport, 'height', {get: () => innerHeight / 2})", contentWorld: .defaultClient)
+        }
+    }
+
+    func testAZoomedPageKeepsItsOffset() async throws {
+        try await checkOffsetKept { web, _ in
+            // The page can still have an older scale on its way, which takes the place of this one.
+            try await self.awaitCondition("Page zoomed into") {
+                if web.scrollView.zoomScale != 2 { web.scrollView.setZoomScale(2, animated: true) }
+                return web.scrollView.zoomScale == 2 && !web.scrollView.isZooming
+            }
+            let scale = try await self.settled("visualViewport.scale", at: "value == 2", in: web)
+            XCTAssertEqual(scale, 2)
+        }
+    }
+
+    /// With WebKit's own way to hold a place turned off, only Xenon's could move the page once `use` has begun.
+    private func checkOffsetKept(_ use: @MainActor (WKWebView, UIWindow) async throws -> Void) async throws {
+        let (window, web, _) = try await openLongRead()
+        _ = try await web.evaluateJavaScript("document.documentElement.style.overflowAnchor = 'none'; 0")
+        try await use(web, window)
+        _ = try await readingPlace(web)
+        let offset = try await settled("scrollY", at: "true", in: web)
+        window.frame.size = HostedSize.duoInnerLandscape
+        window.layoutIfNeeded()
+        let width = try await settled("document.documentElement.clientWidth", at: "value == 951", in: web)
+        XCTAssertEqual(width, 951)
+        _ = try await readingPlace(web)
+        let now = try await settled("scrollY", at: "true", in: web)
+        XCTAssertEqual(now, offset, accuracy: 1)
+    }
+
+    nonisolated private static let line: CGFloat = 24
+
+    /// An article whose lines wrap anew at every width. One paragraph fills several screens, with the word to read on from
+    /// inside it: WebKit holds a page by the edge of an element, and here there is none on screen.
+    private func longRead() throws -> LocalPageFixture {
+        let text = String(repeating: "Lines of an article wrap anew at every width of the page. ", count: 8)
+        let long = String(repeating: text, count: 8)
+        let paragraphs = (0..<40).map { "<p>\($0 == 10 ? "\(long)Taxonomy \(long)" : text)</p>" }
+        return try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Long read</title>
+                <style>body { margin: 20px; font: 17px/\(Self.line)px -apple-system }</style>
+                <div style="aspect-ratio:3;background:teal"></div><input>\(paragraphs.joined())
+                """.utf8))
+        }
+    }
+
+    /// A long article on the outside display of an iPhone Duo, scrolled to the word and there long enough to be read.
+    private func openLongRead() async throws -> (UIWindow, WKWebView, BrowserWebView.PageHost) {
+        let (_, window, web, pane) = try await openDuo(longRead())
+        _ = try await web.callAsyncJavaScript("""
+            const start = setTimeout;
+            globalThis.rests = {due: 0, done: 0};
+            globalThis.setTimeout = (run, wait) => {
+              if (run.name !== 'rest') return start(run, wait);
+              rests.due++;
+              return start(() => { run(); rests.due--; rests.done++; }, wait);
+            }
+            """, contentWorld: .defaultClient)
+        for _ in 0..<2 {
+            web.scrollView.contentOffset.y += (try await readingPlace(web) - 30).rounded()
+        }
+        try await rest(web)
+        let place = try await readingPlace(web)
+        XCTAssertEqual(place, 30, accuracy: Self.line)
+        return (window, web, pane)
+    }
+
+    /// Xenon notes what is on screen from a timer of `ReadingPlace.js`, which starts over while the page moves.
+    private func rest(_ web: WKWebView) async throws {
+        _ = try await readingPlace(web)
+        _ = try await web.callAsyncJavaScript("""
+            for (let frame = 0; frame < 300 && (!rests.done || rests.due); frame++) await new Promise(requestAnimationFrame);
+            rests.done = 0
+            """, contentWorld: .defaultClient)
+    }
+
+    /// How far the word stands below the controls on the top edge once the page has stopped moving.
+    private func readingPlace(_ web: WKWebView) async throws -> CGFloat {
+        let answer = try await web.callAsyncJavaScript("""
+            const range = document.createRange(), text = document.querySelectorAll('p')[10].firstChild;
+            range.setStart(text, text.data.indexOf('Taxonomy'));
+            range.setEnd(text, text.data.indexOf('Taxonomy') + 8);
+            let last, still = 0;
+            for (let frame = 0; frame < 300 && still < 10; frame++) {
+              await new Promise(requestAnimationFrame);
+              const {top} = range.getBoundingClientRect();
+              still = top === last ? still + 1 : 0;
+              last = top;
+            }
+            return last + scrollY
+            """, contentWorld: .defaultClient)
+        return try XCTUnwrap(answer as? CGFloat) - web.scrollView.contentOffset.y - web.scrollView.contentInset.top
     }
 
     /// Scrolls until the page itself stands there too. The pane takes a jump off the top for one the page's script made,
