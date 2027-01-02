@@ -229,11 +229,15 @@ final class StartPageHostedTests: HostedView {
         static let lower = EdgeInsets(top: 495, leading: 0, bottom: 0, trailing: 0)
 
         var body: some View {
-            NewTabView(tab: tab, controlsEdge: .bottom, controlsHeight: 58, paneWidth: HostedSize.duoInner.width,
-                       margins: posture.laptop ? Self.lower : EdgeInsets())
-                .environment(\.startPageRegions, posture.laptop ? (favorites: Self.upper, lists: Self.lower) : nil)
-                // BrowserRootView animates its layout when a fold arrives.
-                .transaction(value: posture.laptop) { $0.animation = .spring(.browser) }
+            // BrowserRootView passes the top inset through so the header clears the status bar.
+            GeometryReader { proxy in
+                NewTabView(tab: tab, controlsEdge: .bottom, controlsHeight: 58,
+                           topInset: proxy.safeAreaInsets.top, paneWidth: HostedSize.duoInner.width,
+                           margins: posture.laptop ? Self.lower : EdgeInsets())
+                    .environment(\.startPageRegions, posture.laptop ? (favorites: Self.upper, lists: Self.lower) : nil)
+                    // BrowserRootView animates its layout when a fold arrives.
+                    .transaction(value: posture.laptop) { $0.animation = .spring(.browser) }
+            }
         }
     }
 
@@ -286,6 +290,8 @@ final class StartPageHostedTests: HostedView {
 
     func testFavoritesStayInOnePieceWhileTheDuoStraightensAndBends() async throws {
         let (window, posture) = try await foldingStartPage(sections: "favorites,bookmarks")
+        let customize = try await settledElement("Customize start page", in: window).accessibilityFrame
+        XCTAssertGreaterThanOrEqual(customize.minY, window.safeAreaInsets.top)
         let tile = try await settledElement("Tile 2", in: window).accessibilityFrame
         let rest = try await drawnPixels(of: window), width = Int(window.bounds.width)
         // The logo, Customize and Favorites stand in the same place in both postures.
