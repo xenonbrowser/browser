@@ -180,6 +180,36 @@ final class PrivacyController {
         }
     }
 
+    /// Every site's layout while the window is wide. Choosing either way answers the question for good.
+    func setDesktopWhenWide(_ enabled: Bool) {
+        guard !browser.retired else { return }
+        profile.setFlag(enabled, DesktopSites.allSitesKey)
+        profile.setFlag(true, DesktopSites.retiredKey)
+    }
+
+    func offersDesktop(in tab: BrowserTab, folds: Bool) -> Bool {
+        // Other devices stop here, before the toolbar depends on the site's settings.
+        guard folds, browser.layout == .wide, !browser.retired, tab.url != nil, tab.pageError == nil,
+              let page = tab.websiteShown else { return false }
+        return profile.offersDesktop(for: page, choice: tab.layoutChoice(for: page), folds: folds, layout: browser.layout,
+                                     isPrivate: tab.isPrivate)
+    }
+
+    enum DesktopAnswer { case thisSite, allSites, notNow }
+
+    func answerDesktopOffer(_ answer: DesktopAnswer, in tab: BrowserTab) {
+        guard !browser.retired, browser.holds(tab), !tab.isPrivate, let page = tab.websiteShown else { return }
+        switch answer {
+        case .thisSite: updateSite(for: page, in: tab) { $0.desktopUnfolded = true }
+        case .allSites:
+            setDesktopWhenWide(true)
+            if let navigation = tab.currentNavigation {
+                reloadForSettings(tab, request: .page(navigation: navigation, url: tab.url))
+            }
+        case .notNow: profile.declineDesktop(for: page)
+        }
+    }
+
     func forgetSite(_ host: String) {
         updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
     }

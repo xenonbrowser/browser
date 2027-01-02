@@ -103,6 +103,7 @@ struct BrowserRootView: View {
         }
         .environment(\.browserWindow, browserWindow)
         .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
+        .onChange(of: browserWindow.layout, initial: true) { browser.layout = browserWindow.layout }
         #if DEBUG && targetEnvironment(simulator)
         .task(id: browser.tabManager.startPageReady) {
             guard browser.tabManager.startPageReady, let route = settings.initialRoute else { return }

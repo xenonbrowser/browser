@@ -72,6 +72,8 @@ final class StandInHost: BrowserTabHost {
         siteSettingsReads += 1
         return window?.siteSettings(for: page, in: tab) ?? SiteSettings()
     }
+    var layout: ToolbarLayout { window?.layout ?? .compact }
+    var usesDesktopWhenWide: Bool { window?.usesDesktopWhenWide == true }
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) { window?.rememberDarkPage(choice, for: page, in: tab) }
     func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab) { window?.rememberLocation(allowed, for: page, in: tab) }
     var isWaitingForToken: Bool { window?.isWaitingForToken == true }

@@ -173,6 +173,8 @@ struct BrowserMenusTests {
         #expect(SettingsPage.search("hide status bar", canHideStatusBar: false).isEmpty)
         #expect(SettingsPage.search("default browser").isEmpty)
         #expect(SettingsPage.search("default browser", defaultBrowser: true).first?.page == .defaultBrowser)
+        #expect(SettingsPage.search("unfolded", folds: true).first?.control == "Desktop Websites When Unfolded")
+        #expect(SettingsPage.search("desktop websites", folds: false).first?.control == "Desktop Websites When Wide")
         #expect(SettingsPage.search("dark pages").map(\.page) == [.websiteSettings, .privateBrowsing])
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))
     }

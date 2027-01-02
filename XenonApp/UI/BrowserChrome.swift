@@ -221,6 +221,7 @@ struct BrowserChrome: View {
     @ObservedObject private var speech = SpokenArticle.shared
     @ObservedObject var tab: BrowserTab
     @Environment(\.showSheet) private var showSheet
+    @Environment(\.browserWindow) private var window
     let page: CGRect
     let chrome: CGRect
     let margins: EdgeInsets
@@ -329,7 +330,8 @@ struct BrowserChrome: View {
         #if DEBUG || XENON_DEV
         let _ = tab.chromeEvaluations += 1
         #endif
-        let hasPrompt = profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil || tab.formReload != nil
+        let offersDesktop = browser.privacy.offersDesktop(in: tab, folds: window.folds)
+        let hasPrompt = profileQuestion != nil || tab.linkPrompt != nil || tab.offeredTheme != nil || tab.formReload != nil || offersDesktop
         let (controls, buttons) = placement
         let buttonSlots = buttons.slots(forward: tab.canGoForward)
         let atTop = controls.addressAtTop
@@ -488,6 +490,7 @@ struct BrowserChrome: View {
             .animation(motion, value: tab.linkPrompt)
             .animation(motion, value: tab.offeredTheme)
             .animation(motion, value: tab.formReload)
+            .animation(motion, value: offersDesktop)
         }
         .overlay {
             if showsNotices, !isEditing, !hasPrompt {

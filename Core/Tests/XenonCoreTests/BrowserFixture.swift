@@ -218,6 +218,7 @@ extension BrowserSessionTestCase {
         fixture.defaults.set(BrowserStore.version, forKey: BrowserStore.Keys.version)
         fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
         fixture.defaults.set(true, forKey: "xenon.defaultBrowser.offerDone")
+        fixture.defaults.set(true, forKey: DesktopSites.retiredKey)
         fixture.defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
         fixture.defaults.set(false, forKey: ToolbarOptions.bottomKey)
         fixture.defaults.set(buttons, forKey: ToolbarButton.key)

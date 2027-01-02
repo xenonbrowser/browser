@@ -30,6 +30,9 @@ protocol BrowserTabHost: AnyObject {
     func noteAppFound(for url: URL, from tab: BrowserTab)
     /// The stored choices for a page's site.
     func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings
+    /// The layout the window is in, and whether All Sites asks for desktop websites in the wide one.
+    var layout: ToolbarLayout { get }
+    var usesDesktopWhenWide: Bool { get }
     /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab)
     /// Keeps the answer to a site's location question.

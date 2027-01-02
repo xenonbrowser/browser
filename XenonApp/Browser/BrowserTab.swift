@@ -168,7 +168,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
     @Published private var desktopRequest: Bool?
-    var isDesktopSite: Bool { layoutChoice(for: url) ?? Self.prefersDesktopSite }
+    /// The window's layout when the page was asked for. Folding keeps the page it has, until the next one.
+    @Published private var requestedLayout: ToolbarLayout?
+    var isDesktopSite: Bool { layoutChoice(for: url, in: requestedLayout) ?? Self.prefersDesktopSite }
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
@@ -259,6 +261,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     /// WebKit's own scheme for that page. A bundled page has a website's address and no connection.
     private var displayedScheme: String?
+    /// The page on screen when a website sent it.
+    var websiteShown: URL? { displayedScheme == ReleaseNotes.bundledScheme ? nil : displayedPage }
     /// Where a load the person asked for is going, until its page arrives or the load ends. A load that the page
     /// on screen started has none, so the page cannot name another site above its own content.
     @Published private var pickedAddress: URL?
@@ -1436,7 +1440,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             stageTheme(wantsDarkPage(url, in: view), in: view)
         }
         if new.popUpBanners != old.popUpBanners { popUps.refreshPopUpBanner() }
-        let desktopChanged = new.desktop != old.desktop
+        let desktopChanged = siteLayout(new) != siteLayout(old)
         if desktopChanged { desktopRequest = nil }
         // WebKit holds a page to the answer it was given, so only a new document follows a changed one.
         // An answer just saved from the page's own question is the one the page has.
@@ -1448,7 +1452,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// The layout chosen for the page, or nil where the device's own applies.
-    private func layoutChoice(for page: URL?) -> Bool? { desktopRequest ?? siteSettings(page).desktop }
+    func layoutChoice(for page: URL?, in layout: ToolbarLayout? = nil) -> Bool? {
+        siteLayout(siteSettings(page), request: desktopRequest, in: layout)
+    }
+
+    private func siteLayout(_ site: SiteSettings, request: Bool? = nil, in layout: ToolbarLayout? = nil) -> Bool? {
+        DesktopSites.usesDesktop(tabRequest: request, site: site, allSites: host?.usesDesktopWhenWide == true,
+                                 layout: layout ?? host?.layout ?? .compact)
+    }
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
@@ -2671,6 +2682,7 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true {
             let agent = layout.flatMap { $0 == Self.prefersDesktopSite ? nil : SafariAgent.full(desktop: $0) }
             if webView.customUserAgent != agent { webView.customUserAgent = agent }
+            if requestedLayout != host?.layout { requestedLayout = host?.layout }
         }
         return (.allow, preferences)
     }

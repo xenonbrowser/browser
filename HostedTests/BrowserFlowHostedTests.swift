@@ -36,6 +36,83 @@ final class BrowserFlowHostedTests: HostedView {
         try await awaitNoElement("Open Once", in: window)
     }
 
+    func testUnfoldedDuoOffersDesktopForOneSiteAndKeepsFoldedVisitsOnTheStandardLayout() async throws {
+        let host = try await HostedBrowser(in: self) { fixture in
+            fixture.defaults.set(false, forKey: DesktopSites.retiredKey)
+            fixture.defaults.set("Bottom", forKey: AddressPosition.openKey)
+        }
+        let page = try article(), tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
+        let url = try page.url()
+        let other = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(url.port))/"))
+        try await host.load(page)
+        for size in [HostedSize.duoOuter, HostedSize.padLandscape] {
+            let window = try host.mount(.browser, variant: .init(size: size))
+            _ = try await settledElement("Address", in: window) { $0 is UITextView }
+            XCTAssertNil(accessible("This Site", in: window), "Only an unfolded Duo asks: \(size)")
+        }
+
+        let unfolded = HostedVariant(size: HostedSize.duoInnerLandscape)
+        var window = try host.mount(.browser, variant: unfolded)
+        let question = try await settledElement("Use desktop websites when unfolded?", in: window)
+        let address = try await settledElement("Address", in: window) { $0 is UITextView }
+        XCTAssertLessThan(question.accessibilityFrame.maxY, window.frame.midY, "The card stands opposite the address")
+        XCTAssertGreaterThan(address.accessibilityFrame.minY, window.frame.midY)
+        var rows = Set<CGFloat>()
+        for title in ["This Site", "All Sites", "Not Now"] {
+            let button = try await settledElement(title, in: window) { self.isHittable($0, in: window) }
+            rows.insert(button.accessibilityFrame.midY.rounded())
+        }
+        XCTAssertEqual(rows.count, 1, "The answers share one line")
+        guard await completedNavigation(of: tab, action: { tab.load(other) }) else { return }
+        try await settledElement("This Site", in: window)
+        try await press("Close", in: window)
+        try await awaitNoElement("This Site", in: window)
+        XCTAssertEqual(page.count("/"), 2, "Leaving the question must not load the page again")
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let thisSite = try await settledElement("This Site", in: window)
+        guard await completedNavigation(of: tab, action: { XCTAssertTrue(HostedAccessibility.activate(thisSite)) }) else { return }
+        try await awaitNoElement("This Site", in: window)
+        XCTAssertEqual(host.browser.profile.siteSettings, ["127.0.0.1": SiteSettings(desktopUnfolded: true)])
+        XCTAssertTrue(tab.isDesktopSite)
+        XCTAssertEqual(page.userAgents("/").last?.contains("Macintosh"), true)
+
+        window = try host.mount(.browser, variant: .init(size: HostedSize.duoOuter))
+        try await awaitCondition("Folded") { host.browser.layout == .compact }
+        XCTAssertTrue(tab.isDesktopSite, "Folding keeps the page it has")
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        XCTAssertEqual(tab.isDesktopSite, BrowserTab.prefersDesktopSite)
+        XCTAssertEqual(page.userAgents("/").last?.contains("Macintosh"), BrowserTab.prefersDesktopSite)
+    }
+
+    func testAllSitesAsksForDesktopInEveryUnfoldedTabAndTurnsOnTheDefault() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set(false, forKey: DesktopSites.retiredKey) }
+        let browser = host.browser, page = try article()
+        let tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        try await host.load(page)
+        let unfolded = HostedVariant(size: HostedSize.duoInner)
+        var window = try host.mount(.browser, variant: unfolded)
+        try await press("Not Now", in: window)
+        try await awaitNoElement("All Sites", in: window)
+        XCTAssertEqual(page.count("/"), 1)
+        let url = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(page.url().port))/"))
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
+        let allSites = try await settledElement("All Sites", in: window)
+        guard await completedNavigation(of: tab, action: { XCTAssertTrue(HostedAccessibility.activate(allSites)) }) else { return }
+        try await awaitNoElement("All Sites", in: window)
+        XCTAssertEqual(page.userAgents("/").last?.contains("Macintosh"), true)
+        XCTAssertTrue(browser.profile.siteSettings.isEmpty)
+        // A tab opened behind this one has no pane to tell it the layout.
+        let behind = browser.tabManager.newTab(select: false, url: try page.url("/behind"))
+        XCTAssertEqual(behind.layoutChoice(for: behind.url), true)
+
+        window = try host.mount(.settings(.websiteSettings), variant: unfolded)
+        try await flip("Desktop Websites When Unfolded", from: true, in: window)
+        XCTAssertNil(behind.layoutChoice(for: behind.url))
+        window = try host.mount(.browser, variant: unfolded)
+        _ = try await settledElement("Address", in: window) { $0 is UITextView }
+        XCTAssertNil(accessible("This Site", in: window), "Settings has answered the question")
+    }
+
     func testOnlyRegularAppPromptsRequestAnIcon() async throws {
         let host = try await HostedBrowser(in: self)
         let icons = try LocalPageFixture { _ in ("image/png", LocalPageFixture.pixel) }

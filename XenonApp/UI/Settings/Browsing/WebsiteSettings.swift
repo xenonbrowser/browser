@@ -37,6 +37,11 @@ struct WebsiteSettings: View {
                 Text(SettingsPage.Control.pageZoom)
             }
             Section {
+                settingToggle(SettingsPage.Control.desktopWhenWide(folds: window.folds),
+                              isOn: Binding { browser.usesDesktopWhenWide } set: { browser.privacy.setDesktopWhenWide($0) },
+                              "Asks every website for its computer layout in the \(ToolbarLayout.wide.title(folds: window.folds)) layout only. Text may be smaller. Choices for individual sites take priority.")
+            }
+            Section {
                 settingToggle(SettingsPage.Control.scrollBounce, isOn: $bounces,
                     "Lets a page stretch and spring back when you scroll past its top or bottom.")
                 settingToggle(SettingsPage.Control.linkPreviews, isOn: $linkPreviews,

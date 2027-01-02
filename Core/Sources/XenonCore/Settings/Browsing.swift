@@ -31,6 +31,7 @@ extension SettingsPage {
         Entry(.websiteSettings, "Website Defaults", "globe", aliases: ["website settings"], controls: [
             (Control.darkPages, []),
             (Control.pageZoom, ["zoom", "text size"]),
+            (Control.desktopWhenWide, ["request desktop website", "mobile", "unfolded", "computer"]),
             (Control.scrollBounce, []),
             (Control.linkPreviews, ["features"])
         ]),

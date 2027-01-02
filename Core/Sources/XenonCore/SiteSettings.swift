@@ -5,6 +5,8 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var zoom: Double?
     public var darkPage: Bool?
     public var desktop: Bool?
+    /// The layout asked for while the window is wide, over `desktop`. `nil` follows it.
+    public var desktopUnfolded: Bool?
     public var reader: Bool?
     public var popUpBanners: Bool?
     /// Whether the site may use the device's location in a regular tab; `nil` asks.
@@ -13,7 +15,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     public var clearCamera: Bool?
 
     public init(zoom: Double? = nil, darkPage: Bool? = nil, desktop: Bool? = nil, reader: Bool? = nil,
-                popUpBanners: Bool? = nil, location: Bool? = nil, clearCamera: Bool? = nil) {
+                popUpBanners: Bool? = nil, location: Bool? = nil, clearCamera: Bool? = nil, desktopUnfolded: Bool? = nil) {
         self.zoom = zoom
         self.darkPage = darkPage
         self.desktop = desktop
@@ -21,6 +23,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         self.popUpBanners = popUpBanners
         self.location = location
         self.clearCamera = clearCamera
+        self.desktopUnfolded = desktopUnfolded
     }
 
     /// Replays only the choices that changed, clearing included, so a stale copy keeps the site's other saved ones.
@@ -31,6 +34,7 @@ public struct SiteSettings: Codable, Equatable, Sendable {
         copy(\.zoom)
         copy(\.darkPage)
         copy(\.desktop)
+        copy(\.desktopUnfolded)
         copy(\.reader)
         copy(\.popUpBanners)
         copy(\.location)
@@ -38,16 +42,18 @@ public struct SiteSettings: Codable, Equatable, Sendable {
     }
 
     /// What Settings lists beside the site. Empty when nothing differs.
-    public var userSummary: String { choices.map(\.shown).joined(separator: ", ") }
+    public func userSummary(folds: Bool) -> String { choices(folds: folds).map(\.shown).joined(separator: ", ") }
 
     /// What a problem report says about the site, or nil when nothing differs.
     public var diagnosticSummary: String? {
-        choices.isEmpty ? nil : choices.map(\.reported).joined(separator: ", ")
+        let choices = choices(folds: false)
+        return choices.isEmpty ? nil : choices.map(\.reported).joined(separator: ", ")
     }
 
     /// Every choice made for the site, as Settings shows it and as a problem report names it.
     /// A new property adds its entry here and in `applyEdit`.
-    private var choices: [(shown: String, reported: String)] {
+    private func choices(folds: Bool) -> [(shown: String, reported: String)] {
+        let wide = " when " + ToolbarLayout.wide.title(folds: folds).lowercased()
         let percent = zoom.map { $0.formatted(.percent) }
         return [
             percent.map { ($0, "Zoom=\($0)") },
@@ -59,6 +65,9 @@ public struct SiteSettings: Codable, Equatable, Sendable {
             },
             reader == true ? ("Automatic Reader", "Reader=on") : nil,
             desktop.map { $0 ? ("Desktop", "Desktop=on") : ("Mobile", "Desktop=off") },
+            desktopUnfolded.map {
+                $0 ? ("Desktop" + wide, "DesktopWide=on") : ("Mobile" + wide, "DesktopWide=off")
+            },
         ].compactMap { $0 }
     }
 }

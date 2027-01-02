@@ -131,6 +131,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         public static let hapticStrength = "Haptic Strength"
         public static let tryHaptics = "Try Haptics"
         public static let pageZoom = "Page Zoom"
+        public static let desktopWhenWide = "Desktop Websites When Wide"
+        /// The row names the layout as the rest of Settings does on a device that folds.
+        public static func desktopWhenWide(folds: Bool) -> String {
+            folds ? "Desktop Websites When Unfolded" : desktopWhenWide
+        }
         public static let scrollBounce = "Scroll Bounce"
         public static let popUpBanner = "Pop-up Blocked Banner"
         public static let websites = "Saved Website Settings"

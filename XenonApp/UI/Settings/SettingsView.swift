@@ -81,7 +81,7 @@ struct SettingsView: View {
     private struct Search: Hashable, Sendable {
         let query: String
         let hasHighlights, christmasWeek, following, defaultBrowser: Bool
-        let wideLayout, canHideStatusBar, canHide, edgeTab: Bool
+        let wideLayout, folds, canHideStatusBar, canHide, edgeTab: Bool
         let profileLinkControl: String?
     }
 
@@ -89,7 +89,7 @@ struct SettingsView: View {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return Search(query: query, hasHighlights: !browser.profile.updates.replayHighlights.isEmpty,
                       christmasWeek: christmasWeek, following: reports?.visible == true,
-                      defaultBrowser: browser.profile.defaultBrowser.eligible, wideLayout: window.layout != .compact,
+                      defaultBrowser: browser.profile.defaultBrowser.eligible, wideLayout: window.layout != .compact, folds: window.folds,
                       canHideStatusBar: layouts.canHideStatusBar(in: window.layout, style: layouts.style(on: window.display)),
                       canHide: layouts.hiding(window.layout).wrappedValue != ToolbarHiding.never.rawValue,
                       edgeTab: recall.style == .edgeTab, profileLinkControl: browser.profile.profileLinkControl)
@@ -215,7 +215,7 @@ struct SettingsView: View {
         let matches = await Task.detached(priority: .userInitiated) {
             SettingsPage.search(input.query, hasHighlights: input.hasHighlights, christmasWeek: input.christmasWeek,
                                 following: input.following, defaultBrowser: input.defaultBrowser,
-                                wideLayout: input.wideLayout, canHideStatusBar: input.canHideStatusBar,
+                                wideLayout: input.wideLayout, folds: input.folds, canHideStatusBar: input.canHideStatusBar,
                                 canHide: input.canHide, edgeTab: input.edgeTab, profileLinkControl: input.profileLinkControl)
         }.value
         guard !Task.isCancelled, input == search else { return }

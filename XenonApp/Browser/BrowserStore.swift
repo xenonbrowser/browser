@@ -25,6 +25,7 @@ final class BrowserStore {
         let downloads: DownloadStore
         private(set) var privateDownloads: DownloadStore?
         var privateSiteSettings: [String: SiteSettings] = [:]
+        private var desktopSites = DesktopSites()
         var privateShieldExceptions: [Substring: Bool] = [:]
 
         func isShieldException(_ host: String?, isPrivate: Bool) -> Bool {
@@ -1314,6 +1315,16 @@ final class BrowserStore {
             defaultsRevision += 1
         }
 
+        func offersDesktop(for page: URL?, choice: Bool?, folds: Bool, layout: ToolbarLayout, isPrivate: Bool) -> Bool {
+            desktopSites.offers(for: page, choice: choice, folds: folds, layout: layout, isPrivate: isPrivate,
+                                retired: flag(DesktopSites.retiredKey))
+        }
+
+        func declineDesktop(for page: URL?) {
+            desktopSites.decline(page, in: defaults)
+            defaultsRevision += 1
+        }
+
         func invalidateSuggestions() {
             for window in windows.allObjects { window.library.invalidateSuggestions() }
         }
@@ -1361,6 +1372,8 @@ final class BrowserStore {
     }
 
     let profile: Profile
+    /// The layout the whole window uses, for tabs without a pane too. The root view keeps it current.
+    var layout = ToolbarLayout.compact
     var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
@@ -2329,6 +2342,7 @@ extension BrowserStore: BrowserTabHost {
     }
 
     func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings { privacy.site(for: page, in: tab) }
+    var usesDesktopWhenWide: Bool { profile.flag(DesktopSites.allSitesKey) }
 
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) {
         privacy.updateSite(for: page, in: tab) { $0.darkPage = choice }

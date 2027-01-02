@@ -4,6 +4,7 @@ import XenonCore
 struct SavedWebsiteSettings: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.browserTheme) private var theme
+    @Environment(\.browserWindow) private var window
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
@@ -20,7 +21,7 @@ struct SavedWebsiteSettings: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(host).foregroundStyle(theme.ink)
-                            Text(sites[host]?.userSummary ?? "").font(.subheadline).foregroundStyle(.secondary)
+                            Text(sites[host]?.userSummary(folds: window.folds) ?? "").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
                         DisclosureChevron()
