@@ -306,25 +306,22 @@ final class ViewportHostedTests: HostedView {
     }
 
     func testAPageThatScrollsItselfHasTheLastWord() async throws {
-        // To a place of its own, then back to the offset it had, and last when it is told of the new size before anything
-        // has seen that layout, as happens on a busy device.
-        let early = """
-            requestAnimationFrame(function look() {
-              if (document.documentElement.clientWidth === 466) requestAnimationFrame(look);
-              else dispatchEvent(new Event('resize'));
-            });
-            """
-        for (place, setUp) in [("2000", ""), ("before", ""), ("2000", early)] {
+        // To a place of its own, after which the bars still settle, and back to the offset it had.
+        for (place, then) in [("2000", "dispatchEvent(new Event('resize'))"), ("before", "")] {
             let (window, web, pane) = try await openLongRead()
             let before = try await settled("scrollY", at: "true", in: web)
+            // A page can hear of a resize a frame before it is laid out. Two frames on, it is.
             _ = try await web.evaluateJavaScript("""
-                { const before = scrollY; addEventListener('resize', () => scrollTo(0, \(place)), {once: true}) }
-                \(setUp) 0
+                { const before = scrollY;
+                  addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+                    scrollTo(0, \(place));
+                    \(then)
+                  })), {once: true}) }; 0
                 """)
             try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
             try await rest(web)
             let offset = try await settled("scrollY", at: "true", in: web)
-            XCTAssertEqual(offset, place == "before" ? before : 2000, accuracy: 1, place + setUp)
+            XCTAssertEqual(offset, place == "before" ? before : 2000, accuracy: 1, place)
         }
     }
 

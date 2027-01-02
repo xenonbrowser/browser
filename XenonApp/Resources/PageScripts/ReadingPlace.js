@@ -99,11 +99,12 @@
   addEventListener('scroll', () => {
     // WebKit moves a page laid out at a new width to where it believes the place is, before that layout is told of.
     if (place && (Math.abs(scrollY - at) < 1 || document.documentElement.clientWidth !== width)) return;
-    if (sent()) place = undefined;
+    if (place && sent()) place = undefined;
     moved = performance.now();
     timer ??= setTimeout(rest, 200);
   }, {passive: true});
-  const relaid = () => {
+  // The page is laid out at a new width by now, and not yet drawn.
+  new ResizeObserver(() => {
     const last = width, view = visualViewport.width;
     width = document.documentElement.clientWidth;
     if (width === last) return;
@@ -111,16 +112,11 @@
     if (Math.abs(view - last) > 1 && Math.abs(view - width) > 1) place = undefined;
     changed = performance.now();
     keep();
-  };
-  // Mostly the page is laid out at a new width before it hears of a resize, and is drawn in between. This is called
-  // before that.
-  new ResizeObserver(relaid).observe(document.documentElement);
+  }).observe(document.documentElement);
   // The bars come and go with the width, which moves the page once more. The page's own handlers come after this one, so
-  // a page that scrolls itself has the last word.
-  const settle = () => {
-    relaid();
-    if (recent() && !sent()) keep();
-  };
+  // a page that scrolls itself then has the last word. A busy page can hear of a resize before it is laid out. Asking
+  // where anything is would lay it out here and again after its handlers, a quarter of a second on a heavy page.
+  const settle = () => { if (place && recent() && !sent()) keep(); };
   globalThis.__xenonKeepPlace = settle;
   addEventListener('resize', settle);
 }
