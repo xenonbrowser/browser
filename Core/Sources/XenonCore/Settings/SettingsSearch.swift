@@ -29,7 +29,7 @@ extension SettingsPage {
     /// The controls `query` names, by their own name first, then by their page's name or a word they are
     /// known by. An empty query finds nothing.
     public static func search(_ query: String, hasHighlights: Bool = true, christmasWeek: Bool = false, following: Bool = false,
-                              defaultBrowser: Bool = false, wideLayout: Bool = true,
+                              defaultBrowser: Bool = false, wideLayout: Bool = true, folds: Bool = false,
                               canHideStatusBar: Bool = true, canHide: Bool = true, edgeTab: Bool = true,
                               profileLinkControl: String? = nil) -> [Match] {
         guard query.contains(where: { !$0.isWhitespace }) else { return [] }
@@ -52,10 +52,11 @@ extension SettingsPage {
                 if control.title == Control.addressBeside && !wideLayout { continue }
                 if control.title == Control.hiddenToolbars && !canHide { continue }
                 if [Control.edgeTabWidth, Control.edgeTabHeight].contains(control.title) && !(canHide && edgeTab) { continue }
-                let match = Match(page: page, control: control.title)
-                if finds(control.title) {
+                let title = control.title == Control.desktopWhenWide ? Control.desktopWhenWide(folds: folds) : control.title
+                let match = Match(page: page, control: title)
+                if finds(title) {
                     named.append(match)
-                } else if finds(([page.location, control.title] + entry.aliases + control.terms).joined(separator: " ")) {
+                } else if finds(([page.location, title] + entry.aliases + control.terms).joined(separator: " ")) {
                     related.append(match)
                 }
             }

@@ -87,6 +87,7 @@ struct WebsiteOverrides: View {
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = DarkPageMode.off
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages: DarkPageMode?
     @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
+    @AppStorage(DesktopSites.allSitesKey) private var desktopWhenWide = false
     private var layouts = LayoutPreferences()
 
     private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, unset: Text,
@@ -103,6 +104,17 @@ struct WebsiteOverrides: View {
     /// Off is stored only where sites start on. On always is, because WebKit keeps some sites on mobile until asked.
     private func enabled(_ key: WritableKeyPath<SiteSettings, Bool?>, unset: Bool = false) -> Binding<Bool> {
         Binding { site[keyPath: key] ?? unset } set: { site[keyPath: key] = $0 || unset ? $0 : nil }
+    }
+
+    /// The wide layout keeps a choice of its own. Without one it shows what the site gets there anyway.
+    /// Off is stored too, or an unfolded Duo would ask about the site again at once.
+    private var desktop: Binding<Bool> {
+        let standard = BrowserTab.prefersDesktopSite
+        guard window.layout == .wide else { return enabled(\.desktop, unset: standard) }
+        var others = site
+        others.desktopUnfolded = nil
+        let unset = DesktopSites.usesDesktop(tabRequest: nil, site: others, allSites: desktopWhenWide, layout: .wide) ?? standard
+        return Binding { site.desktopUnfolded ?? unset } set: { site.desktopUnfolded = $0 }
     }
 
     var body: some View {
@@ -124,7 +136,7 @@ struct WebsiteOverrides: View {
         }
         siteChoice(SettingsPage.Control.moveButtonsClearOfCamera, symbol: "camera.metering.none", selection: $site.clearCamera,
                    unset: inherited(layouts.clearsCamera(window.layout).wrappedValue ? "On" : "Off"))
-        Toggle(isOn: enabled(\.desktop, unset: BrowserTab.prefersDesktopSite)) {
+        Toggle(isOn: desktop) {
             Label("Request Desktop Website", systemImage: "desktopcomputer")
         }
     }

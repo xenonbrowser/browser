@@ -84,6 +84,7 @@ struct PagePromptCard: View {
     /// The link being opened, so that a second tap does not open it twice.
     @State private var opening: URL?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.browserWindow) private var window
 
     var body: some View {
         if let prompt = browser.profilePrompt, prompt.sourceID == tab.id {
@@ -157,6 +158,19 @@ struct PagePromptCard: View {
             } answers: {
                 Button("Use Theme", action: tab.acceptThemeOffer).buttonStyle(.borderedProminent)
                 Button("Not Now") { tab.offeredTheme = nil }
+            }
+        } else if browser.privacy.offersDesktop(in: tab, folds: window.folds) {
+            let answer = { browser.privacy.answerDesktopOffer($0, in: tab) }
+            card(close: { answer(.notNow) }) {
+                Image(systemName: PageMenuItem.desktopSite.symbol).font(.title2).accessibilityHidden(true)
+            } message: { _ in
+                Text("Use desktop websites when unfolded?").font(.headline).fixedSize(horizontal: false, vertical: true)
+            } answers: {
+                Button("This Site", action: browser.haptics.action { answer(.thisSite) }).buttonStyle(.borderedProminent)
+                    .accessibilityHint("Shows this site’s desktop version whenever your iPhone is unfolded")
+                Button("All Sites", action: browser.haptics.action { answer(.allSites) })
+                    .accessibilityHint("Shows every site’s desktop version whenever your iPhone is unfolded")
+                Button("Not Now") { answer(.notNow) }
             }
         }
     }

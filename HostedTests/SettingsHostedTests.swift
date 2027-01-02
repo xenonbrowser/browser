@@ -541,7 +541,7 @@ final class SettingsHostedTests: HostedView {
         XCTAssertTrue(host.browser.profile.siteSettings.isEmpty)
         try await press("Save website settings", in: window)
         try await awaitCondition("Only the normalized host receives the saved override") {
-            host.browser.profile.siteSettings == ["example.com": SiteSettings(desktop: !BrowserTab.prefersDesktopSite)]
+            host.browser.profile.siteSettings == ["example.com": SiteSettings(desktopUnfolded: !BrowserTab.prefersDesktopSite)]
         }
     }
 
@@ -876,9 +876,10 @@ final class SettingsHostedTests: HostedView {
         XCTAssertEqual(peer.siteSettings(url).clearCamera, true)
         XCTAssertEqual(browser.privacy.site(for: url), SiteSettings())
         XCTAssertEqual(tab.isDesktopSite, !BrowserTab.prefersDesktopSite)
-        // Asking for desktop again is a choice, not the default: WebKit's default keeps some sites on mobile.
+        // Asking for the device's own layout again is a choice, not the default. WebKit's default keeps some sites on
+        // mobile, and an unfolded Duo asks about a site without one.
         try await flip("Request Desktop Website", from: !BrowserTab.prefersDesktopSite, in: window)
-        XCTAssertEqual(tab.siteSettings(url).desktop, BrowserTab.prefersDesktopSite ? true : nil)
+        XCTAssertEqual(tab.siteSettings(url), SiteSettings(clearCamera: true, desktopUnfolded: BrowserTab.prefersDesktopSite))
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() async throws {

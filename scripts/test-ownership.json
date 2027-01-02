@@ -630,6 +630,12 @@
       "XenonTests/LinkConsentTests/testALinkFromAnotherAppGoesToItsSitesApp",
       "XenonTests/LinkConsentTests/testALinkFromAnotherAppLoadsWhenItsAppCannotTakeIt"
     ],
+    "desktopOffer": [
+      "XenonTests/BrowserFlowHostedTests/testUnfoldedDuoOffersDesktopForOneSiteAndKeepsFoldedVisitsOnTheStandardLayout",
+      "XenonTests/BrowserFlowHostedTests/testAllSitesAsksForDesktopInEveryUnfoldedTabAndTurnsOnTheDefault",
+      "XenonTests/BrowserFlowHostedTests/testFoldingSwitchesEachPageToTheLayoutChosenForThatDisplay",
+      "XenonTests/SettingsHostedTests/testPrivateWebsiteLayoutChoicesStayOutOfSavedSettings"
+    ],
     "earlySites": [
       "XenonTests/BrowserSessionTests/testEarlySiteChoicesKeepTheSitesOtherSavedChoices",
       "XenonTests/BrowserSessionTests/testEarlyPrivateSiteChoicesInheritTheSavedOnesAndStayPrivate"
@@ -1289,6 +1295,7 @@
       "@website"
     ],
     "UI/Settings/Browsing/WebsiteSettings": [
+      "@desktopOffer",
       "XenonTests/SettingsHostedTests/testWebsiteDefaultsOpensAndReturnsWithoutMoving",
       "@website"
     ],
@@ -1433,6 +1440,7 @@
       "XenonTests/SettingsHostedTests/testBackgroundChoicesOpenWhileReorderingStartSections"
     ],
     "UI/OpenLinksInApps": [
+      "@desktopOffer",
       "XenonTests/BrowserFlowHostedTests/testSchemePromptExposesTheFullDestination",
       "XenonTests/BrowserFlowHostedTests/testOnlyRegularAppPromptsRequestAnIcon",
       "@link",
@@ -1572,6 +1580,7 @@
       "@accounts"
     ],
     "UI/ShieldsPanel": [
+      "@desktopOffer",
       "@privateSites",
       "XenonTests/SettingsHostedTests/testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite",
       "XenonTests/BrowserSessionTests/testWebsiteReaderOpensArticlesOnTheNextVisit",
@@ -1780,8 +1789,12 @@
     ],
     "ReleaseNotes": [],
     "WellKnownSites": [],
+    "DesktopSites": [
+      "@desktopOffer"
+    ],
     "SiteSettings": [
       "@website",
+      "@desktopOffer",
       "@earlySites"
     ],
     "WebAddress": [
@@ -1995,6 +2008,7 @@
     "BrowsingTotalsTests",
     "CertificateSummaryTests",
     "DefaultBrowserTests",
+    "DesktopSitesTests",
     "FilterListTests",
     "NavigationFailureTests",
     "PageColourTests",

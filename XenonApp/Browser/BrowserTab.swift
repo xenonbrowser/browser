@@ -170,7 +170,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
     @Published private var desktopRequest: Bool?
-    var isDesktopSite: Bool { layoutChoice(for: url) ?? Self.prefersDesktopSite }
+    private final class PageLayout {
+        let isDesktop: Bool, window: ToolbarLayout
+
+        init(isDesktop: Bool, window: ToolbarLayout) { (self.isDesktop, self.window) = (isDesktop, window) }
+    }
+    /// The layout the page on screen was asked for, and the window's then. All Sites chosen in another tab leaves it
+    /// as it is. nil until a page arrives, and while a changed choice reloads it.
+    @Published private var pageLayout: PageLayout?
+    /// The same for the page on its way. A load can still end without one.
+    private var nextLayout: PageLayout?
+    /// And for the pages Back and Forward can bring back as they were.
+    private let pageLayouts = NSMapTable<WKBackForwardListItem, PageLayout>.weakToStrongObjects()
+    var isDesktopSite: Bool { pageLayout?.isDesktop ?? layoutChoice(for: url) ?? Self.prefersDesktopSite }
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { if zoom != oldValue { applyZoom() } } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
@@ -261,6 +273,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     /// WebKit's own scheme for that page. A bundled page has a website's address and no connection.
     private var displayedScheme: String?
+    /// The page on screen when a website sent it.
+    var websiteShown: URL? { displayedScheme == ReleaseNotes.bundledScheme ? nil : displayedPage }
     /// Where a load the person asked for is going, until its page arrives or the load ends. A load that the page
     /// on screen started has none, so the page cannot name another site above its own content.
     @Published private var pickedAddress: URL?
@@ -887,6 +901,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             snapshots.startCoverDeadline()
         }
         retryFailureIfDue()
+        followWindowLayout()
     }
 
     /// Xenon came back to the front, or the device has a network again.
@@ -1446,8 +1461,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             stageTheme(wantsDarkPage(url, in: view), in: view)
         }
         if new.popUpBanners != old.popUpBanners { popUps.refreshPopUpBanner() }
-        let desktopChanged = new.desktop != old.desktop
-        if desktopChanged { desktopRequest = nil }
+        let desktopChanged = siteLayout(new) != siteLayout(old)
+        if desktopChanged { (desktopRequest, pageLayout) = (nil, nil) }
         // WebKit holds a page to the answer it was given, so only a new document follows a changed one.
         // An answer just saved from the page's own question is the one the page has.
         let heardAnother = old.location != nil || dialogs.heardUnsavedLocation
@@ -1458,10 +1473,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// The layout chosen for the page, or nil where the device's own applies.
-    private func layoutChoice(for page: URL?) -> Bool? { desktopRequest ?? siteSettings(page).desktop }
+    func layoutChoice(for page: URL?) -> Bool? { siteLayout(siteSettings(page), request: desktopRequest) }
+
+    private func siteLayout(_ site: SiteSettings, request: Bool? = nil) -> Bool? {
+        DesktopSites.usesDesktop(tabRequest: request, site: site, allSites: host?.usesDesktopWhenWide == true,
+                                 layout: host?.layout ?? .compact)
+    }
+
+    /// Folding or opening the device asks again for a page whose layout was chosen for the other display. A page with
+    /// something to lose, such as typed text, a playing video or a call, keeps its layout until its next visit, and a
+    /// page read in Reader until Reader closes. A resized iPad window never reloads a page.
+    func followWindowLayout() {
+        guard let host, host.folds, committed, let pageLayout, pageLayout.window != host.layout, let currentNavigation,
+              websiteShown?.isHTTPOrHTTPS == true, pageLayout.isDesktop != layoutChoice(for: url) ?? Self.prefersDesktopSite,
+              !reader.isReader, canEvictPage, isDisplayedInWindow(), !isSceneBackgrounded(), !isPrivateLocked() else { return }
+        applySettingsReload(.page(navigation: currentNavigation, url: url))
+    }
 
     func toggleDesktopSite() {
         desktopRequest = !isDesktopSite
+        pageLayout = nil
         if let currentNavigation {
             applySettingsReload(.page(navigation: currentNavigation, url: url), countsAsVisit: true)
         }
@@ -1794,6 +1825,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         openVisit = nil
         // The load that ended here may have cut short the wait of an address the page had just moved to.
         if let loadedWebView { noteDisplayedPage(in: loadedWebView) }
+        followWindowLayout()
     }
 
     func goForward() {
@@ -2135,9 +2167,13 @@ extension BrowserTab: WKNavigationDelegate {
         drewDocument = false
         idleTime = nil
         committed = true
+        let item = webView.backForwardList.currentItem
+        // A page WebKit kept for Back or Forward returns as it was, without a response.
+        let kept = allowedResponse ? nil : item.flatMap(pageLayouts.object)
+        pageLayout = kept ?? nextLayout
+        if let item { pageLayouts.setObject(pageLayout, forKey: item) }
         dialogs.pageCommitted(navigation)
         hasRenderedDocument = true
-        let item = webView.backForwardList.currentItem
         if submittingForm, let item { formPages.add(item) }
         loadedFromForm = submittingForm || formPages.contains(item)
         submittingForm = false
@@ -2193,6 +2229,13 @@ extension BrowserTab: WKNavigationDelegate {
         if let request = historyReload {
             historyReload = nil
             if !isPrivateLocked(), !holdsCallback { applySettingsReload(request) }
+        }
+        // The device can fold while a page is on its way, or before Back returns to one. A kept page may hold typed
+        // text, and its own timer reports that first.
+        guard kept != nil else { return followWindowLayout() }
+        Task { [documents] in
+            _ = try? await webView.callAsyncJavaScript("await new Promise(done => setTimeout(done))", contentWorld: .defaultClient)
+            if documents == self.documents { followWindowLayout() }
         }
     }
 
@@ -2508,7 +2551,7 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
-        let layout = layoutChoice(for: page)
+        let layout = layoutChoice(for: page), window = host?.layout ?? .compact
         preferences.preferredContentMode = switch layout {
         case true?: .desktop
         case false?: .mobile
@@ -2682,6 +2725,7 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true {
             let agent = layout.flatMap { $0 == Self.prefersDesktopSite ? nil : SafariAgent.full(desktop: $0) }
             if webView.customUserAgent != agent { webView.customUserAgent = agent }
+            nextLayout = PageLayout(isDesktop: layout ?? Self.prefersDesktopSite, window: window)
         }
         return (.allow, preferences)
     }

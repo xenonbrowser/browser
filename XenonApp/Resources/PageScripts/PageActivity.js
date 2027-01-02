@@ -47,5 +47,6 @@
     for (const root of event.composedPath()) if (root instanceof ShadowRoot) listen(root);
   }, true);
   addEventListener('pagehide', () => report(false));
-  addEventListener('pageshow', () => report());
+  // Back can show this document again before Xenon hears that it replaced the last one.
+  addEventListener('pageshow', () => setTimeout(report));
 }

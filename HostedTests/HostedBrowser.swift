@@ -50,6 +50,7 @@ final class HostedBrowser {
         defaults.set(BrowserStore.version, forKey: BrowserStore.Keys.version)
         defaults.set(true, forKey: "xenon.walkthrough.seen")
         defaults.set(true, forKey: "xenon.defaultBrowser.offerDone")
+        defaults.set(true, forKey: DesktopSites.retiredKey)
         defaults.set(false, forKey: ToolbarOptions.suggestionsKey)
         defaults.set("2026-06-01T12:00:00Z", forKey: "xenon.appearance.previewDate")
         try await prepare(fixture)
@@ -217,6 +218,7 @@ final class HostedBrowser {
                                       @ViewBuilder content: @escaping (SettingsView.Presentation) -> Content) throws -> UIWindow {
         let window = variant.browserWindow
         defaults.set(window.folds, forKey: BrowserWindow.foldsKey)
+        browser.layout = window.layout
         let root = MountedProfile(reports: feedback.reports, content: content)
             .environmentObject(profiles)
             .environmentObject(scene)

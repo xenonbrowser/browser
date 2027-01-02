@@ -181,6 +181,8 @@ final class TabManager {
         return tabs.first { $0.id == splitTabID }
     }
 
+    var displayedTabs: [BrowserTab] { [selectedTab, splitTab].compactMap { $0 } }
+
     /// Remember the side, so changing tabs within it keeps commands and Handoff on that side.
     /// Narrowing a window never swaps the two tabs or changes the saved selection.
     private var splitIsActive = false
@@ -865,7 +867,7 @@ final class TabManager {
 
     func resumeDisplayedTabs() {
         guard !browser.isBackgrounded else { return }
-        for tab in [selectedTab, splitTab].compactMap({ $0 }) where !browser.privacy.isLocked(tab) {
+        for tab in displayedTabs where !browser.privacy.isLocked(tab) {
             tab.resumeAfterForeground()
         }
     }
