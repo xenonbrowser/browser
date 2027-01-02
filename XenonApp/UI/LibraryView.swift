@@ -10,19 +10,70 @@ struct LibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
-    @State var selection: BrowserSheet
-    /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
-    var tab: BrowserTab?
-    var didRecover: () -> Void = {}
+    /// The presenter keeps the chosen list, so a fold can move it to another presentation.
+    @Binding var presentation: BrowserSheet.Presentation?
+    /// What this view shows while it leaves.
+    let showing: BrowserSheet.Presentation
+    /// Whether the names of the lists fill one half of the window.
+    var spread = false
+    /// A page is up in the browser. What the Library stands on leaves too.
+    var didOpen: () -> Void = {}
+
+    private var selection: BrowserSheet { showing.destination }
+    private var choice: Binding<BrowserSheet> {
+        Binding { selection } set: {
+            if $0 != selection { showing.browsing.leaveList() }
+            presentation?.destination = $0
+        }
+    }
 
     var body: some View {
-        NavigationStack {
-            LibraryList(kind: selection, tab: tab, selection: $selection, finish: { dismiss() }, recovered: {
+        if spread {
+            FoldedPanes(sheetShows: .page, sheetHasSky: selection != .downloads, close: { dismiss() }) {
+                NavigationStack { names }
+            } page: {
+                NavigationStack { chosen.statusClusterInCorner().environment(\.isPaneRoot, true) }
+            }
+        } else {
+            NavigationStack {
+                chosen.environment(\.pageClose, selection == .downloads ? { dismiss() } : nil)
+            }
+            .paneGrip()
+            .sheetDetents()
+        }
+    }
+
+    private var names: some View {
+        Form {
+            ForEach(BrowserSheet.library) { kind in
+                PaneRow(selected: kind == selection) {
+                    choice.wrappedValue = kind
+                } label: {
+                    Label { Text(kind.libraryTitle) } icon: {
+                        XenonTheme.glyph(kind.librarySymbol, color: kind.libraryTint, styled: true)
+                    }
+                }
+            }
+        }
+        .skySheet("Library", theme: theme)
+        .settingsPage("Library", overSky: true)
+    }
+
+    @ViewBuilder private var chosen: some View {
+        // Recently Closed can open from an empty overview. Other lists keep their presenting tab.
+        let tab = showing.tab
+        if selection == .downloads {
+            DownloadsList(isPrivate: tab?.isPrivate == true)
+                .settingsPage(selection.libraryTitle)
+                .sheetSurface(theme)
+        } else {
+            let finish = {
                 dismiss()
-                didRecover()
-            }) { url in
+                didOpen()
+            }
+            LibraryList(kind: selection, tab: tab, browsing: showing.browsing, selection: choice, close: { dismiss() }, finish: finish) { url in
                 browser.openLink(url, in: tab, prefersBundled: true)
-                dismiss()
+                finish()
             }
             .skySheet(selection.libraryTitle, theme: theme, skyHeight: selection == .recentlyClosed ? 129 : 176)
             .animation(motion, value: selection)
@@ -282,6 +333,7 @@ struct ReadingLink<Content: View>: View {
                 article = text
                 withAnimation(motion) { failed = text == nil }
             }
+            .nestedSheet()
         }
     }
 }
@@ -322,7 +374,28 @@ private struct HistoryRange: View {
                 Text(all ? LibraryView.clearHistoryMessage :
                     "This also removes past searches and clears Recently Closed and Undo Close for these dates in every window of this profile.")
             }
-        }.presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// Where a person is in the lists of the Library.
+@MainActor @Observable
+final class LibraryBrowsing {
+    var query = ""
+    var filtering = false
+    /// The reading status to show, or nil for all.
+    var read: Bool?
+    var openFolders: Set<Bookmark.Path> = []
+    /// Nil until Select is chosen.
+    var picked: BookmarkSelection?
+    var sorting = false
+
+    nonisolated init() {}
+
+    /// Another list has other rows to pick and sort.
+    func leaveList() {
+        picked = nil
+        sorting = false
     }
 }
 
@@ -331,21 +404,25 @@ struct LibraryList: View {
     let kind: BrowserSheet
     @Environment(\.browserTheme) private var theme
     var tab: BrowserTab?
-    @Environment(\.bottomSheetRail) private var bottomRail
+    /// The Library's presenter hands over its own, so a fold keeps it.
+    @State var browsing = LibraryBrowsing()
+    @Environment(\.bottomSheetRail) private var hasRail
+    @Environment(\.paneHalf) private var paneHalf
+    @Environment(\.mirrorsSheet) private var mirrorsSheet
+    /// Beside the names the buttons stay in the bar, as in Settings, and move with it.
+    private var bottomRail: Bool { hasRail && paneHalf == nil }
+    /// Set beside the names of the lists, which then choose the list.
+    @Environment(\.pageClose) private var pageClose
     var selection: Binding<BrowserSheet>?
     private var embedded: Bool { selection != nil }
+    var close: () -> Void = {}
+    /// A row opened its page.
     var finish: () -> Void = {}
-    var recovered: () -> Void = {}
     var match: LibraryRows.Match = LibraryList.matches
     let open: (URL) -> Void
-    @State private var sorting = false
     @State private var clearing = false
     @State private var confirmsClear = false
-    @State private var read: Bool?
-    @State private var filtering = false
-    @State private var query = ""
     @Environment(\.browserAnimation) private var motion
-    @State private var openFolders: Set<Bookmark.Path> = []
     /// The folder that will hold the one being named.
     @State private var parent: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
@@ -357,8 +434,6 @@ struct LibraryList: View {
     @State private var confirmsDelete = false
     @State private var drags = RowDrags()
     @State private var target: DropTarget?
-    /// Nil until Select is chosen.
-    @State private var picked: BookmarkSelection?
 
     /// What a row held over the list would do if it were let go.
     private enum DropTarget: Equatable { case into(Bookmark.Path), line(Int, depth: Int) }
@@ -389,10 +464,10 @@ struct LibraryList: View {
         guard kind == .bookmarks || kind == .history, !locked else { return nil }
         var local = calendar
         local.timeZone = timeZone
-        let useRoot = query.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
+        let useRoot = browsing.query.isEmpty && (kind == .bookmarks || currentHistoryRoot(in: local))
         return Search(owner: ObjectIdentifier(browser.library), kind: kind,
                       revision: browser.library.suggestionRevision, libraryRevision: browser.profile.libraryRevision,
-                      query: query, calendar: local, useRoot: useRoot)
+                      query: browsing.query, calendar: local, useRoot: useRoot)
     }
 
     // The profile can outlive a change of calendar or time zone. Never reuse day
@@ -413,19 +488,19 @@ struct LibraryList: View {
     }
 
     private func folderRow(_ path: Bookmark.Path, @ViewBuilder moves: () -> some View) -> some View {
-        let isOpen = openFolders.contains(path)
+        let isOpen = browsing.openFolders.contains(path)
         let name = path.last?.label ?? "", chevron = isOpen ? "chevron.down" : "chevron.forward"
-        func toggle() { if isOpen { openFolders.remove(path) } else { openFolders.insert(path) } }
+        func toggle() { if isOpen { browsing.openFolders.remove(path) } else { browsing.openFolders.insert(path) } }
         return HStack(spacing: 0) {
             LibraryRow(title: Text(name), symbol: "folder") {
-                if picked == nil { toggle() } else { pick(.folder(path)) }
+                if browsing.picked == nil { toggle() } else { pick(.folder(path)) }
             }
-            .accessory(picked == nil ? chevron : nil)
+            .accessory(browsing.picked == nil ? chevron : nil)
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             .accessibilityActions(moves)
-            .accessibilityAddTraits(picked?.contains(.folder(path)) == true ? .isSelected : [])
+            .accessibilityAddTraits(browsing.picked?.contains(.folder(path)) == true ? .isSelected : [])
             .buttonStyle(.borderless)
-            if picked != nil {
+            if browsing.picked != nil {
                 BrowserControl(title: "\(isOpen ? "Close" : "Open") \(name)", symbol: chevron, feedback: .silent, action: toggle)
                     .foregroundStyle(theme.tint)
                     .padding(.trailing, -12)
@@ -457,35 +532,35 @@ struct LibraryList: View {
             guard dragged.contains(where: { $0.parent != path }) else { return nil }
             return (.into(path), .init(parent: path, line: index))
         }
-        return LibraryRows.place(dragged, above: height < 0.5 ? index : index + 1, in: rows, open: openFolders)
+        return LibraryRows.place(dragged, above: height < 0.5 ? index : index + 1, in: rows, open: browsing.openFolders)
             .map { (.line($0.line, depth: $0.parent.count), $0) }
     }
 
     private func move(_ rows: [LibraryRows.BookmarkRow], into parent: Bookmark.Path, before next: [LibraryRows.BookmarkRow] = []) {
         withAnimation(motion) {
             browser.library.move(rows, into: parent, before: next)
-            if let row = rows.first, picked?.contains(row) == true { picked = nil }
+            if let row = rows.first, browsing.picked?.contains(row) == true { browsing.picked = nil }
         }
     }
 
     private func pick(_ row: LibraryRows.BookmarkRow) {
         guard let all = browser.profile.rootRows[.bookmarks] else { return }
-        browser.haptics.action { picked?.toggle(row, in: all) }()
+        browser.haptics.action { browsing.picked?.toggle(row, in: all) }()
     }
 
     private var pickedRows: [LibraryRows.BookmarkRow] {
-        browser.profile.rootRows[.bookmarks].flatMap { picked?.rows(in: $0) } ?? []
+        browser.profile.rootRows[.bookmarks].flatMap { browsing.picked?.rows(in: $0) } ?? []
     }
 
     /// A picked row takes the others with it. A search shows no gaps to drop into.
     private func dragged(with row: LibraryRows.BookmarkRow) -> [LibraryRows.BookmarkRow] {
-        guard query.isEmpty else { return [] }
-        return picked?.contains(row) == true ? pickedRows : [row]
+        guard browsing.query.isEmpty else { return [] }
+        return browsing.picked?.contains(row) == true ? pickedRows : [row]
     }
 
     /// One step for `MoveActions`, nil when there is none that way.
     private func step(_ row: LibraryRows.BookmarkRow, above index: Int, in rows: [LibraryRows.BookmarkRow]) -> (() -> Void)? {
-        guard query.isEmpty, let place = LibraryRows.place([row], above: index, in: rows, open: openFolders) else { return nil }
+        guard browsing.query.isEmpty, let place = LibraryRows.place([row], above: index, in: rows, open: browsing.openFolders) else { return nil }
         return { move([row], into: place.parent, before: place.next) }
     }
 
@@ -496,7 +571,7 @@ struct LibraryList: View {
 
     /// What goes under the finger: small enough to see the row it is over.
     private func dragLabel(_ title: String, _ symbol: String, _ isPicked: Bool) -> some View {
-        let count = isPicked ? picked?.count ?? 1 : 1
+        let count = isPicked ? browsing.picked?.count ?? 1 : 1
         return Label(count > 1 ? "\(count) items" : title, systemImage: count > 1 ? "square.stack" : symbol)
             .font(.body.weight(.semibold)).foregroundStyle(theme.ink)
             .lineLimit(1).frame(maxWidth: 260).fixedSize(horizontal: false, vertical: true)
@@ -536,7 +611,7 @@ struct LibraryList: View {
 
     private func remove(_ rows: [LibraryRows.BookmarkRow]) {
         browser.library.remove(rows)
-        if let row = rows.first, picked?.contains(row) == true { picked = nil }
+        if let row = rows.first, browsing.picked?.contains(row) == true { browsing.picked = nil }
     }
 
     nonisolated static func matches(_ query: String, _ title: String, _ address: String) -> Bool {
@@ -572,7 +647,7 @@ struct LibraryList: View {
 
     @ViewBuilder private var readingRows: some View {
         let pages = browser.profile.readingList.filter {
-            (read == nil || read == ($0.readAt != nil)) && match(query, $0.title, $0.url.absoluteString)
+            (browsing.read == nil || browsing.read == ($0.readAt != nil)) && match(browsing.query, $0.title, $0.url.absoluteString)
         }
         ForEach(pages) { page in
             ReadingLink(page: page, tab: tab, finish: finish, open: open) { action in
@@ -584,7 +659,7 @@ struct LibraryList: View {
             }
             .swipeActions { delete { browser.library.removeReading(page) } }
         }
-        if pages.isEmpty { empty(read == nil ? "No reading list" : "No matching articles", "eyeglasses") }
+        if pages.isEmpty { empty(browsing.read == nil ? "No reading list" : "No matching articles", "eyeglasses") }
     }
 
     private var locked: Bool { kind == .history && browser.privacy.historyLocked }
@@ -596,8 +671,8 @@ struct LibraryList: View {
             // Keep the same field mounted when rotating so it doesn't lose the insertion point.
             let compact = space.size.height < 180
             VStack(spacing: 0) {
-                if let selection, kind != .recentlyClosed, !filtering || !compact || locked {
-                    libraryPicker(selection)
+                if let selection, pageClose == nil || mirrorsSheet, kind != .recentlyClosed, !browsing.filtering || !compact || locked {
+                    libraryPicker(selection).transition(.onlyInSheet)
                 }
                 if locked {
                     PrivateLock(title: "History Is Locked", unlock: browser.privacy.unlockHistory)
@@ -609,11 +684,11 @@ struct LibraryList: View {
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 0) {
                                 if browser.library.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
-                                if picked != nil { selectionBar.padding(.bottom, 8) }
+                                if browsing.picked != nil { selectionBar.padding(.bottom, 8) }
                             }
                         }
                         .animation(motion, value: browser.library.notice?.id)
-                    if filtering {
+                    if browsing.filtering {
                         filterEditor(compact: compact)
                             .padding(.horizontal, 12)
                             .padding(.bottom, 6)
@@ -622,10 +697,11 @@ struct LibraryList: View {
                     }
                 }
             }
-            .animation(motion, value: filtering)
-            .animation(motion, value: sorting)
-            .animation(motion, value: picked == nil)
-            .animation(motion, value: openFolders)
+            .animation(motion, value: browsing.filtering)
+            .animation(motion, value: browsing.sorting)
+            .animation(motion, value: browsing.picked == nil)
+            .animation(motion, value: browsing.openFolders)
+            .animation(motion, value: mirrorsSheet)
         }
         .task(id: request) {
             guard !Task.isCancelled else { return }
@@ -638,17 +714,12 @@ struct LibraryList: View {
                   !Task.isCancelled, request == search else { return }
             filtered = (request, rows)
         }
-        // The list below .id(kind) is replaced before it can observe a collection change.
-        .onChange(of: kind) {
-            sorting = false
-            picked = nil
-        }
         .onChange(of: browser.profile.libraryRevision) {
-            picked?.keep(browser.profile.bookmarks, browser.profile.folders)
+            browsing.picked?.keep(browser.profile.bookmarks, browser.profile.folders)
         }
         .onChange(of: locked) {
             if locked {
-                filtering = false
+                browsing.filtering = false
                 clearing = false
             }
         }
@@ -660,13 +731,15 @@ struct LibraryList: View {
             let latest = browser.profile.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
                 .sheetSurface(theme)
+                .nestedSheet([.medium, .large])
         }
+        .holdsFold(naming)
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 browser.library.saveFolder(trimmed, under: parent, replacing: renaming)
-                if renaming == nil && !parent.isEmpty { openFolders.insert(parent) }
+                if renaming == nil && !parent.isEmpty { browsing.openFolders.insert(parent) }
                 if filling { move(pickedRows, into: parent + [Bookmark.Folder(trimmed)]) }
             }
             .disabled(trimmed.isEmpty || browser.profile.folders.contains(parent + [Bookmark.Folder(trimmed)]))
@@ -679,15 +752,14 @@ struct LibraryList: View {
                             isPresented: $confirmsClear, titleVisibility: .visible) {
             Button("Clear All", role: .destructive, action: browser.tabManager.clearClosed)
         }
-        .toolbar { actions.sheetRail(embedded) }
+        .toolbar { actions.sheetRail(embedded && paneHalf == nil) }
     }
 
     private func libraryPicker(_ selection: Binding<BrowserSheet>) -> some View {
         Picker("Library", selection: selection) {
-            Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
-            Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
-            Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
-            Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
+            ForEach([BrowserSheet.favorites, .bookmarks, .reading, .history]) { kind in
+                Image(systemName: kind.librarySymbol).accessibilityLabel(kind.libraryTitle)
+            }
         }
         .pickerStyle(.segmented)
         .padding(4)
@@ -708,7 +780,7 @@ struct LibraryList: View {
         }
         .environment(\.libraryTint, kind.libraryTint)
         .scrollContentBackground(.hidden)
-        .environment(\.editMode, .constant(sorting ? .active : .inactive))
+        .environment(\.editMode, .constant(browsing.sorting ? .active : .inactive))
         .onReceive(browser.profile.folderMoved) { moved in
             // Follow a folder to its new name or place. A deleted one, which leads to its parent, keeps its place,
             // so Undo brings it back open.
@@ -716,18 +788,18 @@ struct LibraryList: View {
                 let new = moved(path)
                 return path.starts(with: new) ? path : new
             }
-            openFolders = Set(openFolders.map(follow))
+            browsing.openFolders = Set(browsing.openFolders.map(follow))
             parent = follow(parent)
             renaming = renaming.map(follow)
-            picked?.follow(follow)
+            browsing.picked?.follow(follow)
             // The question counted these folders. Another one can take an old place before the answer.
             for case .folder(let path) in deleting.rows where moved(path) != path { confirmsDelete = false }
         }
         .safeAreaInset(edge: .top) {
-            if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
+            if !browsing.filtering && (!browsing.query.isEmpty || (browsing.read != nil && kind == .reading)) {
                 HStack {
-                    if !query.isEmpty { filterChip(query) { query = "" } }
-                    if let read, kind == .reading { filterChip(read ? "Read" : "Unread") { self.read = nil } }
+                    if !browsing.query.isEmpty { filterChip(browsing.query) { browsing.query = "" } }
+                    if let read = browsing.read, kind == .reading { filterChip(read ? "Read" : "Unread") { browsing.read = nil } }
                     Spacer()
                 }.padding(.horizontal)
             }
@@ -742,7 +814,7 @@ struct LibraryList: View {
                 let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
                                      symbol: "arrow.uturn.backward", url: entry.url) {
                     browser.tabManager.reopen(entry)
-                    recovered()
+                    finish()
                 }
                 if let url = entry.url, let tab {
                     row.pageActions(entry.title, url, tab: tab, finish: finish)
@@ -752,13 +824,13 @@ struct LibraryList: View {
             if entries.isEmpty { empty("No recently closed tabs", "arrow.uturn.backward.circle.fill") }
         case .reading: readingRows
         case .favorites:
-            let favorites = browser.profile.shortcuts.filter { match(query, $0.title, $0.address) }
+            let favorites = browser.profile.shortcuts.filter { match(browsing.query, $0.title, $0.address) }
             ForEach(favorites) { item in
                 if let url = BrowserAddressResolver.resolveSaved(item.address) {
                     LibraryRow(title: item.title, url: url, symbol: "star", favorite: item, open: open)
                         .favoriteActions(item, tab: tab, finish: finish)
                         .swipeActions { delete { browser.library.removeShortcut(item) } }
-                        .moveDisabled(!sorting)
+                        .moveDisabled(!browsing.sorting)
                 }
             }
             .onMove { [favorites] offsets, destination in
@@ -776,7 +848,7 @@ struct LibraryList: View {
                     historyRows(rows)
                     if finished && rows.days.isEmpty { empty("No history", "clock.fill") }
                 } else {
-                    let visible = rows.bookmarks(open: openFolders)
+                    let visible = rows.bookmarks(open: browsing.openFolders)
                     bookmarkRows(visible)
                     if finished && visible.isEmpty { empty("No bookmarks", "bookmark.fill") }
                 }
@@ -785,24 +857,24 @@ struct LibraryList: View {
     }
 
     private var selectionBar: some View {
-        let visible = search.flatMap(results)?.bookmarks(open: openFolders).filter {
+        let visible = search.flatMap(results)?.bookmarks(open: browsing.openFolders).filter {
             if case .nothing = $0 { false } else { true }
         } ?? []
-        let marked = visible.count { picked?.contains($0) == true }
-        return SelectionBar(noun: "bookmarks", count: picked?.count ?? 0,
-                            hidden: query.isEmpty ? 0 : picked?.count(outside: visible) ?? 0,
+        let marked = visible.count { browsing.picked?.contains($0) == true }
+        return SelectionBar(noun: "bookmarks", count: browsing.picked?.count ?? 0,
+                            hidden: browsing.query.isEmpty ? 0 : browsing.picked?.count(outside: visible) ?? 0,
                             all: visible.isEmpty ? nil : marked == visible.count) {
             guard let all = browser.profile.rootRows[.bookmarks] else { return }
             let full = marked == visible.count
-            for row in visible where picked?.contains(row) == full { picked?.toggle(row, in: all) }
+            for row in visible where browsing.picked?.contains(row) == full { browsing.picked?.toggle(row, in: all) }
         } actions: {
             BrowserMenuControl(title: "Move selected bookmarks", symbol: "folder") {
                 Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: [], filling: true) }
                 Divider()
-                ForEach([[]] + browser.profile.folders.filter { picked?.contains(.folder($0)) == false }, id: \.self) { path in
+                ForEach([[]] + browser.profile.folders.filter { browsing.picked?.contains(.folder($0)) == false }, id: \.self) { path in
                     Button(LibraryRows.name(of: path), systemImage: path.isEmpty ? "book" : "folder") {
                         move(pickedRows.filter { $0.parent != path }, into: path)
-                        picked = nil
+                        browsing.picked = nil
                     }
                 }
             }
@@ -827,7 +899,7 @@ struct LibraryList: View {
     /// Every picked page, those in picked folders included, in list order.
     private var pickedPages: [Bookmark] {
         (browser.profile.rootRows[.bookmarks]?.bookmarks() ?? []).compactMap { row in
-            if case .page(let page, _) = row, picked?.contains(row) == true { page } else { nil }
+            if case .page(let page, _) = row, browsing.picked?.contains(row) == true { page } else { nil }
         }
     }
 
@@ -835,12 +907,12 @@ struct LibraryList: View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             let depth = row.parent.count
             let insets = LibraryRow.insets(depth: depth)
-            let isPicked = picked?.contains(row) == true
+            let isPicked = browsing.picked?.contains(row) == true
             Group {
                 switch row {
                 case .folder(let path):
                     HStack(spacing: 12) {
-                        if picked != nil { mark(isPicked) }
+                        if browsing.picked != nil { mark(isPicked) }
                         folderRow(path) { moves(row, at: index, in: rows) }
                     }
                     .onDrag { drags.provider(for: dragged(with: row)) } preview: {
@@ -848,8 +920,8 @@ struct LibraryList: View {
                     }
                 case .page(let page, _):
                     HStack(spacing: 12) {
-                        if picked != nil { mark(isPicked) }
-                        LibraryRow(title: page.title, url: page.url) { if picked == nil { open($0) } else { pick(row) } }
+                        if browsing.picked != nil { mark(isPicked) }
+                        LibraryRow(title: page.title, url: page.url) { if browsing.picked == nil { open($0) } else { pick(row) } }
                             .accessibilityActions { moves(row, at: index, in: rows) }
                             .accessibilityAddTraits(isPicked ? .isSelected : [])
                             .pageActions(page.title, page.url, tab: tab, bookmark: page, drags: true, finish: finish)
@@ -863,7 +935,7 @@ struct LibraryList: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .environment(\.picksRows, picked != nil)
+            .environment(\.picksRows, browsing.picked != nil)
             .listRowInsets(insets)
             .overlay {
                 RowDrop(drags: drags) { dragged, height in
@@ -894,10 +966,10 @@ struct LibraryList: View {
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {
         let placement: ToolbarItemPlacement = embedded && bottomRail ? .bottomBar : .primaryAction
-        if kind == .favorites && (sorting || browser.profile.shortcuts.count > 1) {
+        if kind == .favorites && (browsing.sorting || browser.profile.shortcuts.count > 1) {
             ToolbarItem(placement: placement) {
-                BrowserControl(title: sorting ? "Done Reordering" : "Reorder Favorites",
-                               symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
+                BrowserControl(title: browsing.sorting ? "Done Reordering" : "Reorder Favorites",
+                               symbol: browsing.sorting ? "checkmark" : "arrow.up.arrow.down") { browsing.sorting.toggle() }
             }
         }
         if kind == .history && !locked && !browser.profile.history.isEmpty {
@@ -907,15 +979,15 @@ struct LibraryList: View {
         }
         if kind == .bookmarks {
             ToolbarItem(placement: placement) {
-                if picked == nil {
+                if browsing.picked == nil {
                     BrowserMenuControl(title: "Bookmark options", symbol: "ellipsis") {
-                        Button("Select Bookmarks", systemImage: "checklist") { picked = BookmarkSelection() }
+                        Button("Select Bookmarks", systemImage: "checklist") { browsing.picked = BookmarkSelection() }
                             .disabled(browser.profile.bookmarks.isEmpty && browser.profile.folders.isEmpty)
                         Button("New Folder", systemImage: "folder.badge.plus") { nameFolder(in: []) }
                     }
                     .foregroundStyle(Color.primary)
                 } else {
-                    BrowserControl(title: "Done Selecting", symbol: "checkmark") { picked = nil }
+                    BrowserControl(title: "Done Selecting", symbol: "checkmark") { browsing.picked = nil }
                 }
             }
         }
@@ -928,19 +1000,19 @@ struct LibraryList: View {
         } else if !locked {
             ToolbarItem(placement: placement) {
                 BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") {
-                    filtering.toggle()
+                    browsing.filtering.toggle()
                 }
             }
         }
         if embedded {
             ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
-                BrowserControl(dismissing: "Close", action: finish)
+                BrowserControl(dismissing: "Close", action: close)
             }
         }
     }
 
     private var readingStatus: some View {
-        Picker("Reading status", selection: $read) {
+        Picker("Reading status", selection: $browsing.read) {
             Text("All").tag(nil as Bool?)
             Text("Unread").tag(false as Bool?)
             Text("Read").tag(true as Bool?)
@@ -957,8 +1029,8 @@ struct LibraryList: View {
                 if kind == .reading && compact {
                     readingStatus.pickerStyle(.menu).labelsHidden().tint(ink)
                 }
-                SheetSearchField(prompt: "Title or address", query: $query) { filtering = false }
-                BrowserControl(dismissing: "Close filter", symbol: "xmark.circle") { filtering = false }
+                SheetSearchField(prompt: "Title or address", query: $browsing.query) { browsing.filtering = false }
+                BrowserControl(dismissing: "Close filter", symbol: "xmark.circle") { browsing.filtering = false }
                     .imageScale(.large)
             }
         }
@@ -973,13 +1045,13 @@ struct LibraryList: View {
     }
 
     @ViewBuilder private func empty(_ title: String, _ symbol: String) -> some View {
-        if query.isEmpty {
+        if browsing.query.isEmpty {
             ContentUnavailableView {
                 EmptyScene(symbol: symbol)
                 Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
             }
             .listRowBackground(Color.clear)
-        } else { ContentUnavailableView.search(text: query) }
+        } else { ContentUnavailableView.search(text: browsing.query) }
     }
 }
 
@@ -1068,15 +1140,20 @@ extension EnvironmentValues {
 }
 
 extension BrowserSheet {
-    var libraryTint: Color {
+    static let library: [BrowserSheet] = [.bookmarks, .history, .reading, .recentlyClosed, .favorites, .downloads]
+
+    private var section: StartSection {
         switch self {
-        case .recentlyClosed: StartSection.recentlyClosed.tint
-        case .favorites: StartSection.favorites.tint
-        case .reading: StartSection.readingList.tint
-        case .history: StartSection.recent.tint
-        default: StartSection.bookmarks.tint
+        case .recentlyClosed: .recentlyClosed
+        case .favorites: .favorites
+        case .reading: .readingList
+        case .history: .recent
+        default: .bookmarks
         }
     }
+
+    var librarySymbol: String { self == .downloads ? PageMenuItem.downloads.symbol : section.symbol }
+    var libraryTint: Color { section.tint }
 
     var libraryTitle: String {
         switch self {
@@ -1084,6 +1161,7 @@ extension BrowserSheet {
         case .favorites: "Favorites"
         case .reading: "Reading List"
         case .history: "History"
+        case .downloads: "Downloads"
         default: "Bookmarks"
         }
     }
@@ -1361,7 +1439,7 @@ private struct DownloadOpener: ViewModifier {
     func body(content: Content) -> some View {
         content
             .quickLookPreview($previewed)
-            .sheet(item: $wallet) { WalletSheet(sheet: $0.sheet) { wallet = nil }.ignoresSafeArea() }
+            .sheet(item: $wallet) { WalletSheet(sheet: $0.sheet) { wallet = nil }.ignoresSafeArea().nestedSheet() }
             .alert("Couldn’t add pass", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
                 Button("OK") {}
             } message: {

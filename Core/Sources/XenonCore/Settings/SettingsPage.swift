@@ -56,6 +56,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public var controls: [Item] { entry.items }
     public var children: [Self] { Self.ordered.filter { $0.parent == self }.map(\.page) }
 
+    /// The page of the list that this one is under.
+    public var topLevel: Self { entry.parent?.topLevel ?? self }
+
     private var path: [String] { (entry.parent?.path ?? []) + [title] }
     public var location: String { path.joined(separator: " › ") }
     public var directions: String { (["Settings"] + path).joined(separator: " → ") }

@@ -35,7 +35,7 @@ struct SearchEngineSettings: View {
             }
         }
         .animation(motion, value: browser.profile.preferences.customSearchEngines)
-        .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme) }
+        .sheet(item: $editing) { SearchEngineEditor(subject: $0).browserPalette(theme).nestedSheet() }
     }
 
     private func row(_ engine: SearchEngine) -> some View {

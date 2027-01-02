@@ -102,6 +102,7 @@ struct BrowserRootView: View {
             OnboardingWalkthrough(teachesFeedback: !browser.profile.feedbackTipSeen)
         }
         .environment(\.browserWindow, browserWindow)
+        .environment(\.paneFold, settings.fold)
         .onChange(of: browserWindow, initial: true) { settings.window = browserWindow }
         .onChange(of: browserWindow.layout, initial: true) { browser.layout = browserWindow.layout }
         #if DEBUG && targetEnvironment(simulator)
@@ -310,10 +311,9 @@ struct BrowserRootView: View {
     #endif
 
     private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
-        settings.page = page
         settings.tabID = tab?.isPrivate == isPrivate ? tab?.id : nil
         settings.fromPrivate = isPrivate
-        settings.isPresented = true
+        settings.open(page)
     }
 
     private func handleSettingsAction(_ action: SettingsView.Presentation.Action) {
@@ -378,7 +378,7 @@ struct BrowserRootView: View {
         withTransaction(\.disablesAnimations, true) { sheet = nil }
     }
 
-    private func sheetContent(_ presentation: BrowserSheet.Presentation) -> some View {
+    private func sheetContent(_ presentation: BrowserSheet.Presentation, spread: Bool) -> some View {
         let tab = presentation.tab
         // General feedback has no tab to take a palette from, so it keeps that of the Settings it opened from.
         let isPrivate = tab?.isPrivate ?? (presentation.feedback == .general && settings.fromPrivate)
@@ -392,7 +392,7 @@ struct BrowserRootView: View {
             case .feedbackIntro:
                 FeedbackTip()
                     .sheetSurface(palette)
-                    .presentationDetents([.height(420), .large])
+                    .sheetDetents([.height(420), .large])
             #if XENON_FEATURE_CONTRIBUTOR
             case .contributor:
                 if browser.canShowReports, let reports = reportInbox {
@@ -400,7 +400,8 @@ struct BrowserRootView: View {
                         reports.fix(for: id) == nil ? nil : { browser.requestedReportFix = id }
                     })
                     .browserPalette(.kintsugi)
-                    .presentationDetents([.height(520), .large])
+                    .sheetPlacement()
+                    .sheetDetents([.height(520), .large])
                     .onAppear {
                         guard sheet?.id == presentation.id, browser.canShowReports else { return }
                         reports.acknowledgeContributor()
@@ -428,19 +429,17 @@ struct BrowserRootView: View {
                         presentPageFeedback(for: tab)
                     }
                     .sheetSurface(palette)
-                    .presentationDetents([.medium, .large])
+                    .sheetDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                 }
-            case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
-                LibraryView(selection: presentation.destination, tab: tab)
+            case .bookmarks, .history, .reading, .recentlyClosed, .favorites, .downloads:
+                LibraryView(presentation: $sheet, showing: presentation, spread: spread)
                     .id(presentation.id)
-            case .downloads, .report:
+            case .report:
                 NavigationStack {
                     Group {
-                        if presentation.destination == .report, let reports = reportInbox {
-                            if refreshReports { MyReportsView(reports: reports, reportID: presentation.reportID) }
-                        } else {
-                            DownloadsList(isPrivate: isPrivate).settingsPage("Downloads")
+                        if let reports = reportInbox, refreshReports {
+                            MyReportsView(reports: reports, reportID: presentation.reportID)
                         }
                     }
                     .toolbar {
@@ -450,6 +449,7 @@ struct BrowserRootView: View {
                     }
                 }
                 .sheetSurface(palette)
+                .sheetDetents()
             case .tabs:
                 TabList(page: tab?.set ?? TabSet(isPrivate: false, group: browser.tabManager.currentGroup)) {
                     sheet = nil
@@ -673,9 +673,11 @@ struct BrowserRootView: View {
                 guard none, !showsTabOverview else { return }
                 showsTabOverview = true
             }
-            .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights,
-                             content: sheetContent)
-            .sheet(item: presentation(highlights: false), content: sheetContent)
+            .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights) {
+                sheetContent($0, spread: false)
+            }
+            .paneSheet(item: presentation(highlights: false), fold: settings.fold,
+                       folds: { BrowserSheet.library.contains($0.destination) }, panel: sheetContent)
             .opensDownload($openedDownload, covers: $showsDownload)
             .onChange(of: browser.tabManager.tabs) { _, tabs in
                 if let sheet, sheet.destination != .tabs, let tab = sheet.tab,
@@ -1057,6 +1059,10 @@ struct BrowserWindow: Equatable {
     /// The display the window is on, however narrow the window is.
     var display: ToolbarLayout
     var layout: ToolbarLayout { ToolbarLayout(window: size) }
+    /// The height of a sheet below a fold that lies across, clear of the home indicator and the margin iOS leaves around it.
+    var lowerHalf: PresentationDetent? {
+        division.flatMap { $0.width > $0.height ? .height(size.height - $0.maxY - 42) : nil }
+    }
 
     func previewSize(for layout: ToolbarLayout) -> CGSize {
         guard layout == self.layout, size.width > 0, size.height > 0 else { return layout.sample(folds: folds) }
@@ -1102,7 +1108,10 @@ enum BrowserSheet: String, Identifiable {
         var id = UUID()
         /// New for every report, so one never starts with another’s draft.
         let report = UUID()
-        let destination: BrowserSheet
+        /// The Library changes this as another of its lists is chosen.
+        var destination: BrowserSheet
+        /// Shared by the copies of this, so a fold keeps the filter and open folders of the Library.
+        let browsing = LibraryBrowsing()
         /// Only a followed report and general feedback can open without one, over an empty tab overview.
         let tab: BrowserTab?
         var reportID: UUID?

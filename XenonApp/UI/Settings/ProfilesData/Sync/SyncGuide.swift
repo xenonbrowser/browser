@@ -92,7 +92,7 @@ struct SyncGuide: View {
         }
         .fileExporter(isPresented: $savesFile, document: SyncFile(data: Data((sync.kit?.text ?? "").utf8)), contentType: .plainText,
                       defaultFilename: "Xenon Recovery Kit", onCompletion: saved)
-        .sheet(isPresented: $choosesServer) { SyncServerSheet(sync: sync).browserPalette(theme) }
+        .sheet(isPresented: $choosesServer) { SyncServerSheet(sync: sync).browserPalette(theme).nestedSheet() }
         .accessibilityAction(.escape, close)
         // An account without keys needs nothing from the person, so the guide goes on by itself.
         .onChange(of: isReadyForKeys, initial: true) { _, ready in

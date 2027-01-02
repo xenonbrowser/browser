@@ -24,14 +24,14 @@ struct AboutSettings: View {
                         Label(SettingsPage.Control.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
-                        WhatsNewSheet(highlights: browser.profile.updates.replayHighlights)
+                        WhatsNewSheet(highlights: browser.profile.updates.replayHighlights).nestedCover()
                     }
                 }
                 Button(action: showNotes) { Label(SettingsPage.Control.releaseNotes, systemImage: "doc.text") }
                 Button { replaysWalkthrough = true } label: {
                     Label(SettingsPage.Control.replayWalkthrough, systemImage: "play.circle")
                 }
-                .fullScreenCover(isPresented: $replaysWalkthrough) { OnboardingWalkthrough() }
+                .fullScreenCover(isPresented: $replaysWalkthrough) { OnboardingWalkthrough().nestedCover() }
             }
             Section {
                 Link(destination: XenonFeedbackStore.repositoryURL) {
@@ -46,7 +46,7 @@ struct AboutSettings: View {
                     }
                 }
                 // The licence asks an app for a plain way to its notices; this row is it.
-                NavigationLink {
+                SettingsLink(id: SettingsPage.Control.license) {
                     LicenseText(file: "LICENSE") {
                         Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
                             .font(.subheadline)
@@ -56,7 +56,7 @@ struct AboutSettings: View {
                 } label: {
                     Label(SettingsPage.Control.license, systemImage: "doc.plaintext")
                 }
-                NavigationLink {
+                SettingsLink(id: SettingsPage.Control.acknowledgements) {
                     Acknowledgements().settingsPage(SettingsPage.Control.acknowledgements)
                 } label: {
                     Label(SettingsPage.Control.acknowledgements, systemImage: "person.2")
@@ -105,7 +105,7 @@ private struct Acknowledgements: View {
     var body: some View {
         Form {
             ForEach(components) { component in
-                NavigationLink {
+                SettingsLink(id: component.name) {
                     LicenseText(file: component.licenseFile) {
                         Text(component.copyright).font(.subheadline).foregroundStyle(.primary)
                         Link(component.url.absoluteString, destination: component.url).font(.subheadline).foregroundStyle(.tint)

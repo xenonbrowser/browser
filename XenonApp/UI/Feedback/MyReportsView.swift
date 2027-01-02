@@ -225,7 +225,7 @@ struct MyReportsView: View {
             }
             if !showsArchive, !reports.archived.isEmpty {
                 Section {
-                    NavigationLink {
+                    SettingsLink(id: "Archived Reports") {
                         MyReportsView(reports: reports, showsArchive: true)
                     } label: {
                         LabeledContent {
@@ -251,7 +251,7 @@ struct MyReportsView: View {
 
     private func rows(_ items: [FollowedReport]) -> some View {
         ForEach(items) { item in
-            NavigationLink {
+            SettingsLink(id: item.id.uuidString) {
                 MyReportsView(reports: reports, reportID: item.id)
             } label: {
                 AdaptiveStack(alignment: .leading, columnSpacing: 8) { row in

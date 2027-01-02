@@ -76,7 +76,7 @@ struct FavoriteEditor: View {
                 }
             }
         }
-        .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
+        .nestedSheet(isNew && offers.isEmpty ? [.medium, .large] : [.large])
         .task(id: browser.profile.libraryRevision) {
             if bookmark != nil { await browser.profile.prepareBookmarkIndex() }
         }

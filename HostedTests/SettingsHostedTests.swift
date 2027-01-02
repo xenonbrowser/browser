@@ -966,6 +966,68 @@ final class SettingsHostedTests: HostedView {
         try await lockedChoice("Aurora", on: "App Icon", selected: "Xenon", in: window)
     }
 
+    /// The handle stands in for the drag, so VoiceOver and the keyboard get the whole window too.
+    func testSettingsOpensFullScreenAgainOnceTheHandleFilledTheWindow() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
+        try await press("Settings", in: window)
+        try await settledElement("Full Screen", in: window)
+        let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController)
+        try await press("Full Screen", in: window)
+        try await awaitCondition("both halves") {
+            XCTAssertNotEqual(sheet.transitionCoordinator?.isAnimated, true, "The sheet must not slide away first")
+            return self.accessible("Close", in: window) != nil
+        }
+        try await settledElement("Exit Full Screen", in: window)
+        try await press("Haptics", in: window)
+        let page = try await settledElement("Try Haptics", in: window)
+        let row = try await settledElement("Haptics", in: window) { $0.accessibilityTraits.contains(.selected) }
+        XCTAssertLessThan(row.accessibilityFrame.maxX, page.accessibilityFrame.minX, "The list must stand beside the page")
+
+        try await press("Exit Full Screen", in: window)
+        try await settledElement("Full Screen", in: window)
+        try await settledElement("Try Haptics", in: window)
+        try await press("Full Screen", in: window)
+        try await settledElement("Exit Full Screen", in: window)
+        try await press("Close", in: window)
+        try await awaitCondition("Settings to close") { window.rootViewController?.presentedViewController == nil }
+        try await press("Settings", in: window)
+        try await settledElement("Exit Full Screen", in: window)
+
+        let kept = try XCTUnwrap(host.defaults.data(forKey: PaneFold.Kept.key), "The choice must outlast the app")
+        let next = try await HostedBrowser(in: self) {
+            $0.defaults.set("handle,settings", forKey: ToolbarButton.key)
+            $0.defaults.set(kept, forKey: PaneFold.Kept.key)
+        }
+        let relaunched = try next.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
+        try await press("Settings", in: relaunched)
+        try await press("Exit Full Screen", in: relaunched)
+        try await settledElement("Full Screen", in: relaunched)
+        try await press("Done", in: relaunched)
+        try await awaitCondition("Settings to close") { relaunched.rootViewController?.presentedViewController == nil }
+        try await press("Settings", in: relaunched)
+        try await settledElement("Full Screen", in: relaunched)
+    }
+
+    /// Both halves share one surface, and iOS puts a plain color over it behind a page that opens from another.
+    func testAPageOpenedBesideTheListKeepsTheSurfaceOfBoth() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set("handle,settings", forKey: ToolbarButton.key)
+            $0.defaults.set(try JSONEncoder().encode(PaneFold.Kept(isExpanded: true)), forKey: PaneFold.Kept.key)
+        }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, style: .dark))
+        try await press("Settings", in: window)
+        try await press("Toolbars & Menus", in: window)
+        try await settledElement("Contextual Buttons", in: window)
+        let edge = [120, window.bounds.midY].map { CGPoint(x: window.bounds.maxX - 4, y: $0) }
+        let surface = try await windowPixels(window, at: edge)
+        try await press("Contextual Buttons", in: window)
+        try await awaitNoElement("More Toolbar Buttons", in: window)
+        _ = try await windowPixels(window, at: edge) { now in
+            zip(now, surface).allSatisfy { abs($0.red - $1.red) + abs($0.green - $1.green) + abs($0.blue - $1.blue) < 6 }
+        }
+    }
+
     // Exercise the real sheet and its inset list, including the lazy rows below the fold.
     private func visit(_ name: String) async throws -> (UIWindow, CGRect) {
         let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }

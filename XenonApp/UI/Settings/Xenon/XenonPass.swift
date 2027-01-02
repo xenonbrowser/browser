@@ -29,7 +29,7 @@ struct XenonPass: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-            .sheet(item: $share) { sheet in sheet }
+            .sheet(item: $share) { sheet in sheet.nestedSheet() }
             .alert("Couldn’t create the pass image", isPresented: $renderFailed) {
                 Button("OK", role: .cancel) {}
             }

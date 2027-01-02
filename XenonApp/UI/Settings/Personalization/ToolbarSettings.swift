@@ -84,18 +84,10 @@ struct ToolbarSettings: View {
     var body: some View {
         Form {
             Section {
-                NavigationLink(SettingsPage.Control.toolbarButtons) {
-                    ToolbarButtonSettings().settingsPage(SettingsPage.Control.toolbarButtons)
-                }
-                NavigationLink(SettingsPage.Control.moreToolbarButtons) {
-                    ToolbarButtonSettings(editingOverflow: true).settingsPage(SettingsPage.Control.moreToolbarButtons)
-                }
-                NavigationLink(SettingsPage.Control.contextualButtons) {
-                    ContextualButtonSettings().settingsPage(SettingsPage.Control.contextualButtons)
-                }
-                NavigationLink(SettingsPage.Control.pageMenu) {
-                    PageMenuSettings().settingsPage(SettingsPage.Control.pageMenu)
-                }
+                SettingsLink(SettingsPage.Control.toolbarButtons) { ToolbarButtonSettings() }
+                SettingsLink(SettingsPage.Control.moreToolbarButtons) { ToolbarButtonSettings(editingOverflow: true) }
+                SettingsLink(SettingsPage.Control.contextualButtons) { ContextualButtonSettings() }
+                SettingsLink(SettingsPage.Control.pageMenu) { PageMenuSettings() }
             }
             Section {
                 Picker("Layout", selection: Binding { layout } set: { picked = $0 }) {
@@ -162,6 +154,7 @@ struct ToolbarSettings: View {
                     }
             }
             .browserPalette(theme)
+            .nestedCover()
         }
         .animation(motion, value: canHide)
         .animation(motion, value: recall.style)

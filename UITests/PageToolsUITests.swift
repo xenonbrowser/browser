@@ -56,6 +56,28 @@ final class PageToolsUITests: BrowserUITests {
                       "Markup must open the page's PDF for editing")
     }
 
+    func testWebsiteSettingsStaysOffTheFoldAndTheToolbar() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "NO", "-xenon.pill.buttons": "tabs,handle,siteSettings"])
+        _ = try launchOntoReadingFixture()
+        try setDuoPosture(.book)
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.appears())
+        app.buttons["Website Settings"].firstMatch.tapAfterFold()
+        let bar = app.navigationBars["Website Settings"]
+        let fold = windowFrame.midX
+        XCTAssertLessThan(tabs.frame.maxX, fold)
+        bar.waitForFrame { $0.minX > fold }
+        bar.waitForRest()
+        attachScreenshot(named: "Book Website Settings")
+
+        try setDuoPosture(.laptop)
+        let middle = windowFrame.midY
+        bar.waitForFrame { $0.minY > middle }
+        bar.waitForRest()
+        attachScreenshot(named: "Laptop Website Settings")
+        XCTAssertTrue(settles { bar.buttons["Close"].isHittable }, "The lower half must offer Close")
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"])
         let page = try openReadingFixture()

@@ -96,6 +96,13 @@ extension XCUIElement {
         }, "\(self) kept moving", file: file, line: line)
     }
 
+    /// The first tap after a fold. iOS still draws the turn once the window has its new size and its controls rest
+    /// there, and XCTest then finds no hit point and taps nothing.
+    func tapAfterFold(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(settles { self.exists && self.isHittable }, "\(self) could not be tapped after the fold", file: file, line: line)
+        tap()
+    }
+
     /// Taps a control in a web page once WebKit has drawn that page. A page reaches the accessibility tree at its
     /// commit, up to a second before WebKit draws it on a hosted iPad, and WebKit drops a touch until then: the link
     /// opened nothing and the field took no focus. The tap goes to the center, since XCTest can return (-1, -1) for a
@@ -630,6 +637,7 @@ class BrowserUITests: XCTestCase {
 
     /// Set the hinge before the first launch so the new scene starts on the requested display.
     /// closeScenario restores the cover even when XCTest stops at a failed assertion.
+    /// This returns while iOS still draws the turn, so make the next tap `tapAfterFold()`.
     func setDuoPosture(_ posture: DuoPosture) throws {
         if hinge == nil {
             try requireDuo()

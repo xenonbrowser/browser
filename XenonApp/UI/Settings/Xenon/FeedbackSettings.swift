@@ -84,7 +84,7 @@ struct FeedbackSettings: View {
             }
             if let reports, reports.visible, !fromPrivate, browser.canShowReports {
                 Section {
-                    NavigationLink {
+                    SettingsLink(id: SettingsPage.Control.myReports) {
                         MyReportsView(reports: reports)
                     } label: {
                         ReportStatusPanel(content: .summary(reports.active.map { reports.status(of: $0)?.stage ?? .accepted }))

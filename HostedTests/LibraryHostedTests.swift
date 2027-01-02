@@ -438,7 +438,7 @@ final class LibraryHostedTests: HostedView {
         defer { release.signal() }
         var closed = false
         let window = try host.mount(NavigationStack {
-            LibraryList(kind: .bookmarks, selection: .constant(.bookmarks), finish: { closed = true },
+            LibraryList(kind: .bookmarks, selection: .constant(.bookmarks), close: { closed = true },
                         match: { query, title, address in
                 if query == "z", title == "Page 0" {
                     started.fulfill()
@@ -468,6 +468,101 @@ final class LibraryHostedTests: HostedView {
         XCTAssertTrue(closed)
         tabs.select(other)
         XCTAssertTrue(tabs.selectedTab === other)
+    }
+
+    /// A fold moves the Library to another presentation, which builds its list again.
+    func testFoldingKeepsOpenFoldersAndTheLibraryFilter() async throws {
+        let (host, _) = try await folders()
+        let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
+        func library(spread: Bool) throws -> UIWindow {
+            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, spread: spread),
+                           variant: .init(size: HostedSize.duoInnerLandscape))
+        }
+        var window = try library(spread: false)
+        try await press("News", in: window)
+        try await awaitElement("Page 0, page0.test", in: window)
+        window = try library(spread: true)
+        try await awaitElement("Page 0, page0.test", in: window)
+
+        try await press("Filter", in: window)
+        try await field(in: window) { $0.isFirstResponder }.insertText("Page 2")
+        try await awaitNoElement("Page 0, page0.test", in: window)
+        window = try library(spread: false)
+        try await awaitElement("Page 2, page2.test", in: window)
+        try await awaitNoElement("Page 0, page0.test", in: window)
+    }
+
+    /// Beside their names every list can follow another, in a Library that opened from the tab overview too.
+    func testListsBesideTheirNamesDropThePickedRowsAndReportAnOpenedPage() async throws {
+        struct Shelf: View {
+            @State var shown: BrowserSheet.Presentation?
+            let didOpen: () -> Void
+
+            var body: some View {
+                if let shown { LibraryView(presentation: $shown, showing: shown, spread: true, didOpen: didOpen) }
+            }
+        }
+        let host = try await HostedBrowser(in: self) { fixture in
+            try fixture.write([HistoryEntry(title: "Visit", url: try XCTUnwrap(URL(string: "https://visit.test")))],
+                              key: BrowserStore.Keys.history)
+        }
+        let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
+        shown.browsing.picked = BookmarkSelection()
+        var opened = false
+        let window = try host.mount(Shelf(shown: shown) { opened = true })
+        try await press("Downloads", in: window)
+        try await press("History", in: window)
+        let visit = try await control("Visit,", in: window, prefix: true)
+        XCTAssertNil(shown.browsing.picked, "History must not show the bookmarks that were picked")
+        XCTAssertTrue(visit.accessibilityActivate())
+        try await awaitCondition("the overview to hear of the page") { opened }
+    }
+
+    /// A page of Settings keeps its own filter, which a move to the other presentation would clear.
+    func testAFilteredPageStaysWhereItIsUntilTheFilterClears() async throws {
+        let fold = PaneFold()
+        let browsing = LibraryBrowsing()
+        browsing.query = "page"
+        struct Page: View {
+            @Bindable var browsing: LibraryBrowsing
+            var body: some View { NavigationStack { Form { Text("Row") }.listFilter("Search", query: $browsing.query) } }
+        }
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(Page(browsing: browsing).environment(\.paneFold, fold))
+        try await awaitElement("Row", in: window)
+        let size = CGSize(width: 951, height: 669)
+        fold.update(BrowserWindow(size: size, folds: true, division: CGRect(x: 455, y: 0, width: 40, height: 669)))
+        try await settledElement("Row", in: window)
+        XCTAssertFalse(fold.isSpread, "A fold must leave a filtered page in place")
+        browsing.query = ""
+        try await awaitCondition("the move after the filter cleared") { fold.isSpread }
+    }
+
+    /// Panes that fill an open Duo part around its fold. The sheet keeps that gap while it comes back, and they must not.
+    func testFullScreenPanesCloseTheGapOnceThePhoneIsOpen() async throws {
+        @MainActor final class Phone: ObservableObject {
+            @Published var window = BrowserWindow(size: HostedSize.duoInnerLandscape, folds: true)
+        }
+        struct Panes: View {
+            @ObservedObject var phone: Phone
+            let fold: PaneFold
+            var body: some View {
+                FoldedPanes(sheetShows: .list, sheetHasSky: false, close: {}, list: { Text("List") }, page: { Text("Page") })
+                    .environment(\.browserWindow, phone.window)
+                    .environment(\.paneFold, fold)
+                    .onChange(of: phone.window, initial: true) { fold.update(phone.window) }
+            }
+        }
+        let phone = Phone(), fold = PaneFold()
+        fold.remember(.init(isExpanded: true))
+        let host = try await HostedBrowser(in: self)
+        let window = try host.mount(Panes(phone: phone, fold: fold), variant: .init(size: HostedSize.duoInnerLandscape))
+        let flat = try await settledElement("Page", in: window).accessibilityFrame.minX
+        phone.window.division = CGRect(x: 455, y: 0, width: 40, height: 669)
+        try await settledElement("Page", in: window) { $0.accessibilityFrame.minX > flat + 5 }
+        phone.window.division = nil
+        try await settledElement("Page", in: window) { abs($0.accessibilityFrame.minX - flat) < 1 }
+        XCTAssertTrue(fold.isSpread, "Opening the phone must keep the full screen")
     }
 
     func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {

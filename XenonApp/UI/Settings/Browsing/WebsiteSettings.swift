@@ -48,7 +48,7 @@ struct WebsiteSettings: View {
                     "Touch and hold a link to preview its destination. Loading the preview can contact the site.")
             }
             Section {
-                NavigationLink(SettingsPage.Control.popUpBanner, value: SettingsPage.Match(page: .notifications, control: SettingsPage.Control.popUpBanner))
+                NavigationLink(SettingsPage.Control.popUpBanner, value: SettingsRoute.page(.notifications, focus: SettingsPage.Control.popUpBanner))
             }
             Section {
                 SettingsPage.savedWebsites.link(value: browser.profile.siteSettings.count.formatted())

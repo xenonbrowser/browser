@@ -6,10 +6,6 @@ struct ThemeSettings: View {
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
     @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
-    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
-    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
-    @AppStorage(SleighRide.key) private var sleigh = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.christmasWeek) private var christmasWeek
     @Environment(\.regularCollection) private var regular
     @Binding var selection: XenonTheme.Collection?
@@ -40,31 +36,6 @@ struct ThemeSettings: View {
         }
     }
 
-    private var snowSettings: some View {
-        Form {
-            Section(SettingsPage.Control.snowfall) {
-                Picker(SettingsPage.Control.snowfall, selection: $snowfall) {
-                    ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            Section {
-                Toggle("Let Snow Settle", isOn: $settles)
-                Toggle("Move Snow with Device", isOn: $movement)
-            } footer: {
-                if reduceMotion {
-                    Text("Reduce Motion keeps the scene still.")
-                }
-            }
-            .disabled(snowfall == .off)
-            Section {
-                Toggle("Occasional Sleigh Rides", isOn: $sleigh)
-            }
-        }
-        .settingsPage(SettingsPage.Control.snowfall)
-    }
-
     private func holidayOptions(_ palette: XenonTheme) -> some View {
         VStack(spacing: 10) {
             Toggle(SettingsPage.Control.automaticHolidayThemes, isOn: $automaticHolidays)
@@ -83,8 +54,8 @@ struct ThemeSettings: View {
             .accessibilityIdentifier(SettingsPage.Control.christmas)
             .disabled(!automaticHolidays)
             Divider()
-            NavigationLink {
-                snowSettings
+            SettingsLink(id: SettingsPage.Control.snowfall) {
+                SnowSettings()
             } label: {
                 HStack {
                     XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
@@ -167,5 +138,38 @@ struct ThemeSettings: View {
                 }
             }
         }
+    }
+}
+
+private struct SnowSettings: View {
+    @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
+    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
+    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+    @AppStorage(SleighRide.key) private var sleigh = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Form {
+            Section(SettingsPage.Control.snowfall) {
+                Picker(SettingsPage.Control.snowfall, selection: $snowfall) {
+                    ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            Section {
+                Toggle("Let Snow Settle", isOn: $settles)
+                Toggle("Move Snow with Device", isOn: $movement)
+            } footer: {
+                if reduceMotion {
+                    Text("Reduce Motion keeps the scene still.")
+                }
+            }
+            .disabled(snowfall == .off)
+            Section {
+                Toggle("Occasional Sleigh Rides", isOn: $sleigh)
+            }
+        }
+        .settingsPage(SettingsPage.Control.snowfall)
     }
 }

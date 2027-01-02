@@ -213,7 +213,7 @@ final class HostedViewSmokeTests: HostedView {
         let session = try XCTUnwrap(host.scene.sessionID)
         let saved = await host.profiles.save(identity, replacing: identity, in: session, theme: .t3)
         XCTAssertTrue(saved)
-        let settings = SettingsView(page: .profiles, onShowPage: {}, onShowReleaseNotes: {})
+        let settings = SettingsView(settings: .init(page: .profiles), onShowPage: {}, onShowReleaseNotes: {})
             .overlay(alignment: .bottom) { PaletteReadout() }
         let window = try host.mount(settings, variant: .init(size: HostedSize.padPortrait))
         let selectWork = try await awaitElement("Switch to Work", in: window)
@@ -269,7 +269,7 @@ final class HostedViewSmokeTests: HostedView {
     func testSettingsAppliesTheHostedProfilesUnlockedTheme() async throws {
         let host = try await HostedBrowser(in: self)
         XCTAssertTrue(host.support.unlockAppearance(for: try XCTUnwrap(URL(string: "https://t3.codes"))))
-        let settings = SettingsView(page: .browserTheme, onShowPage: {}, onShowReleaseNotes: {})
+        let settings = SettingsView(settings: .init(page: .browserTheme), onShowPage: {}, onShowReleaseNotes: {})
             .overlay(alignment: .bottom) { PaletteReadout().allowsHitTesting(false) }
         let window = try host.mount(settings, variant: .init(size: HostedSize.padPortrait))
         let initial = try await awaitElement("Saved Default", in: window)

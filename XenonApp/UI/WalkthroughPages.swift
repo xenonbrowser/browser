@@ -20,11 +20,7 @@ struct WalkthroughRoom {
     init(_ space: GeometryProxy, occlusions: [CGRect], besideUnder height: CGFloat, division: CGRect?) {
         size = space.size
         (top, bottom) = (space.safeAreaInsets.top, space.safeAreaInsets.bottom)
-        let local = division.map { gap in
-            let origin = space.frame(in: .global).origin
-            return gap.offsetBy(dx: -origin.x, dy: -origin.y).intersection(CGRect(origin: .zero, size: space.size))
-        }
-        regions = BrowserLayout(size: space.size, division: local, split: false).regions
+        regions = space.halves(around: division)
         compact = regions.map { $0.second.minX > 0 } ?? size.standsLessonBesideArtwork(under: height)
         let lane = BrowserLayout.topToolbarLane(span: 0...size.width, width: size.width, safeTop: top,
                                                 exclusions: occlusions.map { $0.offsetBy(dx: -space.safeAreaInsets.leading, dy: 0) })

@@ -42,8 +42,8 @@ struct SyncSettings: View {
         .task(id: ObjectIdentifier(sync)) { await sync.watch() }
         .syncDeparture($leaving, sync: sync)
         .syncKit(sync, unless: guide != nil)
-        .fullScreenCover(item: $guide) { SyncGuide(sync: sync, start: $0).browserPalette(theme) }
-        .sheet(isPresented: $scanning) { SyncScannerSheet(sync: sync).browserPalette(theme) }
+        .fullScreenCover(item: $guide) { SyncGuide(sync: sync, start: $0).browserPalette(theme).nestedCover() }
+        .sheet(isPresented: $scanning) { SyncScannerSheet(sync: sync).browserPalette(theme).nestedSheet() }
     }
 
     /// The page changes the account of this window's profile, and says which one that is.
@@ -115,12 +115,12 @@ struct SyncSettings: View {
         joining
         Section {
             if sync.server == nil {
-                NavigationLink { SyncDevices(sync: sync) } label: {
+                SettingsLink(id: SettingsPage.Control.devices) { SyncDevices(sync: sync) } label: {
                     LabeledContent { Text(sync.overview.map { "\($0.devices.count)" } ?? "") } label: {
                         Label(SettingsPage.Control.devices, systemImage: "laptopcomputer.and.iphone")
                     }
                 }
-                NavigationLink { SyncKitPage(sync: sync) } label: {
+                SettingsLink(id: SettingsPage.Control.recoveryKit) { SyncKitPage(sync: sync) } label: {
                     LabeledContent { Text(sync.overview?.kit.title ?? "") } label: { Label(SettingsPage.Control.recoveryKit, systemImage: "doc.text") }
                 }
                 manage
@@ -136,7 +136,7 @@ struct SyncSettings: View {
     private var accountName: String { sync.profile?.name ?? "Account" }
 
     private var manage: some View {
-        NavigationLink { SyncManagement(sync: sync) } label: { Label(SettingsPage.Control.signInAndData, systemImage: "person.badge.key") }
+        SettingsLink(id: SettingsPage.Control.signInAndData) { SyncManagement(sync: sync) } label: { Label(SettingsPage.Control.signInAndData, systemImage: "person.badge.key") }
     }
 
     @ViewBuilder private var notices: some View {
@@ -707,7 +707,7 @@ extension View {
     /// Shows a new kit until someone has it, `unless` the guide already does.
     func syncKit(_ sync: SyncModel, unless guided: Bool = false) -> some View {
         sheet(isPresented: Binding(get: { sync.kit != nil && !guided }, set: { if !$0 { sync.putKitAway() } })) {
-            SyncKitSheet(sync: sync)
+            SyncKitSheet(sync: sync).nestedSheet()
         }
     }
 }
@@ -740,7 +740,7 @@ private struct SyncKitPage: View {
                     SettingHelpLabel(title: SettingsPage.Control.recoveryKit, explanation: "Without any of your devices, only this kit opens your data. Nobody can make you another one.")
                 }
                 if sync.overview?.kit == .unconfirmed {
-                    NavigationLink { SyncKitEntry(sync: sync) } label: {
+                    SettingsLink(id: "Check Saved Kit") { SyncKitEntry(sync: sync) } label: {
                         Label("Check Saved Kit", systemImage: "checkmark.seal")
                     }
                 }
