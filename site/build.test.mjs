@@ -1487,101 +1487,6 @@ for (const [how, submit, blocked] of [
   });
 }
 
-// Signs `body` as App Store Connect does and delivers it. `github` answers the dispatch, and `calls` collects it.
-async function appleWebhook(t, github = () => new Response(null, { status: 204 })) {
-  const { createHmac } = await import("node:crypto");
-  const { default: webhook } = await import("./api/apple.mjs");
-  t.mock.method(Date, "now", () => eventTime);
-  const env = process.env;
-  process.env = { ...env, XENON_PUBLIC_FEED: "", APPLE_WEBHOOK_SECRET: "synthetic-test-secret", CHANGELOG_DISPATCH_TOKEN: "synthetic-dispatch" };
-  t.after(() => { process.env = env; });
-  const calls = [];
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push([url, JSON.parse(options.body), options.headers]);
-    return github(options);
-  });
-  const deliver = (body, { sent = body, digest = (hex) => hex, headers = {} } = {}) => {
-    const signature = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
-    return webhook.fetch(new Request("https://example.com/api/apple", {
-      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest(signature), ...headers }, body: sent, duplex: "half",
-    }));
-  };
-  return { calls, deliver, webhook };
-}
-const eventTime = Date.parse("2026-12-01T12:00:00.000Z");
-const appleEvent = (type, instance, timestamp = new Date(eventTime).toISOString()) =>
-  JSON.stringify({ data: { type, attributes: { timestamp }, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
-const STORE_EVENT = appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions");
-
-test("signed Apple events outside the five-minute window never dispatch", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const at = offset => new Date(eventTime + offset).toISOString();
-  for (const timestamp of [at(-300_001), at(300_001), null, "invalid", [at(0)]]) {
-    const response = await deliver(appleEvent("appStoreVersionAppVersionStateUpdated", "appStoreVersions", timestamp));
-    assert.equal(response.status, 400, String(timestamp));
-  }
-  assert.equal(calls.length, 0);
-  assert.equal((await deliver(appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails", at(-300_000)))).status, 202);
-});
-
-test("Apple webhook responses forbid caching and advertise POST on method errors", async t => {
-  const { deliver, webhook } = await appleWebhook(t);
-  const methodError = await webhook.fetch(new Request("https://example.com/api/apple"));
-  assert.equal(methodError.status, 405);
-  assert.equal(methodError.headers.get("Allow"), "POST");
-  for (const response of [methodError, await deliver(STORE_EVENT), await deliver("{")]) {
-    assert.equal(response.headers.get("Cache-Control"), "no-store");
-  }
-});
-
-test("only authentic Apple distribution notifications request reconciliation on main", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  assert.equal((await deliver(STORE_EVENT, { sent: STORE_EVENT + " " })).status, 401);
-  assert.equal((await deliver(appleEvent("other", "appStoreVersions"))).status, 204);
-  assert.equal(calls.length, 0);
-  const beta = appleEvent("buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails");
-  for (const [body, digest] of [[STORE_EVENT], [beta], [STORE_EVENT, (hex) => hex.toUpperCase()]]) {
-    assert.equal((await deliver(body, { digest })).status, 202);
-    const [url, dispatch, headers] = calls.pop();
-    assert.equal(url, "https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches");
-    assert.deepEqual(dispatch, { ref: "main", inputs: { dry_run: false } });
-    // GitHub refuses a request without a User-Agent.
-    assert.equal(headers["User-Agent"], "xenonbrowser-site-webhook");
-    assert.equal(headers["X-GitHub-Api-Version"], "2022-11-28");
-    assert.equal(headers.Accept, "application/vnd.github+json");
-  }
-});
-
-test("an Apple notification over 64 KB is refused before its signature is checked", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const limit = 64 * 1024;
-  assert.equal((await deliver(STORE_EVENT.padEnd(limit))).status, 202);
-  assert.equal(calls.length, 1);
-  assert.equal((await deliver(STORE_EVENT.padEnd(limit + 1))).status, 413);
-  assert.equal((await deliver(STORE_EVENT, { headers: { "content-length": String(limit + 1) } })).status, 413);
-
-  // A sender that never ends its body and declares no length is cut off at the limit.
-  let pulled = 0;
-  const endless = new ReadableStream({ pull(controller) { pulled += 1024; controller.enqueue(new Uint8Array(1024)); } });
-  assert.equal((await deliver(STORE_EVENT, { sent: endless })).status, 413);
-  assert.ok(pulled < 2 * limit, `${pulled} bytes read`);
-  assert.equal(calls.length, 1);
-});
-
-test("a GitHub dispatch that does not answer within ten seconds reports a failed delivery", async t => {
-  const limits = [];
-  t.mock.method(AbortSignal, "timeout", (ms) => {
-    limits.push(ms);
-    return AbortSignal.abort(new DOMException("The operation timed out", "TimeoutError"));
-  });
-  const { deliver } = await appleWebhook(t, ({ signal }) => {
-    signal?.throwIfAborted();
-    return new Response(null, { status: 204 });
-  });
-  assert.equal((await deliver(STORE_EVENT)).status, 502);
-  assert.deepEqual(limits, [10_000]);
-});
-
 test("entry anchors survive channel regrouping in hosted and offline pages without changing legacy links", t => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-anchors-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1629,13 +1534,8 @@ test("only production asks GitHub for releases when a push leaves the site alone
   assert.deepEqual(await releasesFor({ VERCEL_ENV: "production" }, async () => [{ tag_name: "v1.0.0" }]), [{ tag_name: "v1.0.0" }]);
 });
 
-test("Pipeline mode retires signed Apple dispatches and never falls back to GitHub on outage", async t => {
-  const { calls, deliver } = await appleWebhook(t);
-  const env = process.env;
-  env.XENON_PUBLIC_FEED = "https://public.example/changelog/v1/xenon";
-  assert.equal((await deliver(STORE_EVENT)).status, 410);
-  assert.equal((await deliver(STORE_EVENT)).status, 410);
-  assert.equal(calls.length, 0);
+test("Pipeline mode never falls back to GitHub on outage", async t => {
+  const env = { XENON_PUBLIC_FEED: "https://public.example/changelog/v1/xenon" };
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, env.XENON_PUBLIC_FEED);
     assert.equal(options.redirect, "error");

@@ -91,9 +91,9 @@ request, agent branch and merge queue entry asking uses up GitHub's limit for re
 
 Set `XENON_PUBLIC_FEED` to `https://relay.maudeco.de/changelog/v1/xenon` in Vercel production
 and the protected `testflight` environment. The [public Pipeline changelog](../Docs/releasing.md#switching-distribution-consumers)
-supplies confirmed releases and disables this site’s Apple receiver. The public GitHub archive
-preserves earlier release pages, sections and links. If the configured feed fails, the build stops
-and the last deployment stays available. Keep credentials off the site.
+supplies confirmed releases. The public GitHub archive preserves earlier release pages, sections
+and links. If the configured feed fails, the build stops and the last deployment stays available.
+Keep credentials off the site.
 
 Before cutover, on Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails a production build. Local offline
 builds and previews that cannot read GitHub use the sample history in `src/releases.json`.
@@ -138,8 +138,8 @@ or activation. It needs no Apple credentials. Discard a failed read and refresh 
 
 Apple sends distribution changes to Relay. Pipeline verifies availability with Apple and
 refreshes the public feed before starting **Reconcile distribution** on `main`. The daily
-schedule catches missed changes. A repeated delivery with the same public content should
-leave the site alone. The former site endpoint `/api/apple` returns 410 in this mode.
+schedule catches missed changes. The website reads only the feed and receives no events.
+A repeated delivery with the same public content should leave the site alone.
 Keep the separate TestFlight feedback subscription unchanged.
 
 When changing the feed, follow the [consumer cutover checklist](../Docs/releasing.md#switching-distribution-consumers).
@@ -167,7 +167,7 @@ Backfill applies only to the original observer. A configured Pipeline feed suppl
    Resolve every uncertainty before applying the same inputs with dry run disabled. Repeat the preview to
    verify no changes. A blank backfill input leaves unmapped legacy releases untouched.
 3. Keep the distribution webhook on Relay during recovery. Check its delivery and replay status
-   in Pipeline before retrying reconciliation. Never return distribution events to the retired site URL.
+   in Pipeline before retrying reconciliation.
 4. In Pipeline schedule `distribution.yml` on main daily with `dry_run=false` and no backfill.
    Confirm a repeat run writes nothing and skips the hook. A stale served manifest retries deployment even
    when the GitHub update already succeeded. Verify the served JSON, the archive, individual pages and
