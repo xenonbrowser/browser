@@ -1346,6 +1346,7 @@
       "XenonUITests/SettingsUITests/testSwipingBackFromSupportReturnsToLockedTheme"
     ],
     "UI/Settings/Shared/SettingsSurface": [
+      "XenonTests/SettingsHostedTests/testAPageOpenedBesideTheListKeepsTheSurfaceOfBoth",
       "@troubleshooting",
       "XenonTests/SettingsHostedTests/testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch",
       "XenonTests/SupportStoreTests/testWhiteGlyphBackgrounds",
@@ -1357,6 +1358,13 @@
       "XenonTests/BrowserSessionTests/testSkySheetShowsRowsBelowTheSafeArea"
     ],
     "UI/FoldedPanes": [
+      "XenonTests/LibraryHostedTests/testFoldingKeepsOpenFoldersAndTheLibraryFilter",
+      "XenonTests/LibraryHostedTests/testListsBesideTheirNamesDropThePickedRowsAndReportAnOpenedPage",
+      "XenonTests/LibraryHostedTests/testAFilteredPageStaysWhereItIsUntilTheFilterClears",
+      "XenonTests/LibraryHostedTests/testFullScreenPanesCloseTheGapOnceThePhoneIsOpen",
+      "XenonTests/SettingsHostedTests/testSettingsOpensFullScreenAgainOnceTheHandleFilledTheWindow",
+      "XenonTests/SettingsHostedTests/testAPageOpenedBesideTheListKeepsTheSurfaceOfBoth",
+      "XenonUITests/SettingsUITests/testPullingSettingsToTheTopFillsTheWindow",
       "@settings",
       "@website"
     ],
@@ -1519,6 +1527,8 @@
       "@walkthroughPractice"
     ],
     "UI/LibraryView": [
+      "XenonTests/LibraryHostedTests/testFoldingKeepsOpenFoldersAndTheLibraryFilter",
+      "XenonTests/LibraryHostedTests/testListsBesideTheirNamesDropThePickedRowsAndReportAnOpenedPage",
       "XenonTests/SupportStoreTests/testFeedbackSuccessContrast",
       "@bookmarkFolders",
       "XenonTests/LibraryHostedTests/testMissingOfflineArticleAnnouncesOnlineRecovery",
