@@ -34,8 +34,10 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
     observe(target) { observed.add(target); }
     unobserve(target) { observed.delete(target); }
   }
+  class FakeShadowRoot extends EventTarget {}
   const context = vm.createContext({
     Uint32Array,
+    ShadowRoot: FakeShadowRoot,
     crypto: {
       getRandomValues(target) {
         target.set([1, 2, 3, 4]);
@@ -106,4 +108,21 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
   dispatch("pause", { target: video });
   assert.deepEqual(messages[4], { frame: messages[0].frame, active: true, watching: false });
   assert.equal(messages.length, 5);
+
+  // A player's own shadow root keeps its media events. The tap that starts it tells of the root, however often.
+  const root = new FakeShadowRoot();
+  for (let tap = 0; tap < 2; tap++) dispatch("click", { target: host, composedPath: () => [video, root, host] });
+  const inside = name => {
+    const event = new Event(name);
+    Object.defineProperty(event, "target", { value: video });
+    root.dispatchEvent(event);
+  };
+  video.paused = false;
+  inside("play");
+  see(true);
+  assert.deepEqual(messages[5], { frame: messages[0].frame, active: true, watching: true });
+  video.paused = true;
+  inside("pause");
+  assert.deepEqual(messages[6], { frame: messages[0].frame, active: true, watching: false });
+  assert.equal(messages.length, 7);
 });

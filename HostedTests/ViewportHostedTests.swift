@@ -162,6 +162,19 @@ final class ViewportHostedTests: HostedView {
         try await checkFoldUndo(angles: [180, 155, 153]) { browser, _ in browser.noteHinge(from: 155, to: 158) }
     }
 
+    func testADuoThatFoldsOnWhileItsPageComesBackDropsTheStill() async throws {
+        let (host, window, web, pane) = try await openDuo()
+        try await resizeDuo(window, web, pane, to: HostedSize.duoInnerLandscape)
+        let shown = web.frame
+        func still() -> Bool { pane.subviews.contains { $0 !== web && $0.frame == shown } }
+        host.browser.noteHinge(from: 180, to: 155)
+        host.browser.noteHinge(from: 155, to: 158)
+        XCTAssertTrue(still(), "The still stays until WebKit has drawn the page as it was")
+        window.frame.size = HostedSize.duoOuter
+        window.layoutIfNeeded()
+        XCTAssertFalse(still(), "The outside display must not show the inside one's page")
+    }
+
     func testADuoThatRestsPartWayGetsItsPageBack() async throws {
         try await checkFoldUndo(angles: [0, 12, 14]) { browser, clock in
             try await self.awaitCondition("Half-second rest armed") { clock.deadlines.contains(.milliseconds(500)) }

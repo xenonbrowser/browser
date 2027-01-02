@@ -24,21 +24,28 @@
   }
   addEventListener('input', edit, true);
   addEventListener('change', edit, true);
-  for (const name of ['play', 'pause', 'ended', 'emptied', 'volumechange']) {
-    addEventListener(name, event => {
-      const media = event.target;
-      if (!(media instanceof HTMLMediaElement)) return;
-      if (!media.paused && !media.ended) {
-        playing.add(media);
-        if (media instanceof HTMLVideoElement) sight.observe(media);
-      } else {
-        playing.delete(media);
-        seen.delete(media);
-        sight.unobserve(media);
-      }
-      report();
-    }, true);
+  function follow({target: media}) {
+    if (!(media instanceof HTMLMediaElement)) return;
+    if (!media.paused && !media.ended) {
+      playing.add(media);
+      if (media instanceof HTMLVideoElement) sight.observe(media);
+    } else {
+      playing.delete(media);
+      seen.delete(media);
+      sight.unobserve(media);
+    }
+    report();
   }
+  const listen = root => {
+    for (const name of ['play', 'pause', 'ended', 'emptied', 'volumechange']) root.addEventListener(name, follow, true);
+  };
+  listen(globalThis);
+  // Media events stop at a shadow root, and the tap that starts a player or turns its sound on does not.
+  // ponytail: a video that starts by itself inside one, or any in a closed one, goes unnoticed. Finding those takes a
+  // watch over every element a page adds.
+  addEventListener('click', event => {
+    for (const root of event.composedPath()) if (root instanceof ShadowRoot) listen(root);
+  }, true);
   addEventListener('pagehide', () => report(false));
   addEventListener('pageshow', () => report());
 }

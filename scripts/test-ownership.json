@@ -471,6 +471,7 @@
       "XenonTests/ViewportHostedTests/testAnOpeningDuoLaysThePageOutForTheInsideDisplayBeforeTheWindowGetsThere",
       "XenonTests/ViewportHostedTests/testAClosingDuoLaysThePageOutForTheOutsideDisplayBeforeTheWindowGetsThere",
       "XenonTests/ViewportHostedTests/testADuoThatTurnsBackGetsItsPageBack",
+      "XenonTests/ViewportHostedTests/testADuoThatFoldsOnWhileItsPageComesBackDropsTheStill",
       "XenonTests/ViewportHostedTests/testADuoThatRestsPartWayGetsItsPageBack",
       "XenonTests/ViewportHostedTests/testAPageInUseWaitsForTheWindow"
     ],

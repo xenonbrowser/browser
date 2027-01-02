@@ -656,10 +656,9 @@ struct BrowserWebView: UIViewRepresentable {
             if #available(iOS 26, *), let page {
                 // The pane has come to the other display.
                 let arrived = lead.flatMap { $0.bounds == bounds.size ? nil : $0 }
-                if arrived != nil {
-                    lead = nil
-                    removeLeadStill()
-                }
+                if arrived != nil { lead = nil }
+                // Nor is the other display to show the still of a page on its way back.
+                if arrived != nil || (lead == nil && windowLayout != display) { removeLeadStill() }
                 let view = lead?.frame ?? Frame(size: bounds.size, band: band, bottom: shownBottom, expanded: bottom.expanded,
                                                 keepsBarsBelowTop: keepsBarsBelowTop)
                 // WebKit keeps sticky elements below the cover without moving
