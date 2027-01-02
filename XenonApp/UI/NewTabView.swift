@@ -117,6 +117,20 @@ struct StartPageMark: View {
     }
 }
 
+/// Tells when the fold's own animation has brought the lists to rest under Favorites.
+private struct FoldArrival: ViewModifier, @MainActor Animatable {
+    var progress: CGFloat
+    let perform: () -> Void
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: progress == 1) { _, arrived in if arrived { perform() } }
+    }
+}
+
 /// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
@@ -128,6 +142,7 @@ struct NewTabView: View {
     @Environment(BrowserStore.self) private var browser
     @Environment(\.showSheet) private var show
     @Environment(\.startPageRegions) private var regions
+    @Environment(\.browserWindow) private var window
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
@@ -138,7 +153,8 @@ struct NewTabView: View {
     @Environment(\.layoutDirection) private var direction
     /// The parent already sized this pane. Measuring it from inside the scroll view can feed
     /// intermediate widths back into layout during an unfolded rotation.
-    let paneWidth: CGFloat
+    private let arrivingWidth: CGFloat
+    private var paneWidth: CGFloat { posture.paneWidth }
     private let margins: EdgeInsets
     private let previewInsets: EdgeInsets?
     /// The height of a preview's card, at the size of the display.
@@ -148,6 +164,25 @@ struct NewTabView: View {
     @Namespace private var scrollContent
     @State private var listsTop: CGFloat = 0
     @State private var listOffset: CGFloat?
+    /// How a fold divides the page, and the width each part lays out in.
+    private struct Posture: Equatable {
+        let favorites: EdgeInsets?, lists: EdgeInsets, paneWidth: CGFloat, window: CGSize
+    }
+    @State private var shown: Posture?
+    private var arriving: Posture {
+        Posture(favorites: regions?.favorites, lists: regions?.lists ?? margins, paneWidth: arrivingWidth, window: window.size)
+    }
+    /// iOS lays a fold out inside its own animation. That slides the scroll views with whatever the fold puts in them,
+    /// even with Reduce Motion on. Keep the last posture until that layout is over, so the page moves on its own curve.
+    private var posture: Posture {
+        let arriving = arriving
+        guard let shown, shown.window == arriving.window, (shown.favorites == nil) != (arriving.favorites == nil) else {
+            return arriving
+        }
+        return shown
+    }
+    /// Where the divided page keeps Favorites, until the lists have come to rest under them on the upright page.
+    @State private var favoritesArea: EdgeInsets?
     /// The page's column, its side margins, the height its mark and controls stand in, and the gap between them and
     /// the sections below.
     private static let column: CGFloat = 700
@@ -165,7 +200,7 @@ struct NewTabView: View {
         self.controlsHeight = controlsHeight
         self.topInset = previewInsets?.top ?? topInset
         self.sideInset = previewInsets.map { min($0.leading, $0.trailing) } ?? sideInset
-        self.paneWidth = paneWidth
+        arrivingWidth = paneWidth
         self.previewInsets = previewInsets
         self.previewHeight = previewHeight
         func restored(_ offset: CGFloat) -> ScrollPosition {
@@ -219,6 +254,7 @@ struct NewTabView: View {
     @State private var edited: QuickLink?
 
     var body: some View {
+        let arriving = arriving, posture = posture
         let activity = browser.library.suggestedActivity(in: tab)
         let visible = StartSection.named(sections).filter { section in
             switch section {
@@ -232,11 +268,20 @@ struct NewTabView: View {
         let sparse = visible.allSatisfy { $0 == .favorites } && browser.profile.shortcuts.count < 4
         let isPreview = previewInsets != nil
         let hasFavorites = visible.contains(.favorites) && !browser.profile.shortcuts.isEmpty
-        let separate = hasFavorites && visible.contains { $0 != .favorites } ? regions : nil
-        let lists = regions?.lists ?? margins
+        let separate = hasFavorites && visible.contains { $0 != .favorites } ? posture.favorites : nil
+        let lists = posture.lists
         let space = scrollContent
         let firstList = visible.first { $0 != .favorites }
-        let area = separate?.favorites ?? lists
+        let offersNotes = browser.profile.updates.owesNotes && !tab.isPrivate
+        let offersDefault = !offersNotes && !tab.isPrivate && !browser.hasPendingUpdate && browser.profile.defaultBrowser.showsOffer
+        // Across a level fold the lists slide to and from their place under Favorites. Anything else that stands
+        // above Favorites, a scrolled page or an upright fold would make them cross, so the page then turns at once.
+        let slides = window.size.height > window.size.width && visible.first == .favorites
+            && !tab.isPrivate && !offersNotes && !offersDefault
+            && max(tab.startPageOffset, tab.startPageFavoritesOffset) < 1
+        // The divided and the upright page each build a header and Favorites. Draw only one of them in any frame.
+        let divided = separate ?? (slides ? favoritesArea : nil)
+        let area = divided ?? lists
         let contentTop = contentTop(in: area)
         let markTop = mark.top(in: backgroundTheme, artwork: glow, inset: contentTop)
         let skyTop = contentTop + area.top + (area.top > 0 ? topInset : 0)
@@ -245,17 +290,18 @@ struct NewTabView: View {
         let ready = browser.tabManager.startPageReady
         let header = { pageHeader(markTop: markTop, separate: separate != nil) }
         ZStack {
-            if let separate {
-                viewport(in: separate.favorites, favorites: true) {
+            if let divided {
+                viewport(in: divided, favorites: true) {
                     header()
                     column(gutter: EdgeInsets()) {
                         section(.favorites, visits: [], closed: [])
                     }
                 }
+                .transition(.identity)
             }
             // Keep this scroll view mounted when the header and favorites change sides.
             viewport(in: lists) {
-                if separate == nil { header() }
+                if separate == nil { header().opacity(divided == nil ? 1 : 0).transition(.identity) }
                 column(gutter: gutter) {
                     if tab.isPrivate {
                         Label("Private Browsing", systemImage: "hand.raised.fill")
@@ -265,14 +311,14 @@ struct NewTabView: View {
                     }
                     // After an update, what changed leads the page until it is opened or closed. A private tab opens
                     // nothing in a regular one, so it makes no offer.
-                    if browser.profile.updates.owesNotes, !tab.isPrivate {
+                    if offersNotes {
                         StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
                                   url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
                                   fetches: false, dismiss: ("Close What’s New", { browser[editing: \.updates.owesNotes] = false })) {
                             browser.showReleaseNotes(in: tab)
                         }
                         .padding(.top, 14)
-                    } else if !tab.isPrivate, !browser.hasPendingUpdate, browser.profile.defaultBrowser.showsOffer {
+                    } else if offersDefault {
                         StartCard(title: "Make Xenon Your Default Browser", url: nil,
                                   detail: "Links from other apps open here", icon: Image("AppIconPreview"),
                                   fetches: false, dismiss: ("Close Default Browser", browser.profile.defaultBrowser.dismissOffer),
@@ -287,6 +333,8 @@ struct NewTabView: View {
                                 } action: { top in
                                     if let top, previewInsets == nil { listsTop = top }
                                 }
+                                .opacity(item == .favorites && divided != nil ? 0 : 1)
+                                .transition(item == .favorites ? .identity : .opacity)
                         }
                     }
                 }
@@ -306,6 +354,18 @@ struct NewTabView: View {
             }
         }
         .animation(motion, value: smallHeader)
+        .task(id: arriving) {
+            // SwiftUI starts this task inside the layout that brought the fold.
+            while UIView.inheritedAnimationDuration > 0 { await Task.yield() }
+            if !Task.isCancelled { withAnimation(motion) { shown = arriving } }
+        }
+        .onChange(of: separate, initial: true) { _, area in
+            if let area { favoritesArea = area }
+        }
+        .modifier(FoldArrival(progress: separate == nil ? 1 : 0) {
+            withTransaction(\.disablesAnimations, true) { favoritesArea = nil }
+        })
+        .transaction(value: separate != nil) { if !slides { $0.animation = nil } }
         .transformPreference(PageBounds.self) { $0 = nil }
         .transformEnvironment(\.snowpack) { snow in
             if !glow || isPreview || backgroundTheme.collection != .christmas { snow = nil }

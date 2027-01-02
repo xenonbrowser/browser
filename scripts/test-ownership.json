@@ -1442,6 +1442,8 @@
       "XenonTests/BrowserSessionTests/testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed",
       "XenonTests/StartPageHostedTests/testBookKeepsGoldsRingsWithTheStartPageMark",
       "XenonTests/StartPageHostedTests/testSwitchingCollectionsEndsFavoriteReordering",
+      "XenonTests/StartPageHostedTests/testFavoritesStayInOnePieceWhileTheDuoStraightensAndBends",
+      "XenonTests/StartPageHostedTests/testSectionsThatWouldCrossChangePlacesAtOnceAsTheDuoStraightens",
       "@launch",
       "@topAddress",
       "@startSections",
