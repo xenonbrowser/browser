@@ -69,7 +69,12 @@ extension SettingsView {
     func destination(_ route: SettingsRoute) -> some View {
         Group {
             switch route {
-            case .page(let page, let focus): destination(page, focus: focus).settingsPage(page.title)
+            case .page(let page, let focus):
+                destination(page, focus: focus).settingsPage(page.title)
+                    .transformEnvironment(\.pageClose) { close in
+                        // Their own row takes the place of the bar in a sheet.
+                        if settings.fold.mirrorsSheet, [.savedWebsites, .websiteData].contains(page) { close = nil }
+                    }
             case .subpage(let page): page.content()
             }
         }

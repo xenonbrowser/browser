@@ -118,12 +118,13 @@ struct SettingsView: View {
 
     var body: some View {
         if spread {
-            FoldedPanes(close: { dismiss() }) {
+            FoldedPanes(sheetShows: settings.path.isEmpty ? .list : .page, sheetHasSky: settings.path.isEmpty,
+                        close: { dismiss() }) {
                 NavigationStack { list }
             } page: {
                 NavigationStack(path: beside) {
                     destination(shown)
-                        .environment(\.isPaneRoot, true)
+                        .environment(\.isPaneRoot, !settings.fold.mirrorsSheet || settings.path.isEmpty)
                         .navigationDestination(for: SettingsRoute.self) { destination($0) }
                 }
                 .id(shown)
@@ -195,7 +196,7 @@ struct SettingsView: View {
                     .layoutPriority(-1)
                 Spacer(minLength: 0)
             } actions: {
-                if !spread { BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() } }
+                if !spread || settings.fold.mirrorsSheet { BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() } }
             }
             // Before iOS 26 the bar sizes this item to its ideal width, so give it the page's.
             // Like a laptop the clock takes the end of the bar, so the item fills what is left.

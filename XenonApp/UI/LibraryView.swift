@@ -29,10 +29,10 @@ struct LibraryView: View {
 
     var body: some View {
         if spread {
-            FoldedPanes(close: { dismiss() }) {
+            FoldedPanes(sheetShows: .page, sheetHasSky: selection != .downloads, close: { dismiss() }) {
                 NavigationStack { names }
             } page: {
-                NavigationStack { chosen }
+                NavigationStack { chosen.statusClusterInCorner() }
             }
         } else {
             NavigationStack {
@@ -406,7 +406,11 @@ struct LibraryList: View {
     var tab: BrowserTab?
     /// The Library's presenter hands over its own, so a fold keeps it.
     @State var browsing = LibraryBrowsing()
-    @Environment(\.bottomSheetRail) private var bottomRail
+    @Environment(\.bottomSheetRail) private var hasRail
+    @Environment(\.paneHalf) private var paneHalf
+    @Environment(\.mirrorsSheet) private var mirrorsSheet
+    /// Beside the names the buttons stay in the bar, as in Settings, and move with it.
+    private var bottomRail: Bool { hasRail && paneHalf == nil }
     /// Set beside the names of the lists, which then choose the list.
     @Environment(\.pageClose) private var pageClose
     var selection: Binding<BrowserSheet>?
@@ -667,8 +671,8 @@ struct LibraryList: View {
             // Keep the same field mounted when rotating so it doesn't lose the insertion point.
             let compact = space.size.height < 180
             VStack(spacing: 0) {
-                if let selection, pageClose == nil, kind != .recentlyClosed, !browsing.filtering || !compact || locked {
-                    libraryPicker(selection)
+                if let selection, pageClose == nil || mirrorsSheet, kind != .recentlyClosed, !browsing.filtering || !compact || locked {
+                    libraryPicker(selection).transition(.onlyInSheet)
                 }
                 if locked {
                     PrivateLock(title: "History Is Locked", unlock: browser.privacy.unlockHistory)
@@ -697,6 +701,7 @@ struct LibraryList: View {
             .animation(motion, value: browsing.sorting)
             .animation(motion, value: browsing.picked == nil)
             .animation(motion, value: browsing.openFolders)
+            .animation(motion, value: mirrorsSheet)
         }
         .task(id: request) {
             guard !Task.isCancelled else { return }
@@ -747,7 +752,7 @@ struct LibraryList: View {
                             isPresented: $confirmsClear, titleVisibility: .visible) {
             Button("Clear All", role: .destructive, action: browser.tabManager.clearClosed)
         }
-        .toolbar { actions.sheetRail(embedded) }
+        .toolbar { actions.sheetRail(embedded && paneHalf == nil) }
     }
 
     private func libraryPicker(_ selection: Binding<BrowserSheet>) -> some View {

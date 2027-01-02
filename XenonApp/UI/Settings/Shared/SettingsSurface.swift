@@ -122,7 +122,9 @@ private struct SkySheet: ViewModifier {
     let title: String?
     let theme: XenonTheme
     let skyHeight: CGFloat
+    @Environment(\.paneFold) private var fold
     @Environment(\.paneHalf) private var paneHalf
+    @Environment(\.mirrorsSheet) private var mirrorsSheet
 
     func body(content: Content) -> some View {
         content
@@ -148,11 +150,20 @@ private struct SkySheet: ViewModifier {
                 }
             }
             .toolbar {
-                // Beside a list the page has no sky, so it keeps the bar's own title.
-                if let title, paneHalf != .page {
+                // Beside a list the page has no sky, so it keeps the bar's own title, which gives way to the buttons.
+                if let title, paneHalf != .page || mirrorsSheet {
                     ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                    ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
-                        .ownBackground()
+                    ToolbarItem(placement: .topBarLeading) {
+                        let heading = theme.sheetHeading(title).fixedSize()
+                        if paneHalf == .page {
+                            // At full width the bar would put its last button in a menu until the page is wide enough.
+                            Color.clear.frame(width: 44, height: 1)
+                                .overlay(alignment: .leading) { heading.opacity(fold?.gathered ?? 1) }
+                        } else {
+                            heading
+                        }
+                    }
+                    .ownBackground()
                 }
             }
     }
