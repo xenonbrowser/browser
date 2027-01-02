@@ -86,7 +86,8 @@ final class BrowserFlowHostedTests: HostedView {
 
     func testAllSitesAsksForDesktopInEveryUnfoldedTabAndTurnsOnTheDefault() async throws {
         let host = try await HostedBrowser(in: self) { $0.defaults.set(false, forKey: DesktopSites.retiredKey) }
-        let browser = host.browser, page = try article()
+        let browser = host.browser
+        let page = try LocalPageFixture(noContent: "/empty") { _ in ("text/html", Data("<title>Article</title>Article".utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         try await host.load(page)
         let unfolded = HostedVariant(size: HostedSize.duoInner)
@@ -108,9 +109,15 @@ final class BrowserFlowHostedTests: HostedView {
         window = try host.mount(.settings(.websiteSettings), variant: unfolded)
         try await flip("Desktop Websites When Unfolded", from: true, in: window)
         XCTAssertNil(behind.layoutChoice(for: behind.url))
+        XCTAssertTrue(tab.isDesktopSite, "A page keeps the layout it was asked for until its next visit")
         window = try host.mount(.browser, variant: unfolded)
         _ = try await settledElement("Address", in: window) { $0 is UITextView }
         XCTAssertNil(accessible("This Site", in: window), "Settings has answered the question")
+        let view = try XCTUnwrap(tab.loadedWebView), sent = page.nextResponse(for: "/empty")
+        _ = try await view.evaluateJavaScript("location.href = '/empty'; 0")
+        await fulfillment(of: [sent], timeout: 15)
+        try await rendered("WebKit returned to the page after a 204") { !view.isLoading && tab.finished }
+        XCTAssertTrue(tab.isDesktopSite, "A link that opens nothing leaves the page as it was asked for")
     }
 
     func testOnlyRegularAppPromptsRequestAnIcon() async throws {

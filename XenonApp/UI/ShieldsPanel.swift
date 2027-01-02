@@ -107,13 +107,14 @@ struct WebsiteOverrides: View {
     }
 
     /// The wide layout keeps a choice of its own. Without one it shows what the site gets there anyway.
+    /// Off is stored too, or an unfolded Duo would ask about the site again at once.
     private var desktop: Binding<Bool> {
         let standard = BrowserTab.prefersDesktopSite
         guard window.layout == .wide else { return enabled(\.desktop, unset: standard) }
         var others = site
         others.desktopUnfolded = nil
-        return enabled(\.desktopUnfolded, unset: DesktopSites.usesDesktop(tabRequest: nil, site: others, allSites: desktopWhenWide,
-                                                                          layout: .wide) ?? standard)
+        let unset = DesktopSites.usesDesktop(tabRequest: nil, site: others, allSites: desktopWhenWide, layout: .wide) ?? standard
+        return Binding { site.desktopUnfolded ?? unset } set: { site.desktopUnfolded = $0 }
     }
 
     var body: some View {
