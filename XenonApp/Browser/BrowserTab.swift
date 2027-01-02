@@ -1741,6 +1741,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
     )
 
+    private static let readingPlaceScript = WKUserScript(
+        source: PageScripts.app.call("ReadingPlace"), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
+    )
+
     /// A bottom bar is looked for only where the web view keeps it clear by its frame.
     private func pinnedBars() async -> (top: Bool, bottom: Bool, topBar: CGFloat)? {
         let host = loadedWebView?.superview as? BrowserWebView.PageHost
@@ -2029,6 +2033,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         PopUpObserver.install(on: controller)
         PrintObserver.install(on: controller)
         controller.addUserScript(Self.pinnedBarsScript)
+        controller.addUserScript(Self.readingPlaceScript)
         controller.addUserScript(FieldObserver.activity)
         if let script = FieldObserver.script { controller.addUserScript(script) }
         if let privacyScript { controller.addUserScript(privacyScript) }

@@ -475,6 +475,15 @@
       "XenonTests/ViewportHostedTests/testADuoThatRestsPartWayGetsItsPageBack",
       "XenonTests/ViewportHostedTests/testAPageInUseWaitsForTheWindow"
     ],
+    "readingPlace": [
+      "XenonTests/ViewportHostedTests/testTheTextBeingReadStaysInPlaceAtEveryWidth",
+      "XenonTests/ViewportHostedTests/testFoldingBackAndForthNeverDrifts",
+      "XenonTests/ViewportHostedTests/testAPageAtItsTopStaysThereAsTheWidthChanges",
+      "XenonTests/ViewportHostedTests/testAPageThatScrollsItselfHasTheLastWord",
+      "XenonTests/ViewportHostedTests/testAPageBeingTypedInKeepsItsOffset",
+      "XenonTests/ViewportHostedTests/testAPageUnderAKeyboardKeepsItsOffset",
+      "XenonTests/ViewportHostedTests/testAZoomedPageKeepsItsOffset"
+    ],
     "duoResize": [
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnHalfTurn",
       "XenonUITests/ViewportUITests/testDuoPageResizesOnceOnAddressKeyboard",
@@ -1063,6 +1072,7 @@
     ],
     "Browser/BrowserTab": [
       "@foldCover",
+      "@readingPlace",
       "@troubleshooting",
       "@backForward",
       "XenonTests/SessionAppearanceTests/testStatusBandCompositesTheThemeInSRGBBeforeChoosingThePageAppearance",
@@ -1167,6 +1177,7 @@
     ],
     "Browser/BrowserWebView": [
       "@foldCover",
+      "@readingPlace",
       "@pageAccessibility",
       "XenonTests/ViewportHostedTests/testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck",
       "@pageViewport",
@@ -1777,7 +1788,8 @@
     "PageColour": [],
     "PageScripts": [
       "@hostedSmoke",
-      "@reader"
+      "@reader",
+      "@readingPlace"
     ],
     "Languages": [
       "@articleVoice",

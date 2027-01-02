@@ -247,7 +247,7 @@ struct BrowserWebView: UIViewRepresentable {
         /// How much of the bottom edge the controls take right now, on its way to `bottom.obscured`.
         var shownBottom: CGFloat = 0 { didSet { if shownBottom != oldValue { setNeedsLayout() } } }
         /// The page's top inset is on its way to where it will rest, and the page is told of it as it goes.
-        var sliding = false
+        var sliding = false { didSet { if sliding != oldValue { setNeedsLayout() } } }
         var keepsBarsBelowTop = false { didSet { if keepsBarsBelowTop != oldValue { setNeedsLayout() } } }
         var pinsItsBottom = false { didSet { if pinsItsBottom != oldValue { setNeedsLayout() } } }
         struct Pane: Equatable {
@@ -595,6 +595,7 @@ struct BrowserWebView: UIViewRepresentable {
             seating = true
             revealsInside = false
             typedBottom = nil
+            toldCover = nil
             layoutPageIfReady()
         }
 
@@ -651,6 +652,17 @@ struct BrowserWebView: UIViewRepresentable {
             layoutPageIfReady()
         }
 
+        private var toldCover: (page: ObjectIdentifier, height: CGFloat)?
+
+        /// A page that scrolls up under the controls is told of none of them (`obscuredTop`), so what is being read starts
+        /// this far below its top. `ReadingPlace.js` has to know by the time the page is laid out at another width.
+        private func tellCover(_ page: WKWebView, _ height: CGFloat) {
+            guard !sliding, toldCover.map({ $0 == (ObjectIdentifier(page), height) }) != true else { return }
+            toldCover = (ObjectIdentifier(page), height)
+            page.evaluateJavaScript("globalThis.__xenonTopCover = \(height); globalThis.__xenonKeepPlace?.()",
+                                    in: nil, in: .defaultClient)
+        }
+
         private func layoutPageIfReady() {
             guard bounds.width > 0, bounds.height > band else { return }
             if #available(iOS 26, *), let page {
@@ -664,6 +676,8 @@ struct BrowserWebView: UIViewRepresentable {
                 // WebKit keeps sticky elements below the cover without moving
                 // the scroll view or taking over an in-flight gesture.
                 let frame = CGRect(x: 0, y: 0, width: view.size.width, height: view.size.height + extraHeight)
+                let underControls = controlsShown && !view.keepsBarsBelowTop && !page.scrollView.clipsToBounds
+                tellCover(page, underControls ? max(0, page.scrollView.contentInset.top - view.band) : 0)
                 if lead != nil {
                     if page.frame != frame { page.frame = frame }
                 }
