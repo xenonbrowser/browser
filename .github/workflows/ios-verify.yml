@@ -139,7 +139,7 @@ jobs:
           BASE: ${{ inputs.base }}
         run: node scripts/xenon-tests.mjs changed-inputs "$BASE" >> "$GITHUB_OUTPUT"
       # Use GitHub's cache endpoint on both hosts. GetMac's default cache is invisible to main's Macs.
-      # Release archives use none of these caches.
+      # Release archives restore neither these caches nor setup-ci's pnpm store.
       - name: Restore the compiled ad blocker
         id: adblock
         env: &github-cache

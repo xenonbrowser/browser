@@ -18,11 +18,11 @@ on:
       verify-project: { required: true, type: boolean }
     secrets:
       ARCHIVE_RECEIPT: { required: true }
-      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: { required: false }
-      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: { required: false }
-      APP_STORE_CONNECT_KEY_ID: { required: false }
-      APP_STORE_CONNECT_ISSUER_ID: { required: false }
-      APP_STORE_CONNECT_PRIVATE_KEY: { required: false }
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: { required: true }
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: { required: true }
+      APP_STORE_CONNECT_KEY_ID: { required: true }
+      APP_STORE_CONNECT_ISSUER_ID: { required: true }
+      APP_STORE_CONNECT_PRIVATE_KEY: { required: true }
 
 permissions:
   contents: read
@@ -52,6 +52,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - name: Keep the workflow's receipt tools separate from the app revision
         run: |
           mkdir .release-tools

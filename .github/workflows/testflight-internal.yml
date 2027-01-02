@@ -43,6 +43,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - name: Verify the preview for this dispatch
         env:
           PIPELINE_BUILDS: ${{ vars.PIPELINE_BUILDS }}
@@ -79,6 +80,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - id: select
         env:
           INPUT_SHA: ${{ inputs.sha }}
@@ -148,4 +150,9 @@ jobs:
       tag: ${{ needs.prepare.outputs.tag }}
       internal-only: true
       verify-project: false
-    secrets: inherit
+    secrets:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
