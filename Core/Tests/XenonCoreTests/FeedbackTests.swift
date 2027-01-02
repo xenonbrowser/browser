@@ -1041,6 +1041,13 @@ final class FeedbackTests: XCTestCase {
             await store.send(snapshot: snapshot)
             let requests = transport.requests
             XCTAssertTrue(requests.allSatisfy { $0.url?.scheme == "https" })
+            XCTAssertEqual(requests.map { $0.url?.lastPathComponent }, ["challenge", "register", "feedback", "0"])
+            for request in requests {
+                let path = request.url?.path ?? ""
+                XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Xenon", path)
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Language"), "en", path)
+                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"), path)
+            }
             let body = try XCTUnwrap(requests.first { $0.url?.lastPathComponent == "feedback" }?.httpBody)
             let report = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body)
             let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])

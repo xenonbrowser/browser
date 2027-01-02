@@ -50,8 +50,9 @@ without showing the report text, address or reference. Forgetting a report clear
 
 Regular foreground use, My Reports and opportunistic background refresh read the feed's depth, then only
 the followed receipts' [buckets](https://github.com/MaudeCode/feedback-intake/blob/407bdfc80f2210537c2381c9e02e07746dff4bba/docs/feedback-feed.md#bucket-prefix),
-revalidating unchanged ones by ETag. The app checks ownership on this device. Feed and relay requests send the
-fixed User-Agent `Xenon` and `Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
+revalidating unchanged ones by ETag. The app checks ownership on this device.
+Every feedback request, App Attest and attachments included, sends the fixed User-Agent `Xenon` and
+`Accept-Language: en`, never the build, system version or device languages. iOS can defer or skip background work, especially after a
 force quit. Reopen Xenon to catch up. Delivery is best effort.
 
 `Application Support/XenonFeedback/Reports` holds two files. `history.json` has what a refresh needs and is readable from the
