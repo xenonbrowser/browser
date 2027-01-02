@@ -374,7 +374,7 @@ struct TabDialogs: ViewModifier {
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
             .onChange(of: tabs.map(\.id)) { if tools.pulledToClose { tools.pulledToClose = false } }
             .paneSheet(item: $tools.closed, fold: fold) {
-                LibraryView(presentation: $tools.closed, showing: $0, folded: $1, didOpen: finish)
+                LibraryView(presentation: $tools.closed, showing: $0, spread: $1, didOpen: finish)
             }
             .modifier(GroupDialogs(edit: $tools.group, show: show))
             .confirmationDialog(title + "?", isPresented: $tools.asksToCloseAll, titleVisibility: .visible) {

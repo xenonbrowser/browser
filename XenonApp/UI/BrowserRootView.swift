@@ -377,7 +377,7 @@ struct BrowserRootView: View {
         withTransaction(\.disablesAnimations, true) { sheet = nil }
     }
 
-    private func sheetContent(_ presentation: BrowserSheet.Presentation, folded: Bool) -> some View {
+    private func sheetContent(_ presentation: BrowserSheet.Presentation, spread: Bool) -> some View {
         let tab = presentation.tab
         // General feedback has no tab to take a palette from, so it keeps that of the Settings it opened from.
         let isPrivate = tab?.isPrivate ?? (presentation.feedback == .general && settings.fromPrivate)
@@ -432,7 +432,7 @@ struct BrowserRootView: View {
                     .presentationDragIndicator(.visible)
                 }
             case .bookmarks, .history, .reading, .recentlyClosed, .favorites, .downloads:
-                LibraryView(presentation: $sheet, showing: presentation, folded: folded)
+                LibraryView(presentation: $sheet, showing: presentation, spread: spread)
                     .id(presentation.id)
             case .report:
                 NavigationStack {
@@ -673,7 +673,7 @@ struct BrowserRootView: View {
                 showsTabOverview = true
             }
             .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights) {
-                sheetContent($0, folded: false)
+                sheetContent($0, spread: false)
             }
             .paneSheet(item: presentation(highlights: false), fold: settings.fold,
                        folds: { BrowserSheet.library.contains($0.destination) }, panel: sheetContent)

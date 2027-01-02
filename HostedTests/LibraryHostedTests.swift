@@ -474,19 +474,19 @@ final class LibraryHostedTests: HostedView {
     func testFoldingKeepsOpenFoldersAndTheLibraryFilter() async throws {
         let (host, _) = try await folders()
         let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
-        func library(folded: Bool) throws -> UIWindow {
-            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, folded: folded))
+        func library(spread: Bool) throws -> UIWindow {
+            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, spread: spread))
         }
-        var window = try library(folded: false)
+        var window = try library(spread: false)
         try await press("News", in: window)
         try await awaitElement("Page 0, page0.test", in: window)
-        window = try library(folded: true)
+        window = try library(spread: true)
         try await awaitElement("Page 0, page0.test", in: window)
 
         try await press("Filter", in: window)
         try await field(in: window) { $0.isFirstResponder }.insertText("Page 2")
         try await awaitNoElement("Page 0, page0.test", in: window)
-        window = try library(folded: false)
+        window = try library(spread: false)
         try await awaitElement("Page 2, page2.test", in: window)
         try await awaitNoElement("Page 0, page0.test", in: window)
     }
@@ -498,7 +498,7 @@ final class LibraryHostedTests: HostedView {
             let didOpen: () -> Void
 
             var body: some View {
-                if let shown { LibraryView(presentation: $shown, showing: shown, folded: true, didOpen: didOpen) }
+                if let shown { LibraryView(presentation: $shown, showing: shown, spread: true, didOpen: didOpen) }
             }
         }
         let host = try await HostedBrowser(in: self) { fixture in
@@ -532,9 +532,9 @@ final class LibraryHostedTests: HostedView {
         let size = CGSize(width: 951, height: 669)
         fold.update(BrowserWindow(size: size, folds: true, division: CGRect(x: 455, y: 0, width: 40, height: 669)))
         try await settledElement("Row", in: window)
-        XCTAssertFalse(fold.isFolded, "A fold must leave a filtered page in place")
+        XCTAssertFalse(fold.isSpread, "A fold must leave a filtered page in place")
         browsing.query = ""
-        try await awaitCondition("the move after the filter cleared") { fold.isFolded }
+        try await awaitCondition("the move after the filter cleared") { fold.isSpread }
     }
 
     func testHistoryOpensInTheCurrentTimeZoneAfterRestoration() async throws {

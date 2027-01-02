@@ -13,6 +13,25 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(picker.buttons["Folded"].exists)
     }
 
+    func testPullingSettingsToTheTopFillsTheWindow() {
+        launchSettings("haptics")
+        let page = app.descendants(matching: .any)["Haptic Strength"].firstMatch
+        XCTAssertTrue(page.appears())
+        func pull(_ handle: XCUIElement, by distance: CGFloat) {
+            handle.waitForRest()
+            let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+        }
+        let row = app.buttons["Haptics"].firstMatch
+        pull(app.buttons["Full Screen"], by: -80)
+        row.waitForFrame { $0.maxX < page.frame.minX }
+        attachScreenshot(named: "Full Screen Settings")
+        pull(app.buttons["Exit Full Screen"], by: 200)
+        XCTAssertTrue(app.buttons["Full Screen"].appears(), "A pull down must bring the sheet back")
+        XCTAssertFalse(row.exists, "The sheet shows one page at a time")
+        XCTAssertTrue(page.exists, "The sheet must keep the page")
+    }
+
     func testFoldingKeepsSettingsAndPutsItsListBesideThePage() throws {
         launchSettings("haptics")
         try setDuoPosture(.open)

@@ -789,13 +789,11 @@ extension BrowserTab {
 }
 
 /// Like the cover used during navigation, this holds the frame already on screen without asking WebKit
-/// to paint or preparing a bitmap on the main actor. It lives only in the overview during the refresh.
-private struct PanePicture: UIViewRepresentable {
-    let pane: BrowserWebView.PageHost
+/// to paint or preparing a bitmap on the main actor. It lives only as long as what it covers takes to refresh.
+struct PanePicture: UIViewRepresentable {
+    let picture: () -> UIView?
 
-    func makeUIView(context: Context) -> UIView {
-        pane.snapshotView(afterScreenUpdates: false) ?? UIView()
-    }
+    func makeUIView(context: Context) -> UIView { picture() ?? UIView() }
 
     func updateUIView(_ view: UIView, context: Context) {}
 }
@@ -850,7 +848,7 @@ private struct TabPreview: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if let pane = tab.snapshots.refreshingPreviewPane {
-            PanePicture(pane: pane)
+            PanePicture { pane.snapshotView(afterScreenUpdates: false) }
                 .id(tab.id)
                 .aspectRatio(pane.bounds.width / max(1, pane.bounds.height), contentMode: .fill)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -67,18 +67,18 @@ struct SettingsView: View {
     @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
     @Bindable var settings: Presentation
-    let folded: Bool
+    let spread: Bool
     let fromPrivate: Bool
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     let reports: FeedbackReports?
     var onSendFeedback: ((BrowserSheet.Feedback?) -> Void)?
 
-    init(settings: Presentation = .init(), folded: Bool = false, fromPrivate: Bool = false, onShowPage: @escaping () -> Void,
+    init(settings: Presentation = .init(), spread: Bool = false, fromPrivate: Bool = false, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void,
          reports: FeedbackReports? = nil, onSendFeedback: ((BrowserSheet.Feedback?) -> Void)? = nil) {
         self.settings = settings
-        self.folded = folded
+        self.spread = spread
         self.fromPrivate = fromPrivate
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
@@ -117,7 +117,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        if folded {
+        if spread {
             FoldedPanes(close: { dismiss() }) {
                 NavigationStack { list }
             } page: {
@@ -132,6 +132,7 @@ struct SettingsView: View {
             NavigationStack(path: $settings.path) {
                 list.navigationDestination(for: SettingsRoute.self) { destination($0) }
             }
+            .paneGrip()
             .sheetDetents()
         }
     }
@@ -155,7 +156,7 @@ struct SettingsView: View {
             } else {
                 ForEach(SettingsPage.groups, id: \.title) { group in
                     Section(group.title) {
-                        ForEach(group.pages) { page in row(page, picks: folded) }
+                        ForEach(group.pages) { page in row(page, picks: spread) }
                     }
                 }
             }
@@ -188,18 +189,18 @@ struct SettingsView: View {
             settingsSearchRow("Search Settings", query: $settings.query, searching: settings.searching, focus: $searchFocused,
                               theme: theme, motion: motion,
                               // A fold brings a search along. Only a new one asks for the keyboard.
-                              focusOnAppear: !folded || settings.query.isEmpty,
+                              focusOnAppear: !spread || settings.query.isEmpty,
                               toggle: { settings.searching.toggle() }) {
                 theme.sheetHeading("Settings")
                     .layoutPriority(-1)
                 Spacer(minLength: 0)
             } actions: {
-                if !folded { BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() } }
+                if !spread { BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() } }
             }
             // Before iOS 26 the bar sizes this item to its ideal width, so give it the page's.
             // Like a laptop the clock takes the end of the bar, so the item fills what is left.
-            .frame(width: folded ? nil : pageWidth.map { max(0, $0 - 32) })
-            .frame(maxWidth: folded ? .infinity : nil)
+            .frame(width: spread ? nil : pageWidth.map { max(0, $0 - 32) })
+            .frame(maxWidth: spread ? .infinity : nil)
         }
         .ownBackground()
     }
@@ -280,7 +281,7 @@ struct SettingsView: View {
             }
         } else {
             ForEach(matches) { match in
-                row(match.page, match: match, picks: folded)
+                row(match.page, match: match, picks: spread)
             }
         }
     }

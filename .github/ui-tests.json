@@ -36,6 +36,7 @@
     "PageToolsUITests/testReaderChoosesAnInstalledFont": {"boundary": "system-ui", "reason": "Reader must accept a selection from the system font picker."},
     "PageToolsUITests/testReaderExplainsWhenThePageHasNoArticle": {"boundary": "webkit-gesture", "reason": "The Reader notice must follow the toolbar during a real web page swipe."},
     "PageToolsUITests/testSecondPaneWebsiteSettingsReportItsPrivatePage": {"boundary": "e2e-smoke", "reason": "Open a private companion pane and verify the browser routes site controls to that pane."},
+    "SettingsUITests/testPullingSettingsToTheTopFillsTheWindow": {"boundary": "system-ui", "reason": "Only a live drag shows whether the sheet, Xenon or the window drag that iPadOS puts in every bar takes it."},
     "SettingsUITests/testFoldingKeepsSettingsAndPutsItsListBesideThePage": {"boundary": "duo-hinge", "reason": "Only a live fold proves the Settings list, page and search survive moving between a sheet and the two halves."},
     "SettingsUITests/testReportNotificationOpensDetailsFromMyReports": {"boundary": "system-ui", "reason": "The system notification must route back to the report in the open list."},
     "SettingsUITests/testReportNotificationOpensDetailsOverSettings": {"boundary": "system-ui", "reason": "SpringBoard must deliver the alert while Settings covers the browser."},

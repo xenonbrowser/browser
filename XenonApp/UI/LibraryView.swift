@@ -14,8 +14,8 @@ struct LibraryView: View {
     @Binding var presentation: BrowserSheet.Presentation?
     /// What this view shows while it leaves.
     let showing: BrowserSheet.Presentation
-    /// Whether the names of the lists fill one half of a half-open Duo.
-    var folded = false
+    /// Whether the names of the lists fill one half of the window.
+    var spread = false
     /// A page is up in the browser. What the Library stands on leaves too.
     var didOpen: () -> Void = {}
 
@@ -28,7 +28,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        if folded {
+        if spread {
             FoldedPanes(close: { dismiss() }) {
                 NavigationStack { names }
             } page: {
@@ -38,6 +38,7 @@ struct LibraryView: View {
             NavigationStack {
                 chosen.environment(\.pageClose, selection == .downloads ? { dismiss() } : nil)
             }
+            .paneGrip()
             .sheetDetents()
         }
     }

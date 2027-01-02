@@ -776,9 +776,9 @@ struct ProfileScene<Content: View>: View {
                        fold: settings.fold, onDismiss: {
                 settings.action = afterSettings
                 afterSettings = nil
-            }) { settings, folded in
+            }) { settings, spread in
                 SettingsView(settings: settings,
-                             folded: folded,
+                             spread: spread,
                              fromPrivate: settings.fromPrivate,
                              onShowPage: { closeSettings(.showPage) },
                              onShowReleaseNotes: { closeSettings(.releaseNotes) },

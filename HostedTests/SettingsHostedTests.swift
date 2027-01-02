@@ -958,6 +958,30 @@ final class SettingsHostedTests: HostedView {
         try await lockedChoice("Aurora", on: "App Icon", selected: "Xenon", in: window)
     }
 
+    /// The handle stands in for the drag, so VoiceOver and the keyboard get the whole window too.
+    func testTheHandleFillsTheWindowWithSettingsUntilItCloses() async throws {
+        let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
+        try await press("Settings", in: window)
+        try await settledElement("Full Screen", in: window)
+        try await press("Full Screen", in: window)
+        try await settledElement("Exit Full Screen", in: window)
+        try await press("Haptics", in: window)
+        let page = try await settledElement("Try Haptics", in: window)
+        let row = try await settledElement("Haptics", in: window) { $0.accessibilityTraits.contains(.selected) }
+        XCTAssertLessThan(row.accessibilityFrame.maxX, page.accessibilityFrame.minX, "The list must stand beside the page")
+
+        try await press("Exit Full Screen", in: window)
+        try await settledElement("Full Screen", in: window)
+        try await settledElement("Try Haptics", in: window)
+        try await press("Full Screen", in: window)
+        try await settledElement("Exit Full Screen", in: window)
+        try await press("Close", in: window)
+        try await awaitCondition("Settings to close") { window.rootViewController?.presentedViewController == nil }
+        try await press("Settings", in: window)
+        try await settledElement("Full Screen", in: window)
+    }
+
     // Exercise the real sheet and its inset list, including the lazy rows below the fold.
     private func visit(_ name: String) async throws -> (UIWindow, CGRect) {
         let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }
