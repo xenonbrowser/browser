@@ -41,7 +41,7 @@ test("the ad filter converter and its toolchain need both their Rust tests and t
 });
 
 test("the scripts Xenon runs in pages, the XcodeGen installer, the icon script and the notes each build bundles need both their tooling tests and the iOS job", () => {
-  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/lib/retire.mjs", "scripts/app-icons.cjs"]) {
+  for (const path of [...pageScripts, "scripts/pinned-releases.cjs", "scripts/release-notes.mjs", "scripts/lib/cli.mjs", "scripts/lib/features.mjs", "scripts/lib/filter-lists.mjs", "scripts/lib/retire.mjs", "scripts/app-icons.cjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios", "tooling"], path);
   }
 });

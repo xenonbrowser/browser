@@ -78,7 +78,8 @@
       "name": "EasyList",
       "group": "Ads",
       "address": "https://easylist.to/easylist/easylist.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 44000
     },
     {
       "id": "adguard-base",
@@ -92,21 +93,24 @@
       "name": "AdGuard Mobile Ads",
       "group": "Ads",
       "address": "https://filters.adtidy.org/extension/safari/filters/11.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 4000
     },
     {
       "id": "ubo-filters",
       "name": "uBlock Origin Filters",
       "group": "Ads",
       "address": "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 12000
     },
     {
       "id": "easyprivacy",
       "name": "EasyPrivacy",
       "group": "Trackers",
       "address": "https://easylist.to/easylist/easyprivacy.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 28000
     },
     {
       "id": "adguard-tracking",
@@ -120,14 +124,16 @@
       "name": "AdGuard URL Tracking",
       "group": "Links",
       "address": "https://filters.adtidy.org/extension/ublock/filters/17.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 1300
     },
     {
       "id": "ubo-privacy",
       "name": "uBlock Origin Privacy",
       "group": "Trackers",
       "address": "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 900
     },
     {
       "id": "hagezi-pro-mini",
@@ -141,21 +147,24 @@
       "name": "uBlock Origin Badware",
       "group": "Security",
       "address": "https://ublockorigin.github.io/uAssets/filters/badware.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 2400
     },
     {
       "id": "ubo-cookies",
       "name": "uBlock Origin Cookie Notices",
       "group": "Annoyances",
       "address": "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 1200
     },
     {
       "id": "ubo-other",
       "name": "uBlock Origin Other Annoyances",
       "group": "Annoyances",
       "address": "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt",
-      "defaultOn": true
+      "defaultOn": true,
+      "minRules": 1700
     },
     {
       "id": "adguard-cookies",
@@ -203,6 +212,7 @@
   "adultSites": {
     "id": "oisd-nsfw-small",
     "name": "OISD NSFW Small",
-    "address": "https://nsfw-small.oisd.nl/domainswild2"
+    "address": "https://nsfw-small.oisd.nl/domainswild2",
+    "minRules": 9000
   }
 }

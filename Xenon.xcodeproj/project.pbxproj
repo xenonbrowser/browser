@@ -988,6 +988,7 @@
 			outputPaths = (
 				"$(SRCROOT)/.build/FilterLists",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/catalog.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/downloads.json",
 				"$(SRCROOT)/.build/FilterLists/easylist.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/easylist.txt",
 				"$(SRCROOT)/.build/FilterLists/adguard-mobile.txt",

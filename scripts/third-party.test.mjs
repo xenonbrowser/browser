@@ -1,47 +1,53 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { standInEnv } from "./test-helpers.mjs";
 
-const ads = { id: "ads", name: "Ads", group: "Ads", address: "https://example.org/ads.txt", defaultOn: true };
+const ads = { id: "ads", name: "Ads", group: "Ads", address: "https://example.org/ads.txt", defaultOn: true, minRules: 1 };
 const extra = { id: "extra", name: "Extra", group: "Trackers", address: "https://example.org/extra.txt", defaultOn: false };
 const sources = [ads, extra];
-const adultSites = { id: "oisd-nsfw-small", name: "OISD NSFW Small", address: "https://example.org/adult.txt" };
+const adultSites = { id: "oisd-nsfw-small", name: "OISD NSFW Small", address: "https://example.org/adult.txt", minRules: 1 };
 
 const adBlock = "[Adblock Plus 2.0]\n||example.org^\n", adult = "# Title: oisd nsfw_small\nexample.xxx\n";
+const cachedAds = "[Adblock Plus 2.0]\n! A comment\n||cached.example^\n##.ad\n";
 
-// A checkout with one package, whose list names its rule files, and an app folder with nothing copied yet.
-function checkout(t, { filters = sources, rules = { "b.json": '{\n    "b": {\n\t"text": " two  words"\n    }\n}\n', "a.json": '{"a":{}}' } } = {}) {
+// A bundled list as the app's downloads.json records it. Each list in these tests has one rule unless it says otherwise.
+const recorded = ({ name, address }, list, rules = 1) =>
+  ({ name, address, bytes: Buffer.byteLength(list), rules, sha256: hash("sha256", list) });
+
+// A checkout with one package, whose list names its rule files, and an app folder that holds only what Xcode copies.
+function checkout(t, { filters = sources, adult: adultSource = adultSites, rules = { "b.json": '{\n    "b": {\n\t"text": " two  words"\n    }\n}\n', "a.json": '{"a":{}}' } } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-bundle-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const write = (path, value) => {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), typeof value === "string" ? value : JSON.stringify(value));
   };
-  write("scripts/third-party.json", { packages: [{ package: "sample", destination: ".", files: ["LICENSE"], rules: "list.json" }], filters, adultSites });
+  write("scripts/third-party.json", { packages: [{ package: "sample", destination: ".", files: ["LICENSE"], rules: "list.json" }], filters, adultSites: adultSource });
   write("package.json", { devDependencies: { sample: "1.0.0" } });
   write("node_modules/sample/package.json", { version: "1.0.0" });
   const host = "https://raw.githubusercontent.com/example/sample/refs/";
   write("node_modules/sample/list.json", { references: Object.keys(rules).map(file => host + file) });
   for (const [file, rule] of Object.entries(rules)) write("node_modules/sample/" + file, rule);
   write("node_modules/sample/LICENSE", "sample");
-  mkdirSync(join(cwd, "Xenon.app"));
-  return { cwd, write, run: (mode, env) => spawnSync(join(import.meta.dirname, "third-party.sh"), [mode, "Xenon.app"],
-    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), ...env } }) };
-}
-
-function check(t, catalog, filters = sources, list = adBlock, adultList = adult, rules = '[{"b": {"text": " two  words"}},{"a":{}}]\n') {
-  const { write, run } = checkout(t, { filters });
-  write("Xenon.app/Rules.json", rules);
   for (const path of ["LICENSE", "Xenon.app/LICENSE"]) write(path, "sample");
   for (const dir of ["XenonApp/Resources", "Xenon.app"]) {
     write(`${dir}/Acknowledgements.json`, []);
     write(`${dir}/AdultSiteAdditions.txt`, "# local additions\n");
   }
+  return { cwd, write, run: (mode, env) => spawnSync(join(import.meta.dirname, "third-party.sh"), [mode, "Xenon.app"],
+    { cwd, encoding: "utf8", env: { ...standInEnv(cwd), ...env } }) };
+}
+
+function check(t, catalog, filters = sources, list = adBlock, adultList = adult, rules = '[{"b": {"text": " two  words"}},{"a":{}}]\n', adultSource = adultSites) {
+  const { write, run } = checkout(t, { filters, adult: adultSource });
+  write("Xenon.app/Rules.json", rules);
   write("Xenon.app/FilterLists/ads.txt", list);
+  write("Xenon.app/FilterLists/downloads.json", [recorded(ads, list), recorded(adultSites, adultList ?? adult)]);
   if (adultList != null) write("Xenon.app/AdultSites.txt", adultList);
   const path = "Xenon.app/FilterLists/catalog.json";
   if (catalog !== undefined) write(path, catalog);
@@ -49,8 +55,8 @@ function check(t, catalog, filters = sources, list = adBlock, adultList = adult,
 }
 
 // Copies into the app folder as a build does. `online` answers curl from the two lists; without it every download fails.
-function copy(t, { online = true, configuration = "Debug", cached = false, rules } = {}) {
-  const { cwd, write, run } = checkout(t, { rules });
+function copy(t, { online = true, configuration = "Debug", cached = false, filters, rules } = {}) {
+  const { cwd, write, run } = checkout(t, { filters, rules });
   mkdirSync(join(cwd, "temp"));
   writeFileSync(join(cwd, "curl"), `#!/bin/sh
     echo "$*" >> "${cwd}/requests"
@@ -59,13 +65,13 @@ function copy(t, { online = true, configuration = "Debug", cached = false, rules
   write("ads", adBlock);
   write("adult", adult);
   if (cached) {
-    write(".build/FilterLists/ads.txt", adBlock.replace("example.org", "cached.example"));
+    write(".build/FilterLists/ads.txt", cachedAds);
     write(".build/AdultSites/oisd-nsfw-small.txt", adult);
   }
   write("Xenon.app/Rules.json", "[]");
   const result = run("--copy", { TEMP_DIR: join(cwd, "temp"), CONFIGURATION: configuration });
   const read = path => readFileSync(join(cwd, path), "utf8");
-  return { ...result, read, left: readdirSync(join(cwd, "temp")), requests: () => read("requests").trim().split("\n") };
+  return { ...result, read, write, check: () => run("--check"), left: readdirSync(join(cwd, "temp")), requests: () => read("requests").trim().split("\n") };
 }
 
 test("a build copies the downloaded lists and every rule file by its exact path", t => {
@@ -139,6 +145,39 @@ test("only a development build may ship a saved list when the download fails", t
   assert.deepEqual(release.left, []);
 });
 
+test("a download below its list's minimum stops a release, and a development build uses its saved list", t => {
+  const filters = [{ ...ads, minRules: 2 }, extra];
+  const release = copy(t, { filters, cached: true, configuration: "Release" });
+  assert.equal(release.status, 1, release.stderr);
+  assert.match(release.stderr, /error: Ads has a download with 1 rules, below its minimum of 2/);
+  const debug = copy(t, { filters, cached: true });
+  assert.equal(debug.status, 0, debug.stderr);
+  assert.match(debug.stderr, /warning: Using cached Ads/);
+  assert.equal(debug.read("Xenon.app/FilterLists/ads.txt"), cachedAds);
+  assert.equal(JSON.parse(debug.read("Xenon.app/FilterLists/downloads.json"))[0].sha256, hash("sha256", cachedAds));
+  assert.equal(copy(t, { filters }).status, 1);
+});
+
+test("a build logs and records each list it bundles, and the check refuses one altered afterwards", t => {
+  const built = copy(t, { configuration: "Release" });
+  assert.equal(built.status, 0, built.stderr);
+  const expected = [recorded(ads, adBlock), recorded(adultSites, adult)];
+  const records = JSON.parse(built.read("Xenon.app/FilterLists/downloads.json"));
+  assert.deepEqual(records.map(({ name, address, bytes, rules, sha256 }) => ({ name, address, bytes, rules, sha256 })), expected);
+  for (const { name, address, bytes, rules, sha256 } of expected) {
+    assert.ok(built.stdout.includes(`${name}: ${address}, ${bytes} bytes, ${rules} rules, sha256 ${sha256}\n`), built.stdout);
+  }
+  const untouched = built.check();
+  assert.equal(untouched.status, 0, untouched.stdout + untouched.stderr);
+  for (const [file, list, name] of [["FilterLists/ads.txt", adBlock, "Ads"], ["AdultSites.txt", adult, "OISD NSFW Small"]]) {
+    built.write("Xenon.app/" + file, list.replace("example", "changed"));
+    const altered = built.check();
+    assert.equal(altered.status, 1, altered.stderr);
+    assert.match(altered.stderr, new RegExp(`Invalid bundled ${name}: .*differs`));
+    built.write("Xenon.app/" + file, list);
+  }
+});
+
 test("accepts AdGuard's commented Adblock header", (t) => {
   const result = check(t, sources, sources, "![Adblock Plus 2.0]\n$removeparam=clid\n");
   assert.equal(result.status, 0, result.stderr);
@@ -162,6 +201,7 @@ for (const [reason, catalog, manifest] of [
     ["non-boolean default", { defaultOn: "false" }],
     ["insecure URL", { address: "http://example.org/extra.txt" }],
     ["missing host", { address: "https://" }],
+    ["default list without a minimum", { defaultOn: true }],
   ].map(([reason, fields]) => {
     const invalid = [ads, { ...extra, ...fields }];
     return [reason, invalid, invalid];
@@ -173,6 +213,12 @@ for (const [reason, catalog, manifest] of [
     assert.match(result.stderr, /FilterLists\/catalog\.json/);
   });
 }
+
+test("rejects an adult-site list without a minimum", (t) => {
+  const result = check(t, sources, sources, adBlock, adult, undefined, { ...adultSites, minRules: undefined });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /oisd-nsfw-small needs minRules/);
+});
 
 test("rejects a bundled default without any rules", (t) => {
   const result = check(t, sources, sources, "[Adblock Plus 2.0]\n");

@@ -59,10 +59,14 @@ Bangs come from Kagi's open list, pinned as `kagi-bangs`. `scripts/third-party-b
 change the pinned commit in `package.json`, then run `pnpm install` and `pnpm xcodegen generate`.
 The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
 The first build needs network access. Later development builds can use the cache offline. A Release build stops when a
-list cannot be downloaded, because nothing says how old the cached copy is. The manifest also supplies the catalog for
+list cannot be downloaded, because nothing says how old the cached copy is. A download with fewer rules than the list's
+`minRules` in `scripts/third-party.json` counts as failed too. Set it to about half the list's current size, and lower it
+only after checking that the list's authors really made it smaller. The build log and `FilterLists/downloads.json` in the
+app record the address, size, rule count and SHA-256 of each list. The manifest also supplies the catalog for
 Settings → Site Protections → Filter Lists. Optional lists download only when enabled.
 The `Links` list supplies the parameters Clean Tracking Links removes. It refreshes with the others and has no row there.
-To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
+To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`. It also compares each bundled list with
+that record.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
 

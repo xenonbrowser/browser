@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { restoreNotes } from "./archive-notes.mjs";
+import { checkProducts, restoreNotes } from "./archive-notes.mjs";
 import { buildFeatures, checkReportSigning, mirrors } from "./lib/features.mjs";
+import { archivedLists } from "./lib/filter-lists.mjs";
 
 const cloudContainer = "iCloud.dev.kil.xenon";
 const cloudKeys = {
@@ -164,4 +165,50 @@ cp '${root}/design.tgz' "$2"
   writeFileSync(join(root, "offline"), "");
   assert.throws(restore, /curl/u);
   assert.deepEqual(readdirSync(join(root, "tmp")), []);
+});
+
+test("signed-product evidence names every bundled filter list, and older commits and evidence stay valid", t => {
+  const cwd = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), "xenon-archived-lists-"));
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.chdir(root);
+  for (const dir of ["scripts", "FilterLists"]) mkdirSync(dir);
+  const source = (name, id) => ({ id, name, address: `https://example.org/${id}.txt`, minRules: 1 });
+  const ads = source("Ads", "ads"), adult = source("Adult", "adult");
+  writeFileSync("scripts/third-party.json", JSON.stringify({
+    filters: [{ ...ads, defaultOn: true }, { ...source("Extra", "extra"), defaultOn: false }], adultSites: adult }));
+  const bodies = { "FilterLists/ads.txt": "||example.org^\n", "AdultSites.txt": "example.xxx\n" };
+  for (const [path, body] of Object.entries(bodies)) writeFileSync(path, body);
+  const lists = [ads, adult].map(({ name, address }, index) => {
+    const body = Object.values(bodies)[index];
+    return { name, address, bytes: body.length, rules: 1, sha256: hash("sha256", body) };
+  });
+
+  writeFileSync("scripts/third-party.sh", "# Downloads the lists without a record\n");
+  assert.equal(archivedLists("."), undefined);
+  writeFileSync("scripts/third-party.sh", "# Writes downloads.json\n");
+  assert.throws(() => archivedLists("."), /Missing FilterLists\/downloads\.json/u);
+  const record = value => writeFileSync("FilterLists/downloads.json", JSON.stringify(value));
+  record(lists);
+  assert.deepEqual(archivedLists("."), lists);
+  for (const [path, body] of Object.entries(bodies)) {
+    writeFileSync(path, body.replace("example", "changed"));
+    assert.throws(() => archivedLists("."), /Invalid bundled .* differs/u);
+    rmSync(path);
+    assert.throws(() => archivedLists("."), /Invalid bundled .* missing/u);
+    writeFileSync(path, body);
+  }
+  record(lists.slice(0, 1));
+  assert.throws(() => archivedLists("."), /every bundled list/u);
+
+  const archive = { features: [], proof: { inputs: "inputs" } };
+  const products = { inputs: "inputs", observed: [] };
+  assert.equal(checkProducts(archive, products), products);
+  assert.deepEqual(checkProducts(archive, { ...products, lists }).lists, lists);
+  for (const broken of [[], [{ ...lists[0], sha256: "" }], [{ ...lists[0], rules: 0 }], [{ ...lists[0], name: undefined }]]) {
+    assert.throws(() => checkProducts(archive, { ...products, lists: broken }), /filter list evidence/u);
+  }
 });

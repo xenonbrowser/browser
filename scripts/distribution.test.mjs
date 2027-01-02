@@ -666,11 +666,22 @@ test("TestFlight checks the signed products before authorizing publication", asy
   sign(widgets, appEntitlements);
   refuse("open-document", /Widgets\.appex is signed with the wrong entitlement: aps-environment/u);
   sign(widgets, groupEntitlement);
+  // This checkout's build script records the filter lists it downloads, so the signed app must hold that record.
+  const list = { name: "Ads", address: "https://example.org/ads.txt" }, body = "||example.org^\n";
+  mkdirSync("scripts");
+  writeFileSync("scripts/third-party.sh", "# Writes downloads.json\n");
+  writeFileSync("scripts/third-party.json", JSON.stringify({ filters: [{ ...list, id: "ads", defaultOn: true, minRules: 1 }] }));
+  refuse("open-document", /Missing FilterLists\/downloads\.json/u);
+  const lists = [{ ...list, bytes: body.length, rules: 1, sha256: hash("sha256", body) }];
+  mkdirSync(join(app, "FilterLists"));
+  writeFileSync(join(app, "FilterLists/ads.txt"), body);
+  writeFileSync(join(app, "FilterLists/downloads.json"), JSON.stringify(lists));
   const { outputs, calls, error } = run("open-document");
   assert.deepEqual(calls, ["build", "publish"], error);
   assert.match(outputs, /^verified=true$/mu);
   const products = JSON.parse(Buffer.from(outputs.match(/^products=(.+)$/mu)[1], "base64"));
   assert.equal(products.observed[0].observations[0].sha256, hash("sha256", "open-document"));
+  assert.deepEqual(products.lists, lists);
   const retry = () => build(sha, { uploaded: true });
   await assert.rejects(retry(), /signed feature evidence/u);
   await archiveTools.saveProducts(receipt, products, context);
