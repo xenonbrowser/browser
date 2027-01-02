@@ -16,6 +16,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var lastSelectedAt = ContinuousClock.now
     var onEvictionEligibilityChange: (() -> Void)?
     private var activeFrames = Set<String>()
+    /// Frames that play a video on screen.
+    private var watchingFrames = Set<String>()
     private var restoringInteraction = false
     private var websiteDataStore: WKWebsiteDataStore?
 
@@ -838,9 +840,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    var pageHost: BrowserWebView.PageHost? { displayedWebView?.superview as? BrowserWebView.PageHost }
+
+    /// Whether the page can be laid out for the other display of an iPhone Duo while a still stands in for it.
+    var canLeadFold: Bool {
+        url != nil && hasRenderedDocument && !isLoading && pageError == nil && !editingAddress && !wantsAddressFocus
+            && watchingFrames.isEmpty && !isSceneBackgrounded()
+    }
+
     /// The page moves between the displays with its scene active, and iOS can end its process on the way.
     func noteFolding() {
-        (displayedWebView?.superview as? BrowserWebView.PageHost)?.foldingTab = self
+        pageHost?.foldingTab = self
         guard hasRenderedDocument else { return }
         processAtRisk = true
         processRiskGrace?.cancel()
@@ -2255,6 +2265,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// when the process ends behind an error and no new navigation will commit.
     private func replaceDocument() {
         activeFrames.removeAll()
+        watchingFrames.removeAll()
         documents += 1
         if siteIsDark { siteIsDark = false }
         if darkPageNotice != nil { darkPageNotice = nil }
@@ -2882,7 +2893,8 @@ extension BrowserTab: WKUIDelegate {
             guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab,
                   view === tab.loadedWebView else { return }
             if let body = message.body as? [String: Any], let frame = body["frame"] as? String,
-               let active = body["active"] as? Bool {
+               let active = body["active"] as? Bool, let watching = body["watching"] as? Bool {
+                if watching { tab.watchingFrames.insert(frame) } else { tab.watchingFrames.remove(frame) }
                 if active {
                     tab.activeFrames.insert(frame)
                 } else if tab.activeFrames.remove(frame) != nil, tab.activeFrames.isEmpty {
