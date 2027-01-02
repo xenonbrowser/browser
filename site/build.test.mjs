@@ -1094,11 +1094,14 @@ test("each note links only to its explicit or unique originating pull request", 
   }
 });
 
-// Vercel's root directory is site/, but a design update changes the repository's pnpm-lock.yaml beside it.
-test("Vercel's ignored build step builds a lockfile-only commit and skips an app-only one", (t) => {
+// Vercel's root directory is site/, but a design update changes the repository's pnpm-lock.yaml beside it, and the
+// install command runs a script from scripts/.
+test("Vercel's ignored build step builds a lockfile-only or pnpm installer commit and skips an app-only one", (t) => {
   const { dir, commit } = makeTempRepo(t);
   commit("Pin a design", { "site/package.json": "{}" });
   commit("Update the design", { "pnpm-lock.yaml": "design: 2" });
+  assert.equal(siteChanged(join(dir, "site")), true);
+  commit("Change the pnpm installer", { "scripts/install-pnpm.mjs": "" });
   assert.equal(siteChanged(join(dir, "site")), true);
   commit("Change the app", { "XenonApp/App.swift": "app" });
   assert.equal(siteChanged(join(dir, "site")), false);

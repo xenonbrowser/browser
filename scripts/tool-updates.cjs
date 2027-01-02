@@ -69,7 +69,7 @@ async function upstream(pin) {
   }
   if (id === "node") {
     const lts = (await get(source + "/dist/index.json")).find(release => release.lts);
-    return { candidate: lts.version.slice(1).split(".")[0] };
+    return { candidate: lts.version.slice(1) };
   }
   if (id === "rust") {
     const response = await fetch(source + "/dist/channel-rust-stable.toml", { signal: AbortSignal.timeout(30000) });

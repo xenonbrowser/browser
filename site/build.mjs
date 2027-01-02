@@ -26,11 +26,11 @@ export { DESIGN_FILES, designFile, designRoot, normalizeIntakeOrigin, splitPage 
 /**
  * Whether the commit at HEAD in `siteDir`'s checkout changed what the site builds from: the site itself, including the
  * package.json that pins @xenonbrowser/design, and the repository's pnpm lockfile and workspace, which hold that pin's
- * resolution. A failed diff, such as a shallow clone without HEAD^, counts as changed.
+ * resolution, and the script that installs pnpm. A failed diff, such as a shallow clone without HEAD^, counts as changed.
  */
 export function siteChanged(siteDir) {
-  return spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", ".", "../pnpm-lock.yaml", "../pnpm-workspace.yaml"],
-    { cwd: siteDir }).status !== 0;
+  return spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", ".", "../pnpm-lock.yaml", "../pnpm-workspace.yaml",
+    "../scripts/install-pnpm.mjs"], { cwd: siteDir }).status !== 0;
 }
 
 export function build(output, options = {}) {

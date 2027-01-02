@@ -26,9 +26,14 @@ function lockError(file, name, spec, resolved) {
   // pnpm adds the hash of a package's local patch to its version.
   const value = k => dep?.match(new RegExp("^        " + k + ": (.+?)(?:\\(patch_hash=\\w+\\))?$", "m"))?.[1];
   if (value("specifier") !== spec || value("version") !== resolved) return "inconsistent pnpm lockfile";
-  const entry = blocks(doc?.split(/^packages:/m)[1]?.split(/^snapshots:/m)[0], 2)
-    .find(b => key(b.split("\n")[0]) === name + "@" + resolved);
-  if (!/integrity: sha512-[A-Za-z0-9+/]{86}==/.test(entry ?? "")) return "missing pnpm integrity";
+  const [entries, snapshots] = (doc?.split(/^packages:/m)[1] ?? "").split(/^snapshots:/m);
+  // pnpm itself is a native program in one package per platform, which its snapshot lists.
+  const platforms = name === "pnpm" ? [...new Set(snapshots?.match(/@pnpm\/exe\.[\w-]+/g))] : [];
+  if (name === "pnpm" && !platforms.length) return "missing pnpm platform packages";
+  for (const id of [name, ...platforms]) {
+    const entry = blocks(entries, 2).find(b => key(b.split("\n")[0]) === id + "@" + resolved);
+    if (!/integrity: sha512-[A-Za-z0-9+/]{86}==/.test(entry ?? "")) return "missing pnpm integrity for " + id;
+  }
 }
 
 function npmPins(file, add) {
@@ -127,7 +132,11 @@ function inventory() {
   }
   if (xcode.size) add({ id: "xcode", source: "https://developer.apple.com/xcode/", current: [...xcode].join(","),
     error: xcode.size > 1 ? "inconsistent Xcode pins" : undefined });
-  if (paths.includes(".node-version")) add({ id: "node", current: read(".node-version").trim(), source: "https://nodejs.org" });
+  if (paths.includes(".node-version")) {
+    const current = read(".node-version").trim();
+    add({ id: "node", current, source: "https://nodejs.org",
+      error: version.test(current) ? undefined : "unsupported Node version " + current });
+  }
   if (paths.includes("rust-toolchain.toml")) add({ id: "rust", current: read("rust-toolchain.toml").match(/channel = "(.*?)"/)?.[1],
     source: "https://static.rust-lang.org" });
   for (const [id, tool] of Object.entries(releases)) {
