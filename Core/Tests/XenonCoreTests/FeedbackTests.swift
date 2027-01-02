@@ -116,8 +116,15 @@ final class FeedbackTests: XCTestCase {
                            ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
         }
         let access = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-        let defaults = access.first { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults" }
-        XCTAssertEqual(defaults?["NSPrivacyAccessedAPITypeReasons"] as? [String], ["CA92.1"])
+        let reasons = try access.map {
+            (try XCTUnwrap($0["NSPrivacyAccessedAPIType"] as? String),
+             try XCTUnwrap($0["NSPrivacyAccessedAPITypeReasons"] as? [String]))
+        }
+        XCTAssertEqual(Dictionary(reasons, uniquingKeysWith: +), [
+            "NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
+            "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"],
+            "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"]
+        ])
     }
 
     func testPageContextRespectsSiteSharingAndPrivateTabPrivacy() {
