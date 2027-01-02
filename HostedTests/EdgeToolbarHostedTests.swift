@@ -338,9 +338,8 @@ final class EdgeToolbarHostedTests: HostedView {
         try await host.load(page)
         let tab = try XCTUnwrap(host.browser.tabManager.selectedTab)
         // A slow page has not laid itself out for its new size when the capture begins.
-        try await holdNextResize(in: XCTUnwrap(tab.loadedWebView))
+        try await holdPage(XCTUnwrap(tab.loadedWebView), of: page)
         let window = try host.mount(.browser, variant: portrait)
-        try await awaitCondition("Page held") { page.count("/hold") == 1 }
         try await report(in: window)
         try await capture("Whole Page", in: window) {
             try await awaitCondition("Capture begun") { tab.screenshotID != nil }

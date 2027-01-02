@@ -5,15 +5,18 @@ import XCTest
 import XenonCore
 
 extension HostedView {
-    /// Block the next resize on the panel fixture’s /hold response.
-    func holdNextResize(in web: WKWebView) async throws {
+    /// Stops the page on the panel fixture’s /hold response, so that it draws nothing until that answers. A handler for
+    /// the page's next resize would stop it too late: WebKit can draw the new size first.
+    func holdPage(_ web: WKWebView, of site: LocalPageFixture) async throws {
+        let held = site.count("/hold")
         _ = try await web.evaluateJavaScript("""
-            addEventListener('resize', () => {
+            setTimeout(() => {
               const request = new XMLHttpRequest();
               request.open('GET', '/hold', false);
               request.send();
-            }, { once: true }); 0
+            }); 0
             """)
+        try await awaitCondition("Page held") { site.count("/hold") == held + 1 }
     }
 }
 
@@ -78,26 +81,24 @@ final class ViewportHostedTests: HostedView {
                 && abs(red * 255 - 16) < 1
         }
         for (index, size) in [HostedSize.duoInner, HostedSize.duoOuter].enumerated() {
-            try await holdNextResize(in: web)
             if index == 1 {
                 tab.snapshots.holdPage(of: web)
                 XCTAssertTrue(tab.snapshots.showHeldPage(over: web, live: true))
             }
+            try await holdPage(web, of: site)
             tab.noteFolding()
             window.frame.size = size
             window.layoutIfNeeded()
-            try await awaitCondition("Resize handler blocked") { site.count("/hold") == index + 1 }
             let points = [center, CGPoint(x: size.width - 12, y: size.height / 2)]
             for point in points {
                 let hit = try XCTUnwrap(pane.hitTest(point, with: nil))
                 XCTAssertFalse(hit.isDescendant(of: web), "A fold must intercept taps on the old layout")
                 XCTAssertEqual(hit.frame, pane.bounds)
             }
-            for pixel in try await windowPixels(window, at: points) {
-                XCTAssertEqual(pixel.red, 16, accuracy: 2, "Old page visible during fold")
-                XCTAssertEqual(pixel.green, 24, accuracy: 2)
-                XCTAssertEqual(pixel.blue, 32, accuracy: 2)
-            }
+            // The held page cannot draw, so only the cover can turn the window to the background colour.
+            _ = try await windowPixels(window, at: points, matching: { pixels in
+                pixels.allSatisfy { abs($0.red - 16) <= 2 && abs($0.green - 24) <= 2 && abs($0.blue - 32) <= 2 }
+            })
             if expire {
                 try await awaitCondition("Two-second fold deadline armed") { clock.deadlines.contains(.seconds(2)) }
                 clock.advance()
