@@ -83,11 +83,12 @@ earlier release's commit, run `pnpm install` and rerun the site tests. Either wa
 `vercel.json` deploys `site/` as its own Vercel project, with `site` as the project's root directory: it runs the
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
 only this site's own scripts, styles, images, media and fonts. It installs the
-pinned packages with the repository's pnpm version, and skips a build (`node build.mjs --ignore`) when a push changes
-neither `site/` nor the repository's pnpm lockfile or workspace, and the changelog it serves already lists every
-release with the same notes, distribution, selected build and publication date. Only a production build asks GitHub
-for that comparison: a preview whose push left those files alone is skipped without a request, because every pull
-request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
+pinned packages with the repository's pnpm version, which `scripts/install-pnpm.mjs` downloads and [checks against the
+lockfile](../Docs/tool-updates.md#node-and-pnpm), and skips a build (`node build.mjs --ignore`) when a push changes
+neither `site/`, that script nor the repository's pnpm lockfile or workspace, and the changelog it serves already
+lists every release with the same notes, distribution, selected build and publication date. Only a production build
+asks GitHub for that comparison: a preview whose push left those files alone is skipped without a request, because
+every pull request, agent branch and merge queue entry asking uses up GitHub's limit for requests without a token.
 
 Set `XENON_PUBLIC_FEED` to `https://relay.maudeco.de/changelog/v1/xenon` in Vercel production
 and the protected `testflight` environment. The [public Pipeline changelog](../Docs/releasing.md#switching-distribution-consumers)

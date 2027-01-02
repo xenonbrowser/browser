@@ -54,9 +54,29 @@ There is no repository cron, bot installation or write token.
 - Add binary releases to `scripts/pinned-releases.cjs` with release tag, asset, SHA-256 and binary path.
   Proposals require an unambiguous upstream asset digest and run the verified installer. XcodeGen also
   regenerates the project. Keep project.yml's xcodeVersion at 16.0 pending project settings review.
-  Node, Rust and Xcode toolchain changes require manual runner checks. Verify Xcode on signing and CI images.
+  Rust and Xcode toolchain changes require manual runner checks, as does [Node](#node-and-pnpm). Verify Xcode on signing and CI images.
 - Hand-selected trademark artwork has no release pin. Record its origin, licence and reviewed file SHA-256
   in `scripts/update-policy.json`. Check the original artwork and attribution before changing a digest.
   For a new manifest format add discovery and validation in `scripts/tool-updates-inventory.cjs`, release
   selection in `scripts/tool-updates.cjs` and regeneration in `scripts/tool-updates-proposal.cjs`.
   Exercise it offline with `node --test scripts/tool-updates.test.cjs`.
+
+## Node and pnpm
+
+**Node.** `.node-version` holds one full release, such as `26.15.1`, so every CI job of a commit runs the same Node.
+`pnpm tool-updates --verify` refuses a major or a range. To bump it, read the newest LTS release in the `node` row of
+`pnpm tool-updates` (held, so nothing proposes it), write that version to `.node-version` by hand and open a PR. That
+file runs every CI suite. Stay on the same major until all runners support the next one.
+
+Vercel offers Node majors only. The site builds on the newest release of the major in its Vercel project settings,
+whatever `.node-version` says. Change that setting together with the major here.
+
+**pnpm.** `packageManager` in `package.json` names the version and `pnpm-lock.yaml` pins its bytes: an integrity for
+`pnpm` and for the native program of each platform, `@pnpm/exe.<platform>`. `pnpm tool-updates --verify` requires all of
+them. Leave `packageManager` without a hash, because pnpm 12 ignores one there.
+
+- Vercel installs through `scripts/install-pnpm.mjs`. It downloads the platform's program, refuses it unless its
+  SHA-512 matches the lockfile and runs no install script.
+- CI installs through `pnpm/action-setup`. It installs a first pnpm from its own lockfile, whose `pnpm self-update`
+  refuses a version without a valid npm registry signature. The signing keys are part of that first pnpm. Check this
+  again when the action's pinned commit changes.
