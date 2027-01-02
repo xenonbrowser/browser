@@ -25,9 +25,11 @@ for (const [bundle, folder] of Object.entries({ app: "XenonApp/Resources/PageScr
 test("PageActivity reports retargeted closed-shadow edits once without field text and resets on pagehide", () => {
   const listeners = new Map();
   const messages = [];
+  const timers = [];
   class FakeMediaElement {}
   const context = vm.createContext({
     Uint32Array,
+    setTimeout: timer => timers.push(timer),
     crypto: {
       getRandomValues(target) {
         target.set([1, 2, 3, 4]);
@@ -71,10 +73,12 @@ test("PageActivity reports retargeted closed-shadow edits once without field tex
   dispatch("input", { target: textarea, data: secret, composedPath: () => [textarea] });
   assert.equal(messages.length, 1);
 
-  // Navigating away clears protection; bfcache restoration restores it once.
+  // Navigating away clears protection; bfcache restoration restores it once, after Xenon has heard of the commit.
   dispatch("pagehide");
   assert.deepEqual(messages[1], { frame: messages[0].frame, active: false });
   dispatch("pageshow");
+  assert.equal(messages.length, 2);
+  timers.splice(0).forEach(timer => timer());
   assert.deepEqual(messages[2], { frame: messages[0].frame, active: true });
   assert.equal(messages.length, 3);
 });

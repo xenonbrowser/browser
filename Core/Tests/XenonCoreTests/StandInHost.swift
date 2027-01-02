@@ -73,6 +73,7 @@ final class StandInHost: BrowserTabHost {
         return window?.siteSettings(for: page, in: tab) ?? SiteSettings()
     }
     var layout: ToolbarLayout { window?.layout ?? .compact }
+    var folds: Bool { window?.folds == true }
     var usesDesktopWhenWide: Bool { window?.usesDesktopWhenWide == true }
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) { window?.rememberDarkPage(choice, for: page, in: tab) }
     func rememberLocation(_ allowed: Bool, for page: URL?, in tab: BrowserTab) { window?.rememberLocation(allowed, for: page, in: tab) }

@@ -78,10 +78,66 @@ final class BrowserFlowHostedTests: HostedView {
 
         window = try host.mount(.browser, variant: .init(size: HostedSize.duoOuter))
         try await awaitCondition("Folded") { host.browser.layout == .compact }
-        XCTAssertTrue(tab.isDesktopSite, "Folding keeps the page it has")
-        guard await completedNavigation(of: tab, action: { tab.load(url) }) else { return }
-        XCTAssertEqual(tab.isDesktopSite, BrowserTab.prefersDesktopSite)
+        try await awaitCondition("The folded device's own layout") { tab.finished && tab.isDesktopSite == BrowserTab.prefersDesktopSite }
         XCTAssertEqual(page.userAgents("/").last?.contains("Macintosh"), BrowserTab.prefersDesktopSite)
+    }
+
+    func testFoldingSwitchesEachPageToTheLayoutChosenForThatDisplay() async throws {
+        let host = try await HostedBrowser(in: self)
+        let browser = host.browser, tab = try XCTUnwrap(browser.tabManager.selectedTab)
+        let page = try LocalPageFixture { _ in ("text/html", Data("<title>Article</title><input>".utf8)) }
+        let url = try page.url()
+        // The same two answers on every simulator: an iPad asks for desktop pages by itself.
+        browser.privacy.updateSite(for: url, in: tab) { ($0.desktop, $0.desktopUnfolded) = (false, true) }
+        let unfolded = HostedVariant(size: HostedSize.duoInner), folded = HostedVariant(size: HostedSize.duoOuter)
+        func asksForDesktop(_ path: String = "/") -> Bool? { page.userAgents(path).last?.contains("Macintosh") }
+        try host.mount(.browser, variant: unfolded)
+        try await host.load(page)
+        XCTAssertEqual(asksForDesktop(), true)
+
+        guard await completedNavigation(of: tab, action: { browser.layout = .compact }) else { return }
+        XCTAssertEqual(asksForDesktop(), false, "Folding brings back the mobile website")
+        XCTAssertFalse(tab.isDesktopSite)
+        try host.mount(.browser, variant: folded)
+        guard await completedNavigation(of: tab, action: { browser.layout = .wide }) else { return }
+        XCTAssertEqual(asksForDesktop(), true, "Opening brings the desktop website again")
+        try host.mount(.browser, variant: unfolded)
+
+        // The page before this one was asked for on the other display.
+        guard await completedNavigation(of: tab, action: { tab.load(url.appending(path: "next")) }) else { return }
+        guard await completedNavigation(of: tab, action: { browser.layout = .compact }) else { return }
+        try host.mount(.browser, variant: folded)
+        XCTAssertEqual(asksForDesktop("/next"), false)
+        tab.goBack()
+        try await awaitCondition("Back shows the mobile website") { tab.url == url && tab.finished && asksForDesktop() == false }
+
+        // A tab behind this one follows when it comes forward.
+        let other = browser.tabManager.newTab()
+        try host.mount(.browser, variant: unfolded)
+        XCTAssertTrue(tab.finished, "A hidden tab waits")
+        guard await completedNavigation(of: tab, action: { browser.tabManager.select(tab) }) else { return }
+        XCTAssertEqual(asksForDesktop(), true)
+        browser.tabManager.close(other)
+
+        let view = try XCTUnwrap(tab.loadedWebView), loads = page.count("/")
+        _ = try await view.evaluateJavaScript("""
+            const field = document.querySelector('input');
+            field.value = 'draft';
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            """)
+        try await rendered("the edit reached the tab") { !tab.canEvictPage }
+        browser.layout = .compact
+        XCTAssertTrue(tab.finished, "Folding never throws away typed text")
+        XCTAssertTrue(tab.isDesktopSite)
+        guard await completedNavigation(of: tab, action: { tab.load(url.appending(path: "next")) }) else { return }
+        XCTAssertFalse(tab.isDesktopSite)
+        guard await completedNavigation(of: tab, action: { tab.goBack() }) else { return }
+        try await rendered("the kept page still holds the edit") { !tab.canEvictPage }
+        let draft = try await view.callAsyncJavaScript("await new Promise(done => setTimeout(done, 50)); return document.querySelector('input').value",
+                                                       contentWorld: .defaultClient)
+        XCTAssertEqual(draft as? String, "draft", "Neither does going back to it")
+        XCTAssertTrue(tab.finished && tab.isDesktopSite)
+        XCTAssertEqual(page.count("/"), loads)
     }
 
     func testAllSitesAsksForDesktopInEveryUnfoldedTabAndTurnsOnTheDefault() async throws {

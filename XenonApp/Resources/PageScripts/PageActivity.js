@@ -25,5 +25,6 @@
     }, true);
   }
   addEventListener('pagehide', () => report(false));
-  addEventListener('pageshow', () => report());
+  // Back can show this document again before Xenon hears that it replaced the last one.
+  addEventListener('pageshow', () => setTimeout(report));
 }

@@ -1373,7 +1373,9 @@ final class BrowserStore {
 
     let profile: Profile
     /// The layout the whole window uses, for tabs without a pane too. The root view keeps it current.
-    var layout = ToolbarLayout.compact
+    var layout = ToolbarLayout.compact {
+        didSet { if layout != oldValue { tabManager.displayedTabs.forEach { $0.followWindowLayout() } } }
+    }
     var hasPendingUpdate: Bool { profile.updates.owesNotes || !profile.updates.highlights.isEmpty }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
@@ -2050,7 +2052,7 @@ final class BrowserStore {
         guard abs(new - last) >= 10 else { return hingeAngle = last }
         hingeAngle = new
         DiagnosticLog.record("hinge \(Int(last)) -> \(Int(new))")
-        for tab in [tabManager.selectedTab, tabManager.splitTab].compactMap({ $0 }) { tab.noteFolding() }
+        for tab in tabManager.displayedTabs { tab.noteFolding() }
     }
 
     func makeTab(
@@ -2342,6 +2344,7 @@ extension BrowserStore: BrowserTabHost {
     }
 
     func siteSettings(for page: URL?, in tab: BrowserTab?) -> SiteSettings { privacy.site(for: page, in: tab) }
+    var folds: Bool { profile.flag(BrowserWindow.foldsKey) }
     var usesDesktopWhenWide: Bool { profile.flag(DesktopSites.allSitesKey) }
 
     func rememberDarkPage(_ choice: Bool?, for page: URL?, in tab: BrowserTab) {

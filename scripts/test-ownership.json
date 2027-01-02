@@ -627,6 +627,7 @@
     "desktopOffer": [
       "XenonTests/BrowserFlowHostedTests/testUnfoldedDuoOffersDesktopForOneSiteAndKeepsFoldedVisitsOnTheStandardLayout",
       "XenonTests/BrowserFlowHostedTests/testAllSitesAsksForDesktopInEveryUnfoldedTabAndTurnsOnTheDefault",
+      "XenonTests/BrowserFlowHostedTests/testFoldingSwitchesEachPageToTheLayoutChosenForThatDisplay",
       "XenonTests/SettingsHostedTests/testPrivateWebsiteLayoutChoicesStayOutOfSavedSettings"
     ],
     "earlySites": [

@@ -157,6 +157,7 @@ final class TabReaderController: TabController {
             }
             guard document == tab.documents else { return }
             changingReader = false
+            if wasReading { tab.followWindowLayout() }
             readerUnavailable = !automatically && !wasReading && !isReader && departure == tab.departures && !tab.isPrivateLocked()
             if isReader != wasReading, !tab.isPrivateLocked(), tab.isDisplayedInWindow() { haptics?.play(.tap) }
             if resumesTranslation && translator.translation.request == nil { translator.toggleTranslation() }
