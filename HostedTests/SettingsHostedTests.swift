@@ -964,7 +964,12 @@ final class SettingsHostedTests: HostedView {
         let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, fastMotion: true))
         try await press("Settings", in: window)
         try await settledElement("Full Screen", in: window)
+        let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController)
         try await press("Full Screen", in: window)
+        try await awaitCondition("both halves") {
+            XCTAssertNotEqual(sheet.transitionCoordinator?.isAnimated, true, "The sheet must not slide away first")
+            return self.accessible("Close", in: window) != nil
+        }
         try await settledElement("Exit Full Screen", in: window)
         try await press("Haptics", in: window)
         let page = try await settledElement("Try Haptics", in: window)

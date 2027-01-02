@@ -19,14 +19,16 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(page.appears())
         func pull(_ handle: XCUIElement, by distance: CGFloat) {
             handle.waitForRest()
-            let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+            // Slowly and beside the handle, where iPadOS would move the window instead.
+            let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: -70, dy: 10))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: 120, thenHoldForDuration: 0.3)
         }
         let row = app.buttons["Haptics"].firstMatch
         pull(app.buttons["Full Screen"], by: -80)
         row.waitForFrame { $0.maxX < page.frame.minX }
         attachScreenshot(named: "Full Screen Settings")
-        pull(app.buttons["Exit Full Screen"], by: 200)
+        pull(app.buttons["Exit Full Screen"], by: 140)
         XCTAssertTrue(app.buttons["Full Screen"].appears(), "A pull down must bring the sheet back")
         XCTAssertFalse(row.exists, "The sheet shows one page at a time")
         XCTAssertTrue(page.exists, "The sheet must keep the page")

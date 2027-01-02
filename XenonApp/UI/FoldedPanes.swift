@@ -118,7 +118,8 @@ final class PaneFold {
         haptics?.play(.tap)
         isExpanded = !isSpread
         keep()
-        settle()
+        // Saved in the same update as the swap, the choice would bring an animation that slides the sheet away.
+        Task { settle() }
     }
 
     func remember(_ kept: Kept) {
