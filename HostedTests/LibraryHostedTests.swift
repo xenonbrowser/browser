@@ -475,7 +475,8 @@ final class LibraryHostedTests: HostedView {
         let (host, _) = try await folders()
         let shown = BrowserSheet.Presentation(destination: .bookmarks, tab: nil)
         func library(spread: Bool) throws -> UIWindow {
-            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, spread: spread))
+            try host.mount(LibraryView(presentation: .constant(shown), showing: shown, spread: spread),
+                           variant: .init(size: HostedSize.duoInnerLandscape))
         }
         var window = try library(spread: false)
         try await press("News", in: window)

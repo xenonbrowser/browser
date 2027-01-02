@@ -996,6 +996,25 @@ final class SettingsHostedTests: HostedView {
         try await settledElement("Full Screen", in: relaunched)
     }
 
+    /// Both halves share one surface, and iOS puts a plain color over it behind a page that opens from another.
+    func testAPageOpenedBesideTheListKeepsTheSurfaceOfBoth() async throws {
+        let host = try await HostedBrowser(in: self) {
+            $0.defaults.set("handle,settings", forKey: ToolbarButton.key)
+            $0.defaults.set(try JSONEncoder().encode(PaneFold.Kept(isExpanded: true)), forKey: PaneFold.Kept.key)
+        }
+        let window = try host.mount(.browser, variant: .init(size: HostedSize.padLandscape, style: .dark))
+        try await press("Settings", in: window)
+        try await press("Toolbars & Menus", in: window)
+        try await settledElement("Contextual Buttons", in: window)
+        let edge = [120, window.bounds.midY].map { CGPoint(x: window.bounds.maxX - 4, y: $0) }
+        let surface = try await windowPixels(window, at: edge)
+        try await press("Contextual Buttons", in: window)
+        try await awaitNoElement("More Toolbar Buttons", in: window)
+        _ = try await windowPixels(window, at: edge) { now in
+            zip(now, surface).allSatisfy { abs($0.red - $1.red) + abs($0.green - $1.green) + abs($0.blue - $1.blue) < 6 }
+        }
+    }
+
     // Exercise the real sheet and its inset list, including the lazy rows below the fold.
     private func visit(_ name: String) async throws -> (UIWindow, CGRect) {
         let host = try await HostedBrowser(in: self) { $0.defaults.set("handle,settings", forKey: ToolbarButton.key) }

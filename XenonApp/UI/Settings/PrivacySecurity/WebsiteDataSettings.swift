@@ -64,6 +64,7 @@ struct WebsiteDataSettings: View {
                 .disabled(removing)
                 .settingsPage(host)
             }
+            .environment(\.isPaneRoot, false)
         }
         .task {
             if !loaded { await reload() }

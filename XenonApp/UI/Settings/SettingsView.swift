@@ -124,7 +124,9 @@ struct SettingsView: View {
             } page: {
                 NavigationStack(path: beside) {
                     destination(shown)
-                        .environment(\.isPaneRoot, !settings.fold.mirrorsSheet || settings.path.isEmpty)
+                        .environment(\.isPaneRoot, true)
+                        // The sheet shows the list until someone picks a page.
+                        .environment(\.mirrorsSheet, settings.fold.mirrorsSheet && !settings.path.isEmpty)
                         .navigationDestination(for: SettingsRoute.self) { destination($0) }
                 }
                 .id(shown)

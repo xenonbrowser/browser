@@ -484,7 +484,7 @@ extension EnvironmentValues {
     @Entry var pageClose: (() -> Void)?
     /// Set in both halves while the one in sight stands in for the sheet.
     @Entry var mirrorsSheet = false
-    /// The first page beside a list has nothing to go back to.
+    /// The first page beside a list has nothing to go back to, and the surface of both halves behind it.
     @Entry var isPaneRoot = false
 }
 
@@ -555,6 +555,8 @@ struct FoldedPanes<Choices: View, Page: View>: View {
         }
         .accessibilityAction(.escape, close)
         .paneGrip()
+        // A stack that opens at a later page can miss what that page asks for, and puts Back in the rail.
+        .statusClusterInCorner()
         // The first pull from the top edge is for the panes. iOS takes the next one.
         .defersSystemGestures(on: fold?.canExpand == true ? .top : [])
         .onAppear { fold?.panesAppeared() }

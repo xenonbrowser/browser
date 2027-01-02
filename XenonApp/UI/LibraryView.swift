@@ -32,7 +32,7 @@ struct LibraryView: View {
             FoldedPanes(sheetShows: .page, sheetHasSky: selection != .downloads, close: { dismiss() }) {
                 NavigationStack { names }
             } page: {
-                NavigationStack { chosen.statusClusterInCorner() }
+                NavigationStack { chosen.statusClusterInCorner().environment(\.isPaneRoot, true) }
             }
         } else {
             NavigationStack {

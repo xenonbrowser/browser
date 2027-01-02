@@ -90,6 +90,7 @@ private struct SettingsSurface: ViewModifier {
     @Environment(\.browserTheme) private var theme
     @Environment(\.pageClose) private var close
     @Environment(\.paneHalf) private var paneHalf
+    @Environment(\.isPaneRoot) private var isPaneRoot
 
     func body(content: Content) -> some View {
         content
@@ -100,8 +101,32 @@ private struct SettingsSurface: ViewModifier {
             }
             .formStyle(SettingsFormStyle(theme: theme))
             .scrollContentBackground(.hidden)
-            .background { if !overSky, paneHalf == nil { theme.settingsCanvas } }
+            .background {
+                if paneHalf == .page, !isPaneRoot {
+                    PaneCanvas()
+                } else if paneHalf == nil, !overSky {
+                    theme.settingsCanvas
+                }
+            }
             .modifier(SettingHelpPresenter())
+    }
+}
+
+/// The part of the window's canvas behind a page pushed in one half. iOS puts a plain color behind such a page, and not
+/// the surface that both halves share.
+private struct PaneCanvas: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserWindow) private var window
+
+    var body: some View {
+        GeometryReader { space in
+            let place = space.frame(in: .global)
+            theme.settingsCanvas
+                .frame(width: window.size.width, height: window.size.height)
+                .offset(x: -place.minX, y: -place.minY)
+        }
+        .clipped()
+        .ignoresSafeArea()
     }
 }
 
@@ -439,6 +464,7 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.pageClose) private var close
     @Environment(\.isPaneRoot) private var isPaneRoot
+    @Environment(\.mirrorsSheet) private var mirrorsSheet
     let page: SettingsPage
     @Binding var query: String
     @Binding var searching: Bool
@@ -448,7 +474,7 @@ private struct WebsiteSearch<Actions: View>: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                if !isPaneRoot {
+                if !isPaneRoot || mirrorsSheet {
                     BrowserControl(dismissing: "Back", symbol: "chevron.backward") { dismiss() }
                         .foregroundStyle(theme.ink)
                         .floatingBrowserControl(in: Circle())
