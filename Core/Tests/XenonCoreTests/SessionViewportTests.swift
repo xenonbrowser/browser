@@ -60,7 +60,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab)
+        let window = try showingPane(of: tab, in: browser)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
@@ -392,14 +392,15 @@ final class SessionViewportTests: BrowserSessionTestCase {
 
     /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band, or as the `lower`
     /// pane of a horizontal split, which has no band.
-    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true, lower: Bool = false,
-                             top: CGFloat? = nil) throws -> UIWindow {
+    private func showingPane(of tab: BrowserTab, in browser: BrowserStore, keepsBarsBelowTop: Bool = true,
+                             lower: Bool = false, top: CGFloat? = nil) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let band = top ?? (lower ? 0 : 82)
         window.rootViewController = UIHostingController(rootView:
             BrowserWebView(tab: tab, top: band, atWindowTop: !lower, keepsBarsBelowTop: keepsBarsBelowTop,
                            defaultZoom: 1, folded: true, onPinchClosed: {})
+                .environment(browser)
                 .defaultAppStorage(tab.defaults)
                 .ignoresSafeArea())
         window.isHidden = false
@@ -447,7 +448,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let local = try tallPage(pinned: true)
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab, keepsBarsBelowTop: keepsBarsBelowTop)
+        let window = try showingPane(of: tab, in: browser, keepsBarsBelowTop: keepsBarsBelowTop)
         defer { window.isHidden = true; window.rootViewController = nil }
         tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
         let scroll = view.scrollView
@@ -491,7 +492,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         let local = try tallPage(pinned: true)
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab)
+        let window = try showingPane(of: tab, in: browser)
         defer { window.isHidden = true; window.rootViewController = nil }
         tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
         let page = try local.url()
@@ -562,7 +563,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab)
+        let window = try showingPane(of: tab, in: browser)
         defer { window.isHidden = true; window.rootViewController = nil }
         tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
         let page = try local.url()
@@ -632,7 +633,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         await browser.privacy.prepareContentRules()
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab, keepsBarsBelowTop: false)
+        let window = try showingPane(of: tab, in: browser, keepsBarsBelowTop: false)
         window.layoutIfNeeded()
         let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
         tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
@@ -706,7 +707,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
         // A landscape phone has no portrait status band above the page; an 82pt band leaves less room above the
         // landscape keyboard's Done bar than the 44pt field itself.
         let topBand: CGFloat = scene.coordinateSpace.bounds.width > scene.coordinateSpace.bounds.height ? 0 : 82
-        let window = try showingPane(of: tab, top: topBand)
+        let window = try showingPane(of: tab, in: browser, top: topBand)
         let restoreKey = makingKey(window)
         defer { restoreKey() }
         let page = try local.url()
@@ -900,7 +901,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab, lower: true)
+        let window = try showingPane(of: tab, in: browser, lower: true)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
@@ -954,7 +955,7 @@ final class SessionViewportTests: BrowserSessionTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.tabManager.selectedTab)
         let view = tab.displayWebView()
-        let window = try showingPane(of: tab)
+        let window = try showingPane(of: tab, in: browser)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
