@@ -166,6 +166,8 @@ Retry the original run to reuse its snapshot and number. The notes revision bind
 selected source, tag, channel and previous build boundary. The private receipt freezes the rendered bytes.
 The verifier checks the actual signing export options and every probe and hashes the archive tree
 (relative names, symlink targets and file digests) before reporting the product to Pipeline and uploading.
+It also compares the bundled filter lists with the app's `FilterLists/downloads.json` and saves each list's address,
+rule count and SHA-256 in the private product evidence. Commits and evidence older than that record have none.
 Compare the returned receipt with the private product evidence. When Apple already has the upload, rerun
 the original reservation to resume processing without compiling it again. Recover missing private evidence
 from that run's outputs only. If verification succeeded but the upload never began, preserve that snapshot

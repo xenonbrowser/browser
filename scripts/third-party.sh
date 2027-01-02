@@ -143,30 +143,51 @@ while package=$(manifest "packages.$index.package" 2>/dev/null); do
 done
 [ "$index" -gt 0 ] || missing scripts/third-party.json
 
-# Downloads a list and keeps the copy that `valid` accepts. Development can go on with the last good copy, but a release
-# never ships one: nothing says how old it is.
+# Downloads the list at a manifest key and keeps the copy that passes: `counter` finds it well formed, with at least
+# `minRules` rules. Development can go on with the last good copy, but a release never ships one: nothing says how old it
+# is. The lists change daily, so the log and downloads.json say which bytes this build took.
+accepted() { rules=$("$counter" "$1") && [ "$rules" -ge "$floor" ]; }
+separator=
+printf '[' >"$work/downloads.json"
 download() {
-    valid=$1 name=$2 address=$3 saved=$4
+    counter=$1 key=$2 saved=$3 rules=
+    name=$(manifest "$key.name")
+    address=$(manifest "$key.address")
+    floor=$(manifest "$key.minRules") || { echo "error: $name needs minRules in scripts/third-party.json" >&2; exit 1; }
     if curl -q -fsSL --proto '=https' --retry 3 --retry-all-errors --max-time 30 -o "$work/list" "$address" &&
-        "$valid" "$work/list"; then
+        accepted "$work/list"; then
         mv "$work/list" "$saved"
-    elif [ "${CONFIGURATION:-}" = Release ]; then
-        echo "error: $name has no valid download, and a release cannot use a cached copy" >&2
-        exit 1
-    elif "$valid" "$saved"; then
-        echo "warning: Using cached $name" >&2
     else
-        echo "error: $name has no valid download or cached copy" >&2
-        exit 1
+        problem="has no valid download"
+        [ -z "$rules" ] || problem="has a download with $rules rules, below its minimum of $floor"
+        if [ "${CONFIGURATION:-}" = Release ]; then
+            echo "error: $name $problem, and a release cannot use a cached copy" >&2
+            exit 1
+        elif accepted "$saved"; then
+            echo "warning: Using cached $name, which $problem" >&2
+        else
+            echo "error: $name $problem, and no valid cached copy" >&2
+            exit 1
+        fi
     fi
+    bytes=$(($(wc -c <"$saved")))
+    sha256=$(shasum -a 256 <"$saved")
+    sha256=${sha256%% *}
+    echo "$name: $address, $bytes bytes, $rules rules, sha256 $sha256"
+    /usr/bin/plutil -extract "$key" json -o "$work/entry" scripts/third-party.json
+    /usr/bin/plutil -insert bytes -integer "$bytes" "$work/entry"
+    /usr/bin/plutil -insert rules -integer "$rules" "$work/entry"
+    /usr/bin/plutil -insert sha256 -string "$sha256" "$work/entry"
+    { printf '%s' "$separator"; cat "$work/entry"; } >>"$work/downloads.json"
+    separator=,
 }
 
-# The default lists ship offline. Runtime and build read the same catalog.
-valid_list() {
+# The default lists ship offline. Runtime and build read the same catalog. Prints the number of rules in a valid list.
+list_rules() {
     [ -s "$1" ] && LC_ALL=C awk '
         NR == 1 && !/^(!?\[Adblock[^]]*\]|! (Title|Checksum): .+)/ { exit }
-        /^[[:space:]]*[^![:space:][]/ { rule = 1; exit }
-        END { exit !rule }
+        /^[[:space:]]*[^![:space:][]/ { rules++ }
+        END { if (!rules) exit 1; print rules }
     ' "$1"
 }
 
@@ -178,7 +199,7 @@ bundle_filters() {
         /usr/bin/plutil -extract filters json -o "$resources/catalog.json" scripts/third-party.json
     else
         # Only verification has Node. Once the records match, the loop below checks the packaged defaults.
-        node "$(dirname "$0")/check-filter-catalog.mjs" "$resources/catalog.json"
+        node "$(dirname "$0")/check-filter-catalog.mjs" "$2"
     fi
     count=$(manifest filters)
     index=0
@@ -190,38 +211,42 @@ bundle_filters() {
         name=$(manifest "$key.name")
         file="$resources/$id.txt"
         if [ "$1" = --copy ]; then
-            download valid_list "$name" "$(manifest "$key.address")" "$cache/$id.txt"
+            download list_rules "$key" "$cache/$id.txt"
             cp "$cache/$id.txt" "$file"
         fi
-        valid_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
+        list_rules "$file" >/dev/null || { echo "error: Invalid bundled $name" >&2; exit 1; }
     done
 }
-valid_domain_list() {
+
+domain_rules() {
     [ -s "$1" ] && LC_ALL=C awk '
         /^[[:space:]]*($|#)/ { next }
-        /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/ { domains++; next }
+        /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/ { rules++; next }
         /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/ { next }
         { bad = 1; exit }
-        END { exit (bad || domains == 0) }
+        END { if (bad || !rules) exit 1; print rules }
     ' "$1"
 }
 
 bundle_adult_sites() {
     id=$(manifest adultSites.id 2>/dev/null) || return 0
     name=$(manifest adultSites.name)
-    address=$(manifest adultSites.address)
     cache=.build/AdultSites
     file="$2/AdultSites.txt"
     if [ "$1" = --copy ]; then
         mkdir -p "$cache"
-        download valid_domain_list "$name" "$address" "$cache/$id.txt"
+        download domain_rules adultSites "$cache/$id.txt"
         cp "$cache/$id.txt" "$file"
     fi
-    valid_domain_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
+    domain_rules "$file" >/dev/null || { echo "error: Invalid bundled $name" >&2; exit 1; }
 }
 bundle_filters "$@"
 bundle_adult_sites "$@"
-if [ "$1" = --copy ]; then exit 0; fi
+if [ "$1" = --copy ]; then
+    echo ']' >>"$work/downloads.json"
+    mv "$work/downloads.json" "$2/FilterLists/downloads.json"
+    exit 0
+fi
 
 cmp LICENSE "$2/LICENSE"
 if [ -f XenonApp/Resources/AdultSiteAdditions.txt ]; then

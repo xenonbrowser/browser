@@ -13,6 +13,7 @@ import git from "@maudecode/ci/lib/release.js";
 import { DESIGN_PIN_RE, SEMVER_RE, git as sourceGit } from "./lib/cli.mjs";
 import { buildFeatures, checkReportSigning, highlightSetting, inspect, releaseFeatures, usesPrivateCloud, withHighlights,
   writeCloudEntitlements } from "./lib/features.mjs";
+import { archivedLists } from "./lib/filter-lists.mjs";
 import { reportProduct, reserveBuild, verifyReservation, workflowBuild } from "./lib/pipeline-build.mjs";
 import { frozenNotes } from "./lib/pipeline-notes.mjs";
 import { checkProducts, inputDigest, readSavedReceipt, uploadIdentity, uploadReceipt, validateBuild, verifyInputs } from "./upload-receipts.mjs";
@@ -402,11 +403,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           .map(name => ({ name, signed: entitlements(join(plugins, name)) })),
         profile: ios.parsePlist(ios.system.exec("security", ["cms", "-D", "-i", join(app, "embedded.mobileprovision")])).Entitlements,
       });
+      const lists = archivedLists(app);
       if (archive.features) {
         const observed = inspect(app, archive.features.map(row => row.feature));
         const receipt = client && await reportProduct(client, archive, observed,
           ios.parsePlist(readFileSync(process.env.EXPORT_OPTIONS, "utf8")), join(temp, "Xenon.xcarchive"));
-        const products = checkProducts(archive, { inputs: archive.proof.inputs, observed, ...(receipt && { receipt }) });
+        const products = checkProducts(archive, { inputs: archive.proof.inputs, observed,
+          ...(lists && { lists }), ...(receipt && { receipt }) });
         ios.record(output, { products: Buffer.from(JSON.stringify(products)).toString("base64") });
       }
       // JSON keeps the text on the one line that an output has. testflight-archive.yml reads it with fromJSON.
