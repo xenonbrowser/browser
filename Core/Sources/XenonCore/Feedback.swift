@@ -707,7 +707,7 @@ public final class XenonFeedbackStore {
         reports: FeedbackReports? = nil
     ) {
         self.reports = reports
-        let client = endpoint.map { FeedbackClient(endpoint: $0, transport: transport) }
+        let client = endpoint.map { FeedbackClient(endpoint: $0, transport: FeedbackClient.anonymous(transport)) }
         self.client = client
         self.attestor = client.map {
             FeedbackAttestor(device: device, client: $0, keyStore: UserDefaultsFeedbackKeyStore(defaults: defaults))

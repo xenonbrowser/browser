@@ -3,8 +3,8 @@ import FeedbackIntakeClient
 import Foundation
 
 extension FeedbackClient {
-    /// Feed and relay requests carry one fixed identity, never the app build, the CFNetwork or
-    /// Darwin version, or the device's languages, so headers can't narrow a bucket to one report.
+    /// Every feedback request carries one fixed identity, never the app build, the CFNetwork or
+    /// Darwin version, or the device's languages, so headers can't tie a request to a device or a report.
     public static func anonymous(_ transport: @escaping Transport) -> Transport {
         { request in
             var request = request
