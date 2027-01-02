@@ -22,6 +22,9 @@ until the owner releases it. Completing the prerequisites does not change that.
   library. Leave Xcode's SourcePackages folder in its default location under DerivedData. The Swift package
   dependency is limited to macOS for package tests. Check the linker settings, assets, credits, permission
   wording and [associated domains](signing.md#associated-domains) when retiring the flag.
+- Before the `sync` flag leaves Dev, review `ITSAppUsesNonExemptEncryption` in `Config/Info.plist` with the owner
+  (XEN-767). Sync adds its own encryption to shipped builds. See
+  [Encryption declaration](releasing.md#encryption-declaration).
 
 ### Check a release candidate
 
