@@ -31,6 +31,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - name: Reconcile the selected observer and verify the served manifest
         env:
           XENON_PUBLIC_FEED: ${{ vars.XENON_PUBLIC_FEED }}

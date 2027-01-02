@@ -132,7 +132,12 @@ jobs:
       build_intent: ${{ inputs.build_intent }}
       internal-only: false
       verify-project: true
-    secrets: inherit
+    secrets:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
 
   release:
     name: Publish release notes
@@ -148,6 +153,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
+        with: { cache: '' }
       - if: ${{ !inputs.rebuild }}
         uses: MaudeCode/.github/actions/release-tag@fb2e3002b0921785a463c2ceb1e20b6d176f731d
         with:

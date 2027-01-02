@@ -1,5 +1,11 @@
 name: Set up CI tools
 description: Install the pinned suite router and test checks, then hold the tests to the test-audit rules.
+inputs:
+  cache:
+    description: >-
+      Package manager cache to restore. Pass '' in a job that can read release secrets, so that pnpm downloads each
+      package and checks it against the lockfile.
+    default: pnpm
 runs:
   using: composite
   steps:
@@ -7,7 +13,7 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .node-version
-        cache: pnpm
+        cache: ${{ inputs.cache }}
     - shell: bash
       run: pnpm install --frozen-lockfile
     - shell: bash
