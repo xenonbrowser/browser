@@ -351,12 +351,22 @@ final class SettingsHostedTests: HostedView {
         return try host.mount(.settings(page), variant: .init(size: HostedSize.padPortrait, textSize: text))
     }
 
+    // Keep space above the row free of other help buttons, which can force a side placement.
+    private func helpRow(_ title: String, variant: HostedVariant, spaceAbove: CGFloat = 0) async throws -> UIWindow {
+        let host = try await HostedBrowser(in: self)
+        return try host.mount(Form {
+            settingToggle(title, isOn: .constant(false), "About this setting")
+                .padding(.top, spaceAbove)
+        }.settingsPage("Settings"), variant: variant)
+    }
+
     func testSettingHelpPointsDownWhenThereIsRoomAbove() async throws {
-        let window = try await settings(.websiteSettings)
-        let button = try await requireElementScrolling("About Scroll Bounce", in: window)
+        let title = SettingsPage.Control.scrollBounce
+        let window = try await helpRow(title, variant: .init(size: HostedSize.padPortrait), spaceAbove: 200)
+        let button = try await settledElement("About " + title, in: window) { self.isHittable($0, in: window) }
         let source = button.accessibilityFrame
         XCTAssertTrue(HostedAccessibility.activate(button))
-        let body = try await help("spring back", in: window)
+        let body = try await help("About this setting", in: window)
         let scroll = try await reader(for: body, in: window)
         let frame = scroll.convert(scroll.bounds, to: window.screen.coordinateSpace)
         XCTAssertLessThanOrEqual(frame.maxY, source.minY)
@@ -421,11 +431,8 @@ final class SettingsHostedTests: HostedView {
     }
 
     func testAccessibilityTextKeepsTheHelpLabelAboveItsSwitch() async throws {
-        let host = try await HostedBrowser(in: self)
         let title = SettingsPage.Control.excludeAdultSites
-        let window = try host.mount(Form {
-            settingToggle(title, isOn: .constant(false), "About this setting")
-        }.settingsPage("Unrecorded Sites"), variant: .init(size: HostedSize.phone, textSize: .accessibilityExtraExtraExtraLarge))
+        let window = try await helpRow(title, variant: .init(size: HostedSize.phone, textSize: .accessibilityExtraExtraExtraLarge))
         let info = try await settledElement("About " + title, in: window)
         let toggle = try XCTUnwrap(elements(in: window) { $0 is UISwitch }.first as? UISwitch)
         let frame = toggle.convert(toggle.bounds, to: window.screen.coordinateSpace)
