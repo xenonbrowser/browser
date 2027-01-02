@@ -389,16 +389,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if ((pages || readFileSync("Config/Info.plist", "utf8").includes("<key>XenonHighlights</key>")) &&
           read("XenonHighlights") !== pages) throw new Error("Wrong highlight introductions in signed app");
       verifyPackage(join(app, "Changelog"), archive.proof, input);
+      const entitlements = path => ios.parsePlist(ios.system.exec("codesign", ["-d", "--entitlements", "-", "--xml", path]));
+      const plugins = join(app, "PlugIns");
+      // `restore` rewrites the app's file for a build with iCloud. Compare with the checkout, not the selected commit.
+      const [appFile, extension] = ["Xenon", "Extensions"].map(name =>
+        ios.parsePlist(readFileSync("Config/" + name + ".entitlements", "utf8")));
+      checkReportSigning(archive.snapshot, {
+        container: readFileSync("Config/Info.plist", "utf8").includes("<key>XenonReportCloudContainer</key>") ?
+          read("XenonReportCloudContainer") : "",
+        signed: entitlements(app), files: { app: appFile, extension },
+        extensions: readdirSync(plugins).filter(name => name.endsWith(".appex"))
+          .map(name => ({ name, signed: entitlements(join(plugins, name)) })),
+        profile: ios.parsePlist(ios.system.exec("security", ["cms", "-D", "-i", join(app, "embedded.mobileprovision")])).Entitlements,
+      });
       if (archive.features) {
-        if (usesPrivateCloud(archive.snapshot?.declared)) {
-          const entitlements = path => ios.parsePlist(ios.system.exec("codesign", ["-d", "--entitlements", "-", "--xml", path]));
-          const plugins = join(app, "PlugIns");
-          checkReportSigning(archive.snapshot, {
-            container: read("XenonReportCloudContainer"), signed: entitlements(app),
-            extensions: readdirSync(plugins).filter(name => name.endsWith(".appex")).map(name => entitlements(join(plugins, name))),
-            profile: ios.parsePlist(ios.system.exec("security", ["cms", "-D", "-i", join(app, "embedded.mobileprovision")])).Entitlements,
-          });
-        }
         const observed = inspect(app, archive.features.map(row => row.feature));
         const receipt = client && await reportProduct(client, archive, observed,
           ios.parsePlist(readFileSync(process.env.EXPORT_OPTIONS, "utf8")), join(temp, "Xenon.xcarchive"));

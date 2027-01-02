@@ -8,26 +8,76 @@ import { test } from "node:test";
 import { restoreNotes } from "./archive-notes.mjs";
 import { buildFeatures, checkReportSigning, mirrors } from "./lib/features.mjs";
 
-test("the profile may allow both environments but only the selected app may sign for Production CloudKit", () => {
-  const container = "iCloud.dev.kil.xenon";
-  const environment = "com.apple.developer.icloud-container-environment";
-  const identifiers = "com.apple.developer.icloud-container-identifiers";
-  const services = "com.apple.developer.icloud-services";
-  const base = { "com.apple.developer.web-browser": true };
-  const signed = { ...base, [identifiers]: [container], [environment]: "Production", [services]: ["CloudKit"] };
-  const profile = { ...signed, [environment]: ["Production", "Development"], [services]: "*" };
-  const verify = (changes, included = ["report_sync"]) =>
-    checkReportSigning({ included }, { signed, container, profile, extensions: [{}], ...changes });
-  for (const included of [["report_sync"], ["stats_sync"], ["report_sync", "stats_sync"]]) {
-    verify({}, included);
-    assert.throws(() => verify({ signed: base, container: "" }, included), /app signing/u);
-    assert.throws(() => verify({ extensions: [signed] }, included), /extension/u);
-    assert.throws(() => verify({ container: container + ".dev" }, included), /app signing/u);
-    assert.throws(() => verify({ signed: { ...signed, [environment]: "Development" } }, included), /app signing/u);
-    assert.throws(() => verify({ profile: { ...profile, [identifiers]: [container + ".dev"] } }, included), /profile/u);
+const cloudContainer = "iCloud.dev.kil.xenon";
+const cloudKeys = {
+  environment: "com.apple.developer.icloud-container-environment",
+  identifiers: "com.apple.developer.icloud-container-identifiers",
+  services: "com.apple.developer.icloud-services",
+};
+const browserKey = "com.apple.developer.web-browser";
+
+// A signed archive shaped like v1.11.0. `files` holds the entitlements files it was signed with, build variables included.
+function signedArchive(included = ["report_sync"]) {
+  const cloud = container => included.length ? { [cloudKeys.identifiers]: [container],
+    [cloudKeys.environment]: "Production", [cloudKeys.services]: ["CloudKit"] } : {};
+  const group = suffix => ({ "com.apple.security.application-groups": ["group.dev.kil.xenon" + suffix] });
+  const app = { "aps-environment": "production", "com.apple.developer.user-fonts": ["app-usage"],
+    "com.apple.developer.devicecheck.appattest-environment": "production", [browserKey]: true };
+  const signing = id => ({ "application-identifier": "TEAM." + id, "com.apple.developer.team-identifier": "TEAM",
+    "beta-reports-active": true, "get-task-allow": false });
+  return {
+    container: included.length ? cloudContainer : "",
+    files: { app: { ...app, ...group("$(APP_IDENTIFIER_SUFFIX)"), ...cloud("$(XENON_REPORT_SYNC_CONTAINER)") },
+      extension: group("$(APP_IDENTIFIER_SUFFIX)") },
+    signed: { ...app, ...group(""), ...cloud(cloudContainer), ...signing("dev.kil.xenon") },
+    extensions: ["OpenLink", "Widgets"].map(name =>
+      ({ name: name + ".appex", signed: { ...group(""), ...signing("dev.kil.xenon." + name) } })),
+    profile: { [browserKey]: true, [cloudKeys.identifiers]: [cloudContainer], [cloudKeys.services]: "*",
+      [cloudKeys.environment]: ["Production", "Development"] },
+  };
+}
+
+function signingError(change, included = ["report_sync"]) {
+  const archive = signedArchive(included);
+  change(archive);
+  try {
+    checkReportSigning({ included }, archive);
+  } catch (error) {
+    return error.message;
   }
-  verify({ signed: base, container: "" }, []);
-  assert.throws(() => verify({}, []), /Unexpected CloudKit app/u);
+}
+
+test("a signed archive carries only its entitlements files and the keys that signing adds", () => {
+  for (const included of [["report_sync"], ["stats_sync"], ["report_sync", "stats_sync"], []]) {
+    checkReportSigning({ included }, signedArchive(included));
+  }
+  for (const [key, change] of [
+    ["aps-environment", a => { a.signed["aps-environment"] = "development"; }],
+    [browserKey, a => { delete a.signed[browserKey]; }],
+    ["get-task-allow", a => { a.signed["get-task-allow"] = true; }],
+    ["com.apple.developer.associated-domains", a => { a.signed["com.apple.developer.associated-domains"] = []; }],
+    [cloudKeys.environment, a => { a.signed[cloudKeys.environment] = "Development"; }],
+    [cloudKeys.services, a => { delete a.signed[cloudKeys.services]; }],
+  ]) assert.equal(signingError(change), "Xenon.app is signed with the wrong entitlement: " + key);
+  for (const [key, value] of [[browserKey, true], ["get-task-allow", true], [cloudKeys.services, ["CloudKit"]],
+    ["com.apple.security.application-groups", ["group.dev.kil.xenon.dev"]]]) {
+    assert.equal(signingError(a => { a.extensions[1].signed[key] = value; }),
+      "Widgets.appex is signed with the wrong entitlement: " + key);
+  }
+});
+
+test("entitlements files cannot approve the wrong capabilities for distribution", () => {
+  const both = (key, value) => a => { a.files.app[key] = a.signed[key] = value; };
+  const everywhere = (key, value) => a => { a.files.extension[key] = value; for (const e of a.extensions) e.signed[key] = value; };
+  assert.match(signingError(both("aps-environment", "development")), /aps-environment/u);
+  assert.match(signingError(both(browserKey, false)), /web-browser/u);
+  assert.match(signingError(everywhere(browserKey, true)), /extension entitlement: com\.apple\.developer\.web-browser/u);
+  assert.match(signingError(everywhere(cloudKeys.services, ["CloudKit"])), /extension entitlement: .*icloud-services/u);
+  assert.match(signingError(both(cloudKeys.environment, "Development")), /Wrong CloudKit app signing/u);
+  assert.match(signingError(both(cloudKeys.services, ["CloudKit"]), []), /Unexpected CloudKit app/u);
+  assert.match(signingError(a => { a.container = cloudContainer; }, []), /Unexpected CloudKit app/u);
+  assert.match(signingError(a => { a.container += ".dev"; }), /Wrong CloudKit app signing/u);
+  assert.match(signingError(a => { a.profile[cloudKeys.identifiers] = [cloudContainer + ".dev"]; }), /profile/u);
 });
 
 test("frozen private CloudKit builds restore package sources and select the distribution container independently", t => {
