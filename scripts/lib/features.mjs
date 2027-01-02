@@ -668,6 +668,9 @@ const cloudFeatures = ["report_sync", "stats_sync"];
 const cloudIdentifiers = "com.apple.developer.icloud-container-identifiers";
 const cloudEnvironment = "com.apple.developer.icloud-container-environment";
 const cloudServices = "com.apple.developer.icloud-services";
+const browserEntitlement = "com.apple.developer.web-browser";
+const signingKeys = ["application-identifier", "com.apple.developer.team-identifier", "beta-reports-active",
+  "keychain-access-groups", "get-task-allow"];
 
 export function usesPrivateCloud(ids) {
   return cloudFeatures.some(id => ids?.includes(id));
@@ -681,22 +684,39 @@ export function writeCloudEntitlements(source, output, environment) {
   });
 }
 
-export function checkReportSigning(snapshot, { container, signed, extensions, profile }) {
-  const enabled = usesPrivateCloud(snapshot.included);
-  const clean = entitlements => !Object.keys(entitlements).some(key => key.startsWith("com.apple.developer.icloud-"));
-  requireValue(extensions.every(clean), "Unexpected CloudKit extension entitlement");
-  if (!enabled) {
-    requireValue(!container && clean(signed), "Unexpected CloudKit app entitlement or container");
+// A target is signed with its entitlements file and the keys that signing adds, nothing else.
+function checkEntitlements(name, signed, file) {
+  const expected = JSON.parse(JSON.stringify(file).replaceAll("$(APP_IDENTIFIER_SUFFIX)", "")
+    .replaceAll("$(XENON_REPORT_SYNC_CONTAINER)", reportContainer));
+  const added = key => !(key in expected) && signingKeys.includes(key) && (key !== "get-task-allow" || signed[key] === false);
+  const wrong = Object.keys({ ...expected, ...signed }).find(key => !added(key) && !isDeepStrictEqual(signed[key], expected[key]));
+  requireValue(!wrong, name + " is signed with the wrong entitlement: " + wrong);
+}
+
+// `files` are the archive checkout's entitlements files, so a wrong one would match its own signature. Check what
+// distribution needs separately, and iCloud against the snapshot.
+export function checkReportSigning(snapshot, { container, signed, extensions, files, profile }) {
+  checkEntitlements("Xenon.app", signed, files.app);
+  for (const extension of extensions) checkEntitlements(extension.name, extension.signed, files.extension);
+  requireValue(signed[browserEntitlement] === true, "Missing app entitlement: " + browserEntitlement);
+  requireValue(signed["aps-environment"] === "production", "Wrong app entitlement: aps-environment");
+  const cloudKey = entitlements => Object.keys(entitlements).find(key => key.startsWith("com.apple.developer.icloud-"));
+  for (const { signed: entitlements } of extensions) {
+    const key = browserEntitlement in entitlements ? browserEntitlement : cloudKey(entitlements);
+    requireValue(!key, "Unexpected extension entitlement: " + key);
+  }
+  if (!usesPrivateCloud(snapshot?.included)) {
+    requireValue(!container && !cloudKey(signed), "Unexpected CloudKit app entitlement or container");
     return;
   }
   const expected = [reportContainer];
   requireValue(container === reportContainer && isDeepStrictEqual(signed[cloudIdentifiers], expected) &&
-    signed[cloudEnvironment] === "Production" && isDeepStrictEqual(signed[cloudServices], ["CloudKit"]) &&
-    signed["com.apple.developer.web-browser"] === true, "Wrong CloudKit app signing");
+    signed[cloudEnvironment] === "Production" && isDeepStrictEqual(signed[cloudServices], ["CloudKit"]),
+    "Wrong CloudKit app signing");
   requireValue(isDeepStrictEqual(profile[cloudIdentifiers], expected) &&
     profile[cloudEnvironment]?.includes("Production") &&
     (profile[cloudServices] === "*" || profile[cloudServices]?.includes("CloudKit")) &&
-    profile["com.apple.developer.web-browser"] === true, "Wrong CloudKit provisioning profile");
+    profile[browserEntitlement] === true, "Wrong CloudKit provisioning profile");
 }
 
 function override(features, exclusions, selected, { dev = false, snapshot, edition } = {}) {

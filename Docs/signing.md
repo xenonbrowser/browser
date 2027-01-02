@@ -118,8 +118,12 @@ change token. Only the app profile needs CloudKit. Check the profile for the exa
 approved browser entitlement. The archive step restores the guarded package sources even when
 XcodeGen is skipped. When the reservation includes My Reports or Browsing Stats sync it adds
 Production CloudKit to the app's Release entitlements in the disposable checkout. Before upload it
-checks the app signature, profile, expanded container and extension signatures alongside the feature
-probes.
+checks the app's CloudKit entitlements, profile and expanded container alongside the feature probes.
+
+Every archive, with or without iCloud, must carry exactly the entitlements in `Config/Xenon.entitlements` as that
+checkout signed it, and each extension those in `Config/Extensions.entitlements`. Only the keys signing adds
+may differ, and `get-task-allow` must be false. The check also requires production push and the default-browser
+entitlement on the app, and refuses a browser or CloudKit entitlement on an extension. An error names the entitlement.
 
 Compare the container's Development and Production schemas before any deployment. Validate the
 `SealedValue` addition above in Development first. Obtain separate approval for Production and
